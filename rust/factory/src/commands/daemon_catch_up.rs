@@ -323,4 +323,67 @@ mod tests {
         );
         std::fs::remove_dir_all(home).unwrap();
     }
+
+    #[test]
+    fn start_schtasks_creates_and_runs_the_task() {
+        let calls = record_calls(|_| (0, String::new()));
+        let exe = Path::new("/x/factory");
+        let home = temp_dir("daemon-catch-up-start_schtasks_creates_and_runs_the_task");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let dir = home.join("logs").join("daemon");
+        assert_eq!(start("schtasks", exe, &home).as_deref(), Ok("task factory-catch-up"));
+        let xml = dir.join("catch-up.xml").display().to_string();
+        assert_eq!(
+            *calls.borrow(),
+            [
+                vec!["schtasks", "/Create", "/TN", "factory-catch-up", "/XML", &xml, "/F"],
+                vec!["schtasks", "/Run", "/TN", "factory-catch-up"],
+            ]
+        );
+        let argv = [
+            exe.display().to_string(),
+            "--home".into(),
+            home.display().to_string(),
+            "daemon".into(),
+            "catch-up".into(),
+        ];
+        assert_eq!(
+            std::fs::read_to_string(dir.join("catch-up.cmd")).unwrap(),
+            pickup::catch_up_script(&argv, &path, &dir.join("catch-up.log"))
+        );
+        assert!(!dir.join("catch-up.xml").exists());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn start_schtasks_reports_a_failed_create() {
+        let calls = record_calls(|argv| match argv[1] {
+            "/Create" => (1, "ERROR: Access is denied.\r\n".into()),
+            _ => (0, String::new()),
+        });
+        let home = temp_dir("daemon-catch-up-start_schtasks_reports_a_failed_create");
+        assert_eq!(
+            start("schtasks", Path::new("/x/factory"), &home),
+            Err("could not install the schtasks catch-up task: ERROR: Access is denied.".into())
+        );
+        assert_eq!(calls.borrow().len(), 1);
+        assert!(home.join("logs").join("daemon").join("catch-up.cmd").is_file());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn start_schtasks_reports_a_failed_run() {
+        let calls = record_calls(|argv| match argv[1] {
+            "/Run" => (1, "ERROR: The system cannot find the file specified.\n".into()),
+            _ => (0, String::new()),
+        });
+        let home = temp_dir("daemon-catch-up-start_schtasks_reports_a_failed_run");
+        assert_eq!(
+            start("schtasks", Path::new("/x/factory"), &home),
+            Err("schtasks /Run exited 1: ERROR: The system cannot find the file specified.".into())
+        );
+        assert_eq!(calls.borrow().len(), 2);
+        assert!(home.join("logs").join("daemon").join("catch-up.cmd").is_file());
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }
