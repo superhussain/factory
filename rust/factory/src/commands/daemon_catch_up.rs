@@ -1,4 +1,4 @@
-//! The daemon's own catch-up: after a pass, start a detached `daemon catch-up` once per origin commit when the installed bundle has lacked a merge on origin's base for BEHIND_FOR and no factory agent runs.
+//! The daemon's own catch-up: after a pass, start `daemon catch-up` outside the daemon's service once per origin commit when the installed bundle has lacked a merge on origin's base for BEHIND_FOR and no factory agent runs.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -15,8 +15,10 @@ use crate::shared::time::{now, parse_stamp, unix_now};
 
 /// How long the bundle must lack a merge on origin's base before the daemon starts catch-up.
 pub(crate) const BEHIND_FOR: i64 = 1800;
-/// The schedulers whose daemon restart a detached child survives.
-const SCHEDULERS: [&str; 2] = ["launchd", "cron"];
+/// The schedulers whose daemon restart the started catch-up survives.
+const SCHEDULERS: [&str; 4] = ["launchd", "cron", "systemd", "schtasks"];
+/// The systemd transient unit and the scheduled task that run catch-up outside the daemon's service.
+const CATCH_UP_UNIT: &str = "factory-catch-up";
 /// Beside the daemon lock: {"origin": "<40 hex>", "started": "<UTC stamp>"}.
 const STATE_FILE: &str = "catch-up.json";
 
@@ -77,27 +79,93 @@ pub(crate) fn maybe_start(
         ));
         return;
     }
-    let child = daemon::day_log(home).and_then(|(file, _)| {
-        let mut cmd = Command::new(exe);
-        cmd.arg("--home")
-            .arg(home)
-            .args(["daemon", "catch-up"])
-            .stdin(Stdio::null())
-            .stdout(file.try_clone()?)
-            .stderr(file);
-        pickup::detach(&mut cmd);
-        cmd.spawn()
-    });
     let short = |s: &str| s.chars().take(7).collect::<String>();
-    log(&match child {
-        Ok(child) => format!(
-            "catch-up: bundle {} is behind origin {} since {since}; started pid {}",
+    log(&match start(pickup::daemon_scheduler(), exe, home) {
+        Ok(detail) => format!(
+            "catch-up: bundle {} is behind origin {} since {since}; started {detail}",
             short(&commit),
-            short(&origin),
-            child.id()
+            short(&origin)
         ),
-        Err(e) => format!("catch-up: could not start: {}", os_error(&e, None)),
+        Err(e) => format!("catch-up: could not start: {e}"),
     });
+}
+
+/// systemd-run's argv: a transient user unit with the daemon's PATH and output in the day log.
+fn systemd_run_argv(exe: &Path, home: &Path, log: &Path, path: &str) -> Vec<String> {
+    vec![
+        "systemd-run".into(),
+        "--user".into(),
+        "--collect".into(),
+        "--quiet".into(),
+        format!("--unit={CATCH_UP_UNIT}"),
+        format!("--setenv=PATH={path}"),
+        format!("--property=StandardOutput=append:{}", log.display()),
+        format!("--property=StandardError=append:{}", log.display()),
+        exe.display().to_string(),
+        "--home".into(),
+        home.display().to_string(),
+        "daemon".into(),
+        "catch-up".into(),
+    ]
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
+}
+
+/// Starts `daemon catch-up` outside the daemon's service; Ok is the log line's tail.
+fn start(scheduler: &str, exe: &Path, home: &Path) -> Result<String, String> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    match scheduler {
+        "systemd" => {
+            let (_, log) = daemon::day_log(home).map_err(|e| os_error(&e, None))?;
+            let argv = systemd_run_argv(exe, home, &log, &path);
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            match pickup::setup_run(&argv, None) {
+                (0, _) => Ok(format!("unit {CATCH_UP_UNIT}")),
+                (code, out) => Err(format!("systemd-run exited {code}: {}", first_line(&out))),
+            }
+        }
+        "schtasks" => {
+            let dir = home.join("logs").join("daemon");
+            std::fs::create_dir_all(&dir).map_err(|e| os_error(&e, Some(&dir)))?;
+            let cmd = dir.join("catch-up.cmd");
+            let argv = [
+                exe.display().to_string(),
+                "--home".into(),
+                home.display().to_string(),
+                "daemon".into(),
+                "catch-up".into(),
+            ];
+            let script = pickup::catch_up_script(&argv, &path, &dir.join("catch-up.log"));
+            write_atomic(&cmd, script.as_bytes()).map_err(|e| os_error(&e, Some(&cmd)))?;
+            pickup::create_task(
+                CATCH_UP_UNIT,
+                "catch-up task",
+                &pickup::catch_up_task_xml(&cmd),
+                &dir.join("catch-up.xml"),
+            )
+            .map_err(|e| e.stderr.trim().to_string())?;
+            match pickup::setup_run(&["schtasks", "/Run", "/TN", CATCH_UP_UNIT], None) {
+                (0, _) => Ok(format!("task {CATCH_UP_UNIT}")),
+                (code, out) => Err(format!("schtasks /Run exited {code}: {}", first_line(&out))),
+            }
+        }
+        _ => daemon::day_log(home)
+            .and_then(|(file, _)| {
+                let mut cmd = Command::new(exe);
+                cmd.arg("--home")
+                    .arg(home)
+                    .args(["daemon", "catch-up"])
+                    .stdin(Stdio::null())
+                    .stdout(file.try_clone()?)
+                    .stderr(file);
+                pickup::detach(&mut cmd);
+                cmd.spawn()
+            })
+            .map(|child| format!("pid {}", child.id()))
+            .map_err(|e| os_error(&e, None)),
+    }
 }
 
 pub(crate) fn run_child(home: &Path) -> Res<()> {
@@ -177,5 +245,38 @@ mod tests {
     fn last_line_takes_last_non_blank() {
         assert_eq!(last_line("a\nb\n\n"), Some("b"));
         assert_eq!(last_line("  \n"), None);
+    }
+
+    #[test]
+    fn schedulers_cover_every_daemon_host() {
+        assert_eq!(SCHEDULERS, ["launchd", "cron", "systemd", "schtasks"]);
+    }
+
+    #[test]
+    fn systemd_run_argv_names_the_unit() {
+        let argv = systemd_run_argv(
+            Path::new("/x/factory"),
+            Path::new("/h"),
+            Path::new("/h/logs/daemon/2026-11-27.log"),
+            "/usr/bin",
+        );
+        assert_eq!(
+            argv,
+            [
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--quiet",
+                "--unit=factory-catch-up",
+                "--setenv=PATH=/usr/bin",
+                "--property=StandardOutput=append:/h/logs/daemon/2026-11-27.log",
+                "--property=StandardError=append:/h/logs/daemon/2026-11-27.log",
+                "/x/factory",
+                "--home",
+                "/h",
+                "daemon",
+                "catch-up",
+            ]
+        );
     }
 }
