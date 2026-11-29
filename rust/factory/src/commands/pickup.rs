@@ -308,6 +308,12 @@ pub(crate) fn pickup_scheduler() -> &'static str {
     PICKUP_SCHEDULER
 }
 
+/// Test seam for sibling modules: answers every setup_run on this thread with f.
+#[cfg(test)]
+pub(crate) fn fake_setup_run(f: impl Fn(&[&str], Option<&str>) -> (i32, String) + 'static) {
+    FAKES.with(|fakes| fakes.borrow_mut().setup_run = Some(Rc::new(f)));
+}
+
 mod babysit;
 mod close;
 mod frame;
