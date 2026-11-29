@@ -245,6 +245,12 @@ pub(super) fn check_unit_paths(scheduler: &str, values: &TimerValues) -> Res<()>
     Ok(())
 }
 
+/// PATH for a .cmd set line. Windows file names cannot hold a double quote, so one only groups an
+/// entry, and a stray one would end the quoted set and let cmd run the rest.
+fn cmd_path(path: &str) -> String {
+    path.replace('"', "")
+}
+
 pub(super) fn timer_text(scheduler: &str, values: &TimerValues) -> String {
     let (unit, argv, path, log) = (values.unit, &values.argv, &values.path, &values.log);
     if scheduler == "cron" {
@@ -295,6 +301,7 @@ pub(super) fn timer_text(scheduler: &str, values: &TimerValues) -> String {
             log = log.replace('%', "%%"),
         );
     }
+    let path = cmd_path(path);
     if unit.keep_alive {
         // Task Scheduler starts it once at logon; the loop restarts it 10 seconds after it ends,
         // until uninstall writes the stop marker. cmd's `>>` holds its file without write sharing,
@@ -450,7 +457,8 @@ pub(crate) fn catch_up_task_xml(cmd: &Path) -> String {
 /// The catch-up task's `.cmd`: the daemon's PATH, then argv with all output in log.
 pub(crate) fn catch_up_script(argv: &[String], path: &str, log: &Path) -> String {
     format!(
-        "@echo off\r\nset \"PATH={path}\"\r\n{} > \"{}\" 2>&1\r\n",
+        "@echo off\r\nset \"PATH={}\"\r\n{} > \"{}\" 2>&1\r\n",
+        cmd_path(path),
         list2cmdline(argv),
         log.display()
     )

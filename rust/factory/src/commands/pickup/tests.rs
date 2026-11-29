@@ -12172,6 +12172,35 @@ mod daemon_setup_test {
     }
 
     #[test]
+    fn cmd_scripts_drop_double_quotes_from_path() {
+        let path = "C:\\bin;\"C:\\Tools;C:\\A&B";
+        for (unit, command) in [(&DAEMON, "daemon"), (&PICKUP, "pickup")] {
+            let values = TimerValues {
+                unit,
+                argv: ["C:\\bin\\factory.exe", "--home", "C:\\f", command]
+                    .map(String::from)
+                    .to_vec(),
+                path: path.into(),
+                log: "C:\\f\\logs\\x.log".into(),
+                exe: String::new(),
+            };
+            let text = timer_text("schtasks", &values);
+            assert!(
+                text.contains("set \"PATH=C:\\bin;C:\\Tools;C:\\A&B;%PATH%\"\r\n"),
+                "{text}"
+            );
+        }
+        let argv: Vec<String> = ["C:\\bin\\factory.exe", "--home", "C:\\f", "daemon"]
+            .map(String::from)
+            .to_vec();
+        let script = catch_up_script(&argv, path, Path::new("C:\\f\\logs\\x.log"));
+        assert!(
+            script.contains("set \"PATH=C:\\bin;C:\\Tools;C:\\A&B\"\r\n"),
+            "{script}"
+        );
+    }
+
+    #[test]
     fn fix_lines_quote_the_schtasks_path() {
         let ds = Ds::new("schtasks");
         let out = ds.run(Show).1;
