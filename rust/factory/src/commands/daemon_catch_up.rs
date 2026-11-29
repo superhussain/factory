@@ -260,6 +260,19 @@ mod tests {
     }
 
     #[test]
+    fn first_line_drops_windows_line_endings() {
+        assert_eq!(
+            first_line("ERROR: Access is denied.\r\nmore\r\n"),
+            "ERROR: Access is denied."
+        );
+        assert_eq!(
+            first_line("\r\n  ERROR: Access is denied.\r"),
+            "ERROR: Access is denied."
+        );
+        assert_eq!(first_line("\r\n\r\n"), "no output");
+    }
+
+    #[test]
     fn schedulers_cover_every_daemon_host() {
         assert_eq!(SCHEDULERS, ["launchd", "cron", "systemd", "schtasks"]);
     }
@@ -412,7 +425,7 @@ mod tests {
         let calls = record_calls(|argv| match argv[1] {
             "/Run" => (
                 1,
-                "ERROR: The system cannot find the file specified.\n".into(),
+                "ERROR: The system cannot find the file specified.\r\n".into(),
             ),
             _ => (0, String::new()),
         });
