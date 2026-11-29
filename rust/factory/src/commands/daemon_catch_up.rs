@@ -204,6 +204,8 @@ fn append_service_log(home: &Path, line: &str) {
 mod tests {
     use super::*;
     use crate::shared::fs::temp_dir;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     const SINCE: &str = "2026-11-27T09:00:00Z";
     const ORIGIN: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432";
@@ -278,5 +280,47 @@ mod tests {
                 "catch-up",
             ]
         );
+    }
+
+    fn record_calls(answer: fn(&[&str]) -> (i32, String)) -> Rc<RefCell<Vec<Vec<String>>>> {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let seen = calls.clone();
+        pickup::fake_setup_run(move |argv, _| {
+            seen.borrow_mut()
+                .push(argv.iter().map(|a| a.to_string()).collect());
+            answer(argv)
+        });
+        calls
+    }
+
+    #[test]
+    fn start_systemd_runs_the_unit() {
+        let calls = record_calls(|_| (0, String::new()));
+        let exe = Path::new("/x/factory");
+        let home = temp_dir("daemon-catch-up-start_systemd_runs_the_unit");
+        let path = std::env::var("PATH").unwrap_or_default();
+        assert_eq!(start("systemd", exe, &home).as_deref(), Ok("unit factory-catch-up"));
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), 1);
+        let log = calls[0]
+            .iter()
+            .find_map(|a| a.strip_prefix("--property=StandardOutput=append:"))
+            .map(std::path::PathBuf::from)
+            .unwrap();
+        assert_eq!(log.parent(), Some(home.join("logs").join("daemon").as_path()));
+        assert!(log.is_file());
+        assert_eq!(calls[0], systemd_run_argv(exe, &home, &log, &path));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn start_systemd_reports_the_first_line() {
+        record_calls(|_| (1, "Failed to connect to bus: No medium found\nsee journal".into()));
+        let home = temp_dir("daemon-catch-up-start_systemd_reports_the_first_line");
+        assert_eq!(
+            start("systemd", Path::new("/x/factory"), &home),
+            Err("systemd-run exited 1: Failed to connect to bus: No medium found".into())
+        );
+        std::fs::remove_dir_all(home).unwrap();
     }
 }
