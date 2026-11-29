@@ -299,7 +299,10 @@ mod tests {
         let exe = Path::new("/x/factory");
         let home = temp_dir("daemon-catch-up-start_systemd_runs_the_unit");
         let path = std::env::var("PATH").unwrap_or_default();
-        assert_eq!(start("systemd", exe, &home).as_deref(), Ok("unit factory-catch-up"));
+        assert_eq!(
+            start("systemd", exe, &home).as_deref(),
+            Ok("unit factory-catch-up")
+        );
         let calls = calls.borrow();
         assert_eq!(calls.len(), 1);
         let log = calls[0]
@@ -307,7 +310,10 @@ mod tests {
             .find_map(|a| a.strip_prefix("--property=StandardOutput=append:"))
             .map(std::path::PathBuf::from)
             .unwrap();
-        assert_eq!(log.parent(), Some(home.join("logs").join("daemon").as_path()));
+        assert_eq!(
+            log.parent(),
+            Some(home.join("logs").join("daemon").as_path())
+        );
         assert!(log.is_file());
         assert_eq!(calls[0], systemd_run_argv(exe, &home, &log, &path));
         std::fs::remove_dir_all(home).unwrap();
@@ -315,7 +321,12 @@ mod tests {
 
     #[test]
     fn start_systemd_reports_the_first_line() {
-        record_calls(|_| (1, "Failed to connect to bus: No medium found\nsee journal".into()));
+        record_calls(|_| {
+            (
+                1,
+                "Failed to connect to bus: No medium found\nsee journal".into(),
+            )
+        });
         let home = temp_dir("daemon-catch-up-start_systemd_reports_the_first_line");
         assert_eq!(
             start("systemd", Path::new("/x/factory"), &home),
@@ -331,12 +342,23 @@ mod tests {
         let home = temp_dir("daemon-catch-up-start_schtasks_creates_and_runs_the_task");
         let path = std::env::var("PATH").unwrap_or_default();
         let dir = home.join("logs").join("daemon");
-        assert_eq!(start("schtasks", exe, &home).as_deref(), Ok("task factory-catch-up"));
+        assert_eq!(
+            start("schtasks", exe, &home).as_deref(),
+            Ok("task factory-catch-up")
+        );
         let xml = dir.join("catch-up.xml").display().to_string();
         assert_eq!(
             *calls.borrow(),
             [
-                vec!["schtasks", "/Create", "/TN", "factory-catch-up", "/XML", &xml, "/F"],
+                vec![
+                    "schtasks",
+                    "/Create",
+                    "/TN",
+                    "factory-catch-up",
+                    "/XML",
+                    &xml,
+                    "/F"
+                ],
                 vec!["schtasks", "/Run", "/TN", "factory-catch-up"],
             ]
         );
@@ -367,14 +389,21 @@ mod tests {
             Err("could not install the schtasks catch-up task: ERROR: Access is denied.".into())
         );
         assert_eq!(calls.borrow().len(), 1);
-        assert!(home.join("logs").join("daemon").join("catch-up.cmd").is_file());
+        assert!(home
+            .join("logs")
+            .join("daemon")
+            .join("catch-up.cmd")
+            .is_file());
         std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn start_schtasks_reports_a_failed_run() {
         let calls = record_calls(|argv| match argv[1] {
-            "/Run" => (1, "ERROR: The system cannot find the file specified.\n".into()),
+            "/Run" => (
+                1,
+                "ERROR: The system cannot find the file specified.\n".into(),
+            ),
             _ => (0, String::new()),
         });
         let home = temp_dir("daemon-catch-up-start_schtasks_reports_a_failed_run");
@@ -383,7 +412,11 @@ mod tests {
             Err("schtasks /Run exited 1: ERROR: The system cannot find the file specified.".into())
         );
         assert_eq!(calls.borrow().len(), 2);
-        assert!(home.join("logs").join("daemon").join("catch-up.cmd").is_file());
+        assert!(home
+            .join("logs")
+            .join("daemon")
+            .join("catch-up.cmd")
+            .is_file());
         std::fs::remove_dir_all(home).unwrap();
     }
 }
