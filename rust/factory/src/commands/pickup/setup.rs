@@ -247,6 +247,7 @@ pub(super) fn check_unit_paths(scheduler: &str, values: &TimerValues) -> Res<()>
 
 /// PATH for a .cmd set line. Windows file names cannot hold a double quote, so one only groups an
 /// entry, and a stray one would end the quoted set and let cmd run the rest.
+/// The scripts strip quotes from the inherited %PATH% the same way, with set "PATH=%PATH:"=%".
 fn cmd_path(path: &str) -> String {
     path.replace('"', "")
 }
@@ -313,11 +314,11 @@ pub(super) fn timer_text(scheduler: &str, values: &TimerValues) -> String {
         let boot = boot.display();
         let run = format!("{} >> \"{boot}\" 2>&1", list2cmdline(argv));
         return format!(
-            "@echo off\r\nset \"PATH={path};%PATH%\"\r\n:run\r\nif exist \"{stop}\" exit /b 0\r\nif exist \"{boot}\" for %%F in (\"{boot}\") do if %%~zF GTR 262144 type nul > \"{boot}\"\r\n{run}\r\nif exist \"{stop}\" exit /b 0\r\nping -n 11 127.0.0.1 >nul\r\ngoto run\r\n"
+            "@echo off\r\nset \"PATH=%PATH:\"=%\"\r\nset \"PATH={path};%PATH%\"\r\n:run\r\nif exist \"{stop}\" exit /b 0\r\nif exist \"{boot}\" for %%F in (\"{boot}\") do if %%~zF GTR 262144 type nul > \"{boot}\"\r\n{run}\r\nif exist \"{stop}\" exit /b 0\r\nping -n 11 127.0.0.1 >nul\r\ngoto run\r\n"
         );
     }
     let run = format!("{} >> \"{log}\" 2>&1", list2cmdline(argv));
-    format!("@echo off\r\nset \"PATH={path};%PATH%\"\r\n{run}\r\n")
+    format!("@echo off\r\nset \"PATH=%PATH:\"=%\"\r\nset \"PATH={path};%PATH%\"\r\n{run}\r\n")
 }
 
 /// The `schtasks /Create` arguments for a unit: every 5 minutes, daily at 08:30, or once at logon.
