@@ -382,40 +382,78 @@ fn task_unlimited(unit: &Unit) -> bool {
     task_definition(unit).is_some_and(|xml| keeps_alive(&xml))
 }
 
-/// Creates or replaces the daemon task from task_xml, through a UTF-16 file beside cmd, the only
-/// encoding `/Create /XML` reads. A running loop keeps running.
+/// Creates or replaces the daemon task from task_xml, beside cmd. A running loop keeps running.
 fn create_daemon_task(unit: &Unit, cmd: &Path) -> Res<()> {
     let user = format!(
         "{}\\{}",
         std::env::var("USERDOMAIN").unwrap_or_default(),
         std::env::var("USERNAME").unwrap_or_default()
     );
-    let xml = cmd.with_extension("xml");
+    create_task(
+        unit.task,
+        unit.noun,
+        &task_xml(cmd, &user),
+        &cmd.with_extension("xml"),
+    )
+}
+
+/// Creates or replaces a scheduled task from xml, through a UTF-16 file at `file`, the only
+/// encoding `/Create /XML` reads.
+pub(crate) fn create_task(task: &str, noun: &str, xml: &str, file: &Path) -> Res<()> {
     let bytes: Vec<u8> = std::iter::once(0xFEFF)
-        .chain(task_xml(cmd, &user).encode_utf16())
+        .chain(xml.encode_utf16())
         .flat_map(u16::to_le_bytes)
         .collect();
-    mkdirs(cmd.parent().unwrap())?;
-    write_atomic(&xml, &bytes).map_err(|e| fail(os_error(&e, Some(&xml)), 1))?;
-    let shown = xml.to_string_lossy();
+    mkdirs(file.parent().unwrap())?;
+    write_atomic(file, &bytes).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let shown = file.to_string_lossy();
     let created = setup_run(
-        &[
-            "schtasks", "/Create", "/TN", unit.task, "/XML", &shown, "/F",
-        ],
+        &["schtasks", "/Create", "/TN", task, "/XML", &shown, "/F"],
         None,
     );
-    let _ = fs::remove_file(&xml);
+    let _ = fs::remove_file(file);
     if created.0 != 0 {
         return Err(fail(
             format!(
-                "could not install the schtasks {}: {}",
-                unit.noun,
+                "could not install the schtasks {noun}: {}",
                 strip(&created.1)
             ),
             1,
         ));
     }
     Ok(())
+}
+
+/// The catch-up task's definition: no trigger, so it runs only on `schtasks /Run`.
+pub(crate) fn catch_up_task_xml(cmd: &Path) -> String {
+    let command = plist_escape(&schtasks_run(cmd));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+  </Settings>
+  <Actions>
+    <Exec>
+      <Command>{command}</Command>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+    .replace('\n', "\r\n")
+}
+
+/// The catch-up task's `.cmd`: the daemon's PATH, then argv with all output in log.
+pub(crate) fn catch_up_script(argv: &[String], path: &str, log: &Path) -> String {
+    format!(
+        "@echo off\r\nset \"PATH={path}\"\r\n{} > \"{}\" 2>&1\r\n",
+        list2cmdline(argv),
+        log.display()
+    )
 }
 
 /// What the crontab line of a unit does, for the installed detail.

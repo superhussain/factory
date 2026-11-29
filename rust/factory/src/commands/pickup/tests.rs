@@ -12125,6 +12125,53 @@ mod daemon_setup_test {
     }
 
     #[test]
+    fn catch_up_task_xml_runs_on_demand() {
+        let xml = catch_up_task_xml(Path::new("C:\\f\\catch-up.cmd"));
+        assert!(!xml.contains("<Triggers>"), "{xml}");
+        assert!(
+            xml.contains("<ExecutionTimeLimit>PT1H</ExecutionTimeLimit>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<Command>\"C:\\f\\catch-up.cmd\"</Command>"),
+            "{xml}"
+        );
+        assert!(
+            xml.split_inclusive('\n').all(|l| l.ends_with("\r\n")),
+            "{xml}"
+        );
+    }
+
+    #[test]
+    fn catch_up_script_sets_path_and_log() {
+        let argv: Vec<String> = [
+            "C:\\bin\\factory.exe",
+            "--home",
+            "C:\\f",
+            "daemon",
+            "catch-up",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            catch_up_script(
+                &argv,
+                "C:\\bin;C:\\Windows",
+                Path::new("C:\\f\\logs\\daemon\\catch-up.log")
+            ),
+            "@echo off\r\nset \"PATH=C:\\bin;C:\\Windows\"\r\nC:\\bin\\factory.exe --home C:\\f daemon catch-up > \"C:\\f\\logs\\daemon\\catch-up.log\" 2>&1\r\n"
+        );
+    }
+
+    #[test]
     fn fix_lines_quote_the_schtasks_path() {
         let ds = Ds::new("schtasks");
         let out = ds.run(Show).1;
