@@ -12186,7 +12186,9 @@ mod daemon_setup_test {
             };
             let text = timer_text("schtasks", &values);
             assert!(
-                text.contains("set \"PATH=C:\\bin;C:\\Tools;C:\\A&B;%PATH%\"\r\n"),
+                text.starts_with(
+                    "@echo off\r\nset \"PATH=%PATH:\"=%\"\r\nset \"PATH=C:\\bin;C:\\Tools;C:\\A&B;%PATH%\"\r\n"
+                ),
                 "{text}"
             );
         }
@@ -12198,6 +12200,7 @@ mod daemon_setup_test {
             script.contains("set \"PATH=C:\\bin;C:\\Tools;C:\\A&B\"\r\n"),
             "{script}"
         );
+        assert!(!script.contains("%PATH:"), "{script}");
     }
 
     #[test]
@@ -12212,7 +12215,9 @@ mod daemon_setup_test {
             ))
             .expect(&out);
         let create = out.find(&format!("    Then run: schtasks /Create /TN factory-daemon /SC ONLOGON /TR \"\\\"{}\\\"\" /F\n", cmd.display())).expect(&out);
+        let strip = out.find("    set \"PATH=%PATH:\"=%\"\n").expect(&out);
         let looped = out.find("    goto run\n").expect(&out);
+        assert!(save < strip && strip < looped, "{out}");
         assert!(save < looped && looped < create, "{out}");
     }
 
