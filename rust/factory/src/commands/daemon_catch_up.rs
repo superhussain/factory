@@ -110,7 +110,10 @@ fn systemd_run_argv(exe: &Path, home: &Path, log: &Path, path: &str) -> Vec<Stri
 }
 
 fn first_line(text: &str) -> &str {
-    text.lines().next().unwrap_or_default()
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("no output")
 }
 
 /// Starts `daemon catch-up` outside the daemon's service; Ok is the log line's tail.
@@ -247,6 +250,13 @@ mod tests {
     fn last_line_takes_last_non_blank() {
         assert_eq!(last_line("a\nb\n\n"), Some("b"));
         assert_eq!(last_line("  \n"), None);
+    }
+
+    #[test]
+    fn first_line_says_no_output_when_empty() {
+        assert_eq!(first_line(""), "no output");
+        assert_eq!(first_line("\n  \n"), "no output");
+        assert_eq!(first_line("  Failed to start\nmore"), "Failed to start");
     }
 
     #[test]
