@@ -425,7 +425,7 @@ mod tests {
         let calls = record_calls(|argv| match argv[1] {
             "/Run" => (
                 1,
-                "ERROR: The system cannot find the file specified.\n".into(),
+                "ERROR: The system cannot find the file specified.\r\n".into(),
             ),
             _ => (0, String::new()),
         });
