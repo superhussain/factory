@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -389,6 +389,7 @@ fn round_wait_run(
     target: &str,
     args: &[String],
     io: &Io,
+    say: &dyn Fn(&str),
 ) -> Res<String> {
     if !ROUND.is_full(&args[0]) {
         return Err(fail(
@@ -445,6 +446,7 @@ fn round_wait_run(
     let deadline = start + timeout as f64;
     let mut held_at = start;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
+    let mut said: BTreeMap<&str, String> = BTreeMap::new();
     loop {
         let lines = job_file_lines(&folder, &names)?;
         let valid: BTreeMap<&str, &String> = names
@@ -477,6 +479,14 @@ fn round_wait_run(
             };
             claims::board_write(home, job_id, patch, &opts)?;
             written = verdicts.clone();
+        }
+        for r in REVIEWERS {
+            let v = verdicts[r].as_str().unwrap_or_default();
+            if v != "pending" && said.get(r).map(String::as_str) != Some(v) {
+                let n = ((io.now)() - start) as i64;
+                say(&format!("review-{r}: {v} at {n}s\n"));
+                said.insert(r, v.to_string());
+            }
         }
         let bad: BTreeMap<String, String> = lines
             .iter()
@@ -524,9 +534,21 @@ pub fn round_wait_cmd(call: &Call) -> Res<()> {
         now: &now,
         sleep: &sleep,
     };
+    let say = |line: &str| {
+        print!("{line}");
+        let _ = io::stdout().flush();
+    };
     print!(
         "{}",
-        round_wait_run(&home, &slug, &job_id, &call.args[0], &call.args[1..], &io)?
+        round_wait_run(
+            &home,
+            &slug,
+            &job_id,
+            &call.args[0],
+            &call.args[1..],
+            &io,
+            &say
+        )?
     );
     Ok(())
 }
@@ -935,6 +957,7 @@ mod tests {
                 "sample/042-sample-export",
                 &args,
                 &io,
+                &|_| {},
             )
             .unwrap_err()
         };
@@ -994,6 +1017,7 @@ mod tests {
             "sample/042-sample-export",
             &strings(&["1", "--timeout", "7080"]),
             &io,
+            &|_| {},
         )
         .unwrap();
         assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
@@ -1037,6 +1061,7 @@ mod tests {
             now: &|| clock.get(),
             sleep: &sleep,
         };
+        let said = RefCell::new(Vec::new());
         round_wait_run(
             &home,
             "sample",
@@ -1044,8 +1069,18 @@ mod tests {
             "sample/042-sample-export",
             &strings(&["2"]),
             &io,
+            &|line| said.borrow_mut().push(line.to_string()),
         )
         .unwrap();
+        assert_eq!(
+            *said.borrow(),
+            [
+                "review-ux: SKIPPED at 0s\n",
+                "review-ui: SKIPPED at 0s\n",
+                "review-security: CHANGES at 212s\n",
+                "review-code: PASS at 305s\n",
+            ]
+        );
         let puts: Vec<Value> = seen
             .lock()
             .unwrap()
