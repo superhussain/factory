@@ -483,8 +483,8 @@ fn round_wait_run(
         for r in REVIEWERS {
             let v = verdicts[r].as_str().unwrap_or_default();
             if v != "pending" && said.get(r).map(String::as_str) != Some(v) {
-                let n = ((io.now)() - start) as i64;
-                say(&format!("review-{r}: {v} at {n}s\n"));
+                let secs = ((io.now)() - start) as i64;
+                say(&format!("review-{r}: {v} at {secs}s\n"));
                 said.insert(r, v.to_string());
             }
         }
