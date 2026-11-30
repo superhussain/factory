@@ -296,12 +296,14 @@ patch exits non-zero, or when you need a field's meaning.
   `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes `VERDICT: SKIPPED`
   for ux and ui, and the approver writes `APPROVE`,
   `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
-  `round-wait` waits for all four and records each verdict, so no hand-written
+  `round-wait` waits for all four, records each verdict and prints
+  `review-<r>: <verdict> at <n>s` as each one lands, so no hand-written
   `rounds` patch is needed. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
   Bash tool's `run_in_background` and its timeout at 7200000 ms, and act on its
   completion notification. It holds the claim first and every 600 seconds. Never
-  run it inside a shell loop. On `timeout`, start the same command again. With no
+  run it inside a shell loop. Never start a second `round-wait` for a round while
+  one runs. On `timeout`, start the same command again. With no
   background commands, run it in the foreground with no `--timeout` and the Bash
   tool timeout at 600000 ms.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (2 unless pipeline settings say otherwise, at most 5). If
