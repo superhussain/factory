@@ -854,8 +854,17 @@ fn round_wait_is_called_once_per_round() {
     );
     lacks(&skill_md, "Its 540-second default");
     has(
-        &flat("references/commands/feature.md"),
+        &skill_md,
+        "Never start a second `round-wait` for a round while one runs.",
+    );
+    let feature_md = flat("references/commands/feature.md");
+    has(
+        &feature_md,
         "or in the foreground with no `--timeout` and the Bash tool timeout at 600000 ms",
+    );
+    has(
+        &feature_md,
+        "Never start a second one for the same round while one runs.",
     );
 }
 
