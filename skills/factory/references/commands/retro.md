@@ -27,6 +27,8 @@ stage-note edits that retro admit saves as restorable pipeline versions.
    `fixed_by` merged after every session it cites started; findings.md lists it under Fixed
    findings. A `rejected suggestions[N]` line means admission dropped that card; findings.md
    lists it under Rejected cards without its text, and the clean cards still go through. A
+   `rejected suggestions[N]: over the cap of 5` line means the reply held more than 5 cards, and
+   admit kept the first 5. A
    `skipped suggestions[N]: finding fixed by <id>` line means every finding the card links was
    fixed, so the card is not admitted. Exit 2 after a wrote line means every card failed:
    findings.md is written and no card was admitted. Exit 3 with `every clean card's finding is

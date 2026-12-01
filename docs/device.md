@@ -312,7 +312,9 @@ all started before that merge, leaves the ranking. It prints as `fixed findings[
 <id> merged <time>` and is listed under Fixed findings. An unknown or later start
 keeps the finding with a Fixed by line. Each card is checked on its own. A bad card
 is dropped, printed as a `rejected suggestions[N]` line and listed under Rejected
-cards without its text; the clean cards still go through. A clean card whose linked
+cards without its text; the clean cards still go through. Admit checks only the first 5
+cards. Each card past the fifth is dropped, printed as `rejected suggestions[N]: over the cap of 5`
+and listed under Rejected cards. A clean card whose linked
 findings were all fixed prints `skipped suggestions[N]: finding fixed by <id>` and is
 not admitted. When every card is bad, admit exits 2 after `findings.md` is written,
 with no cards admitted; when every clean card was skipped, it exits 3. The upload's
