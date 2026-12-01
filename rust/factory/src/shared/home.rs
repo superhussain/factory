@@ -183,9 +183,16 @@ fn valid_manifest(path: &Path) -> Option<()> {
         let entry = value.as_object()?;
         let etag = entry.get("etag")?.as_str()?;
         let sha = entry.get("sha256")?.as_str()?;
+        // Job sync also writes `base` and `pre_pull_sha256`.
+        let keys_ok = entry.iter().all(|(key, v)| match key.as_str() {
+            "etag" | "sha256" => true,
+            "base" => v.is_null() || v.as_str().is_some_and(|s| !s.is_empty()),
+            "pre_pull_sha256" => v.is_null() || v.as_str().is_some_and(|s| SHA256.is_full(s)),
+            _ => false,
+        });
         if !JOB_REL.is_full(rel)
             || rel.contains("..")
-            || entry.len() != 2
+            || !keys_ok
             || etag.is_empty()
             || !SHA256.is_full(sha)
         {
