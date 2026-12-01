@@ -1884,7 +1884,7 @@ fn check_retro(doc: &Value) -> Option<String> {
         ("findings", check_list(&doc["findings"], 1, 12)),
         (
             "suggestions",
-            check_list(&doc["suggestions"], 0, MAX_PER_RUN),
+            (!doc["suggestions"].is_array()).then(|| "must be a list".into()),
         ),
         (
             "edits",
@@ -2742,7 +2742,8 @@ fn upload(
 }
 
 /// Check a retro run's reply and write its ranked findings.md. A bad finding is dropped and listed; a
-/// finding a merged job fixed is listed apart. A reply with cards waits for the backlog port.
+/// finding a merged job fixed is listed apart. Cards past the fifth are dropped as over the cap. A
+/// reply with cards waits for the backlog port.
 fn admit(home: &Path, run: &str) -> Res<()> {
     let folder = home.join("retro").join(run);
     let (path, agg_path) = (folder.join("reply.json"), folder.join("aggregate.json"));
@@ -2855,9 +2856,14 @@ fn admit(home: &Path, run: &str) -> Res<()> {
     let total = doc["findings"].as_array().unwrap().len();
     let (mut clean, mut bad_cards) = (Vec::new(), Vec::new());
     for (i, (s, link)) in cards_in.iter().zip(&links).enumerate() {
-        let err = check_retro_card(s, run, i).or_else(|| {
-            check_finding_link(link, total).map(|bad| format!("suggestions[{i}].finding: {bad}"))
-        });
+        let err = if i >= MAX_PER_RUN {
+            Some(format!("suggestions[{i}]: over the cap of {MAX_PER_RUN}"))
+        } else {
+            check_retro_card(s, run, i).or_else(|| {
+                check_finding_link(link, total)
+                    .map(|bad| format!("suggestions[{i}].finding: {bad}"))
+            })
+        };
         match err {
             Some(err) => bad_cards.push((i, err)),
             None => clean.push((i, s, link)),

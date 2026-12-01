@@ -1,0 +1,28 @@
+wrote {home}/retro/card-over-cap/findings.md
+rejected suggestions[5]: over the cap of 5
+added sample-tools: Guard the ls alias 1 with context
+link: {api}/#/backlog/6bf04863adb6
+held sample-tools: Guard the ls alias 1 for review: retro items always wait for a person
+added sample-tools: Guard the ls alias 2 with context
+link: {api}/#/backlog/3d914048c00e
+held sample-tools: Guard the ls alias 2 for review: retro items always wait for a person
+added sample-tools: Guard the ls alias 3 with context
+link: {api}/#/backlog/2a059b64b4d5
+held sample-tools: Guard the ls alias 3 for review: retro items always wait for a person
+added sample-tools: Guard the ls alias 4 with context
+link: {api}/#/backlog/e44c25aaf3b0
+held sample-tools: Guard the ls alias 4 for review: retro items always wait for a person
+added sample-tools: Guard the ls alias 5 with context
+link: {api}/#/backlog/1727c0560008
+held sample-tools: Guard the ls alias 5 for review: retro items always wait for a person
+{
+  "admitted": [
+    "sample-tools: Guard the ls alias 1",
+    "sample-tools: Guard the ls alias 2",
+    "sample-tools: Guard the ls alias 3",
+    "sample-tools: Guard the ls alias 4",
+    "sample-tools: Guard the ls alias 5"
+  ],
+  "skipped": []
+}
+uploaded retro run card-over-cap

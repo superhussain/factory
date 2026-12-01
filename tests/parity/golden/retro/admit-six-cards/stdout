@@ -1,0 +1,7 @@
+wrote {home}/retro/six-cards/findings.md
+rejected suggestions[0].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers
+rejected suggestions[1].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers
+rejected suggestions[2].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers
+rejected suggestions[3].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers
+rejected suggestions[4].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers
+rejected suggestions[5]: over the cap of 5

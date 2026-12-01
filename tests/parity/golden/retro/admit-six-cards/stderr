@@ -1,1 +1,2 @@
-{home}/retro/six-cards/reply.json: suggestions: must be a list of 0-5 items; nothing written
+retro upload skipped: set device: in config.md
+{home}/retro/six-cards/reply.json: suggestions[0].finding: must be a finding number from 1 to 1, or a list of distinct finding numbers; findings.md written, no cards admitted
