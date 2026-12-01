@@ -58,3 +58,8 @@ fn role_reads_reviewers() {
         ],
     );
 }
+
+#[test]
+fn role_caps_suggestions() {
+    assert_has(&role(), &["Return at most 5 suggestions", "keep the top 5"]);
+}
