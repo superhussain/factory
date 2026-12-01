@@ -506,6 +506,48 @@ mod tests {
     }
 
     #[test]
+    fn job_manifest_accepts_sync_base() {
+        let dir = temp_dir("home-sync-base");
+        let home = dir.join("home");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("config.md"), "---\napi_url: https://x\n---\n").unwrap();
+        fs::write(home.join("paths.md"), "---\nsample: /x\n---\n").unwrap();
+        fs::create_dir_all(home.join("jobs/sample/001-x")).unwrap();
+        let hash = "a".repeat(64);
+        let check = |extra: &str| {
+            fs::write(
+                home.join("jobs/sample/001-x/.sync.json"),
+                format!(
+                    "{{\"build.md\": {{\"etag\": \"\\\"e\\\"\", \"sha256\": \"{hash}\"{extra}}}}}"
+                ),
+            )
+            .unwrap();
+            validate_home(&home, true)
+        };
+        for ok in [
+            "",
+            ", \"base\": null",
+            ", \"base\": \"\\\"b0\\\"\", \"pre_pull_sha256\": null",
+            &format!(", \"base\": \"\\\"b0\\\"\", \"pre_pull_sha256\": \"{hash}\""),
+        ] {
+            assert!(check(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            ", \"base\": \"\"",
+            ", \"base\": 1",
+            ", \"pre_pull_sha256\": \"x\"",
+            ", \"other\": 1",
+        ] {
+            assert_eq!(
+                check(bad).unwrap_err().stderr,
+                "Invalid local metadata: jobs/sample/001-x/.sync.json.\n",
+                "{bad}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn holder_checks_minutes() {
         let dir = temp_dir("home-holder");
         fs::write(
