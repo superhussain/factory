@@ -183,9 +183,16 @@ fn valid_manifest(path: &Path) -> Option<()> {
         let entry = value.as_object()?;
         let etag = entry.get("etag")?.as_str()?;
         let sha = entry.get("sha256")?.as_str()?;
+        // Job sync also writes `base` and `pre_pull_sha256`.
+        let keys_ok = entry.iter().all(|(key, v)| match key.as_str() {
+            "etag" | "sha256" => true,
+            "base" => v.is_null() || v.as_str().is_some_and(|s| !s.is_empty()),
+            "pre_pull_sha256" => v.is_null() || v.as_str().is_some_and(|s| SHA256.is_full(s)),
+            _ => false,
+        });
         if !JOB_REL.is_full(rel)
             || rel.contains("..")
-            || entry.len() != 2
+            || !keys_ok
             || etag.is_empty()
             || !SHA256.is_full(sha)
         {
@@ -502,6 +509,48 @@ mod tests {
         );
         // The pointer check reads only the top level, so the bad manifest below it passes.
         assert!(validate_home(&home, false).is_ok());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn job_manifest_accepts_sync_base() {
+        let dir = temp_dir("home-sync-base");
+        let home = dir.join("home");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("config.md"), "---\napi_url: https://x\n---\n").unwrap();
+        fs::write(home.join("paths.md"), "---\nsample: /x\n---\n").unwrap();
+        fs::create_dir_all(home.join("jobs/sample/001-x")).unwrap();
+        let hash = "a".repeat(64);
+        let check = |extra: &str| {
+            fs::write(
+                home.join("jobs/sample/001-x/.sync.json"),
+                format!(
+                    "{{\"build.md\": {{\"etag\": \"\\\"e\\\"\", \"sha256\": \"{hash}\"{extra}}}}}"
+                ),
+            )
+            .unwrap();
+            validate_home(&home, true)
+        };
+        for ok in [
+            "",
+            ", \"base\": null",
+            ", \"base\": \"\\\"b0\\\"\", \"pre_pull_sha256\": null",
+            &format!(", \"base\": \"\\\"b0\\\"\", \"pre_pull_sha256\": \"{hash}\""),
+        ] {
+            assert!(check(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            ", \"base\": \"\"",
+            ", \"base\": 1",
+            ", \"pre_pull_sha256\": \"x\"",
+            ", \"other\": 1",
+        ] {
+            assert_eq!(
+                check(bad).unwrap_err().stderr,
+                "Invalid local metadata: jobs/sample/001-x/.sync.json.\n",
+                "{bad}"
+            );
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
