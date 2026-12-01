@@ -598,6 +598,28 @@ test("settings hosts", { timeout: 240000 }, async (t) => {
       );
       await page.close();
     });
+    await t.test("hosts H11 the stop form leaves a gap above the host list", async () => {
+      const page = await open("#/settings/hosts", HOSTS);
+      await page.waitForSelector("#halt-form:not([hidden])", wait);
+      await page.waitForSelector('.host-card[data-id="lab-linux"]', wait);
+      for (const { width, height } of [
+        { width: 1280, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewport({ width, height });
+        assert.equal(
+          await page.evaluate(() =>
+            Math.round(
+              document.querySelector("#hosts-list .host-card").getBoundingClientRect().top -
+                document.getElementById("halt-stop").getBoundingClientRect().bottom,
+            ),
+          ),
+          16,
+          `gap at ${width}`,
+        );
+      }
+      await page.close();
+    });
 
     await t.test(
       "hosts H10 a bundle over a day behind origin shows in the alert color",

@@ -405,6 +405,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     .host-routes td:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
   }
   .host-card input, #host-add input, #halt-form input { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  #halt-form { margin: 0 0 16px; }
   .host-code { border: 1px solid var(--accent); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
   .host-code pre { overflow-x: auto; }
   .host-checks label { display: flex; align-items: center; gap: 6px; color: var(--fg); margin: 4px 0; }

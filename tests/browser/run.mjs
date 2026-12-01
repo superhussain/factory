@@ -2527,6 +2527,18 @@ async function capture(outdir, referencePath) {
           document.getElementById("audit-flags-err").scrollIntoView({ block: "center" }),
         );
       });
+      const prepHaltHosts = async (page) => {
+        await page.evaluate(() => {
+          location.hash = "#/settings/hosts";
+        });
+        await page.waitForSelector("#settings-hosts:not([hidden])");
+        await putHalt(page, '{"halted":false}');
+        await page.waitForSelector("#halt-form:not([hidden])");
+        await page.waitForSelector("#hosts-list .host-card");
+        return clipOf(page, "#halt-form", "#hosts-list .host-card");
+      };
+      await view("settings-halt-hosts-1280", 1280, 900, "light", prepHaltHosts);
+      await view("settings-halt-hosts-390", 390, 844, "light", prepHaltHosts);
     } finally {
       flagsHosts = false;
       flagsAckAbort = false;
