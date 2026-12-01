@@ -1936,6 +1936,39 @@
       "from": "tests/cli/test_retro.py::RetroAdmitTest.test_bad_card_dropped_clean_cards_admitted"
     },
     {
+      "id": "retro/admit-card-over-cap",
+      "argv": ["--home", "{home}", "retro", "admit", "card-over-cap"],
+      "home": "retro-admit-card-over-cap",
+      "stubs": {},
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "factory"
+            },
+            {
+              "slug": "sample-tools"
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [],
+            "autonomy": {
+              "paused": false
+            }
+          }
+        ],
+        "GET /api/backlog": [404, ""],
+        "PUT /api/backlog": [200, ""],
+        "PUT /api/retros/card-over-cap": [200, ""]
+      },
+      "exit": 0
+    },
+    {
       "id": "retro/admit-card-autonomy-paused",
       "argv": ["--home", "{home}", "retro", "admit", "card-paused"],
       "home": "retro-cards",
