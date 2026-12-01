@@ -598,7 +598,7 @@ test("settings hosts", { timeout: 240000 }, async (t) => {
       );
       await page.close();
     });
-    await t.test("hosts H10 the stop form leaves a gap above the host list", async () => {
+    await t.test("hosts H11 the stop form leaves a gap above the host list", async () => {
       const page = await open("#/settings/hosts", HOSTS);
       await page.waitForSelector("#halt-form:not([hidden])", wait);
       await page.waitForSelector('.host-card[data-id="lab-linux"]', wait);
