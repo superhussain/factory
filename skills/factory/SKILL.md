@@ -430,9 +430,10 @@ patch exits non-zero, or when you need a field's meaning.
 - Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
 - Commands run the factory binary directly, with no interpreter, or `git`, or `gh`. No
   command needs bash. `$RUNTIME` (`runtime` from `where`) is that binary.
-- Orchestrators run `suggest approve`, `backlog decide`, `control` and `needs answer` only with
-  person text in files, per [chat decisions](references/chat-decisions.md). They never run
-  `/factory approve-spec` or approve scope in Tracer; a human does, there or on the dashboard.
+- Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec` included) and `needs answer` only
+  with person text in files, per [chat decisions](references/chat-decisions.md). They run
+  /factory approve-spec only on a person's chat approval, through
+  `factory control <job-id> approve-spec`, and never approve scope in Tracer.
 - No agent runs `autonomy resume`, `autonomy allow`, `autonomy restore` or `autonomy promote`,
   even when a person asks, and never under a pseudo-terminal such as `script -qc`. Tell the
   person the exact command to type.
