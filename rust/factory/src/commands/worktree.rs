@@ -500,6 +500,14 @@ fn prebuild_with(
             say(&mut lines, format!("prebuild skips {d}: no pnpm-lock.yaml"));
             continue;
         }
+        let guard = match git_guard(&wt_text, None) {
+            Ok(guard) => guard,
+            Err(reason) => {
+                say(&mut lines, format!("prebuild skips {d}: {reason}"));
+                continue;
+            }
+        };
+        let guard: Vec<&str> = guard.iter().map(String::as_str).collect();
         // The mise, npmrc and pnpm files a builder could change, checked in the working tree, untracked and
         // gitignored ones too.
         let parts: Vec<&str> = d.split('/').collect();
@@ -521,10 +529,9 @@ fn prebuild_with(
         let files: Vec<&str> = files.iter().map(String::as_str).collect();
         let origin_base = format!("refs/remotes/origin/{base}");
         let diff_argv = [
+            &["git", "-C", &wt_text],
+            &guard[..],
             &[
-                "git",
-                "-C",
-                &wt_text,
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",
@@ -536,10 +543,9 @@ fn prebuild_with(
         ]
         .concat();
         let status_argv = [
+            &["git", "-C", &wt_text],
+            &guard[..],
             &[
-                "git",
-                "-C",
-                &wt_text,
                 "status",
                 "--porcelain",
                 "--untracked-files=all",
@@ -2208,6 +2214,33 @@ mod tests {
         fs::write(t.wt.join(".git/info/attributes"), "* diff=forge\n").unwrap();
         assert_eq!(t.run(None, Some(&t.pnpm)), [PREBUILT]);
         assert!(!marker.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prebuild_ignores_fsmonitor_and_filters() {
+        let t = Prebuild::new("wt-prebuild-guard");
+        t.config(r#"["sample"]"#);
+        let fsm_ran = t.root.join("fsmonitor-ran");
+        let filter_ran = t.root.join("filter-ran");
+        let fsm = t.root.join("fsm.sh");
+        let mark = t.root.join("mark.sh");
+        crate::shared::build::tests::script(
+            &fsm,
+            &format!("echo ran >> '{}'\nexit 1\n", fsm_ran.display()),
+        );
+        crate::shared::build::tests::script(
+            &mark,
+            &format!("echo ran >> '{}'\ncat\n", filter_ran.display()),
+        );
+        sh_git(&t.wt, &["config", "core.fsmonitor", &text(&fsm)]);
+        sh_git(&t.wt, &["config", "filter.mark.clean", &text(&mark)]);
+        fs::write(t.wt.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+        let lock = t.wt.join("sample/pnpm-lock.yaml");
+        fs::write(&lock, fs::read(&lock).unwrap()).unwrap();
+        assert_eq!(t.run(None, Some(&t.pnpm)), [PREBUILT]);
+        assert!(!fsm_ran.exists());
+        assert!(!filter_ran.exists());
     }
 
     #[cfg(unix)]
