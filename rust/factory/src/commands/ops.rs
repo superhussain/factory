@@ -768,9 +768,12 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         );
         return Ok(());
     }
-    let agent = py_str(&session.unwrap()["agent"]);
+    let session = session.unwrap();
+    let agent = py_str(&session["agent"]);
+    let server = py_str(&session["server"]);
     let board = read_board(&home)?;
-    let found = board_jobs(&board)?
+    let jobs = board_jobs(&board)?;
+    let found = jobs
         .iter()
         .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id.as_str()));
     let Some(found) = found else {
@@ -840,10 +843,9 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
                     .strip_prefix('-')
                     .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         });
-    let (Some(wks), true, true) = (
+    let (Some(wks), true) = (
         id,
         space.get("isolation").and_then(Value::as_str) == Some("worktree"),
-        ours,
     ) else {
         let reason = format!(
             "workspace {} is not this job's worktree workspace",
@@ -855,6 +857,18 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         );
         return Ok(());
     };
+    if !ours {
+        let Some(Value::Array(agents)) = crate::shared::paseo::paseo_ls(&[]) else {
+            return Err(fail("paseo ls failed", 1));
+        };
+        if let Some(reason) = orchestrator_reason(jobs, &job_id, wks, &server, &agent, &agents) {
+            println!(
+                "{}",
+                dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
+            );
+            return Ok(());
+        }
+    }
     let leftovers = workspace_leftovers(&cwd);
     if check {
         println!(
@@ -1123,9 +1137,7 @@ mod tests {
 
     #[test]
     fn archive_orchestrator_reasons() {
-        let job = |id: &str, stage: &str, server: &str, agent: &str| {
-            json!({"id": id, "stage": stage, "paseo": {"server": server, "agent": agent}})
-        };
+        let job = |id: &str, stage: &str, server: &str, agent: &str| json!({"id": id, "stage": stage, "paseo": {"server": server, "agent": agent}});
         let jobs = [
             job("042-dark-mode", "merged", "srv_1", "agent-1"),
             job("043-other", "building", "srv_1", "agent-9"),
@@ -1137,7 +1149,14 @@ mod tests {
             json!({"id": "agent-9", "status": "running", "workspaceId": "wks_9z"}),
         ];
         let reason = |jobs: &[Value], agents: &[Value]| {
-            orchestrator_reason(jobs, "042-dark-mode", "wks_0a1b", "srv_1", "agent-1", agents)
+            orchestrator_reason(
+                jobs,
+                "042-dark-mode",
+                "wks_0a1b",
+                "srv_1",
+                "agent-1",
+                agents,
+            )
         };
         assert_eq!(reason(&jobs, &agents), None);
         let unlinked = [job("042-dark-mode", "merged", "srv_1", "agent-9")];
