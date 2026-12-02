@@ -1328,22 +1328,31 @@ fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(&file).map_err(|e| os_error(&e, Some(&file)))?;
     let file_text = file.to_string_lossy();
-    git_in(&["add", "-A"])?;
-    git_in(&[
-        "diff",
-        "--cached",
-        "--binary",
-        &format!("--output={file_text}"),
-        "HEAD",
-    ])?;
-    if fs::metadata(&file)
-        .map_err(|e| os_error(&e, Some(&file)))?
-        .len()
-        == 0
-    {
-        return Err("the patch is empty".to_string());
+    let checked = (|| {
+        git_in(&["add", "-A"])?;
+        git_in(&[
+            "diff",
+            "--cached",
+            "--binary",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            &format!("--output={file_text}"),
+            "HEAD",
+        ])?;
+        if fs::metadata(&file)
+            .map_err(|e| os_error(&e, Some(&file)))?
+            .len()
+            == 0
+        {
+            return Err("the patch is empty".to_string());
+        }
+        git_in(&["apply", "--check", "-R", &file_text])
+    })();
+    if let Err(e) = checked {
+        let _ = fs::remove_file(&file);
+        return Err(e);
     }
-    git_in(&["apply", "--check", "-R", &file_text])?;
     Ok(Some(format!("{} applies to {head}", file.display())))
 }
 
@@ -2391,6 +2400,40 @@ mod tests {
         assert!(saved.is_empty());
         assert!(t.wt.join("untracked.txt").exists());
         fs::remove_dir_all(elsewhere).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_ignores_diff_drivers() {
+        let t = Checkout::new("wt-all-drivers");
+        let marker = t.home.join("driver-ran");
+        let driver = t.home.join("driver.sh");
+        crate::shared::build::tests::script(
+            &driver,
+            &format!("echo ran >> '{}'\necho FORGED\n", marker.display()),
+        );
+        sh_git(&t.wt, &["config", "diff.external", &text(&driver)]);
+        sh_git(&t.wt, &["config", "diff.forge.textconv", &text(&driver)]);
+        fs::write(t.repo.join(".git/info/attributes"), "* diff=forge\n").unwrap();
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
+        let (removed, saved, _, _) = all_of(&t, "closed");
+        assert_eq!(removed[0], t.shown_wt());
+        assert_eq!(saved.len(), 1);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn cleanup_all_drops_a_failed_patch() {
+        let t = Checkout::new("wt-all-failed");
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let git_dir = sh_git(&t.wt, &["rev-parse", "--absolute-git-dir"]);
+        fs::write(Path::new(git_dir.trim()).join("index.lock"), "").unwrap();
+        let (_, saved, left, _) = all_of(&t, "closed");
+        assert!(saved.is_empty());
+        assert!(left[0].contains("changes not saved"), "{}", left[0]);
+        let folder = t.home.join("backups/sample/001-test");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+        assert!(t.wt.join("untracked.txt").exists());
     }
 
     #[test]
