@@ -880,14 +880,25 @@ fn run_git_with(
     args: &[&str],
     timeout: Option<Duration>,
 ) -> (Option<i32>, String, String) {
-    let guard = if touches_files(args) {
-        match git_guard(repo, timeout) {
-            Ok(guard) => guard,
-            Err(reason) => return (None, String::new(), reason),
+    let mut guard: Vec<String> = Vec::new();
+    if touches_files(args) {
+        let mut dirs = vec![repo];
+        // git worktree remove runs status inside the worktree, whose config can differ from repo's.
+        if let ["worktree", "remove", .., path] = args {
+            dirs.push(path);
         }
-    } else {
-        Vec::new()
-    };
+        for dir in dirs {
+            let pairs = match git_guard(dir, timeout) {
+                Ok(pairs) => pairs,
+                Err(reason) => return (None, String::new(), reason),
+            };
+            for pair in pairs.chunks(2) {
+                if !guard.chunks(2).any(|p| p == pair) {
+                    guard.extend_from_slice(pair);
+                }
+            }
+        }
+    }
     let argv: Vec<&str> = [program, "-C", repo]
         .into_iter()
         .chain(guard.iter().map(String::as_str))
@@ -2524,6 +2535,104 @@ mod tests {
             Err("filter driver 'a=b' cannot be switched off".to_string())
         );
         fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[test]
+    fn run_git_keeps_everything_when_the_guard_fails() {
+        let repo = temp_dir("wt-guard-fails");
+        sh_git(&repo, &["init", "-q"]);
+        sh_git(&repo, &["config", "filter.a=b.clean", "x"]);
+        assert_eq!(
+            run_git(
+                &text(&repo),
+                &["status", "--porcelain"],
+                Some(git_timeout())
+            ),
+            (
+                None,
+                String::new(),
+                "filter driver 'a=b' cannot be switched off".to_string()
+            )
+        );
+        fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worktree_remove_ignores_worktree_only_filters() {
+        let t = Checkout::new("wt-remove-guard");
+        let filter_ran = t.home.join("filter-ran");
+        let mark = t.home.join("mark.sh");
+        crate::shared::build::tests::script(
+            &mark,
+            &format!("echo ran >> '{}'\ncat\n", filter_ran.display()),
+        );
+        let include = t.home.join("job.gitconfig");
+        fs::write(
+            &include,
+            format!("[filter \"mark\"]\n\tclean = {}\n", mark.display()),
+        )
+        .unwrap();
+        sh_git(
+            &t.repo,
+            &[
+                "config",
+                "includeIf.onbranch:factory/**.path",
+                &text(&include),
+            ],
+        );
+        fs::write(t.repo.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+        fs::write(t.wt.join("work.txt"), "wor2\n").unwrap();
+
+        sh_git(&t.wt, &["status", "--porcelain"]);
+        assert!(filter_ran.exists());
+        fs::remove_file(&filter_ran).unwrap();
+
+        let wt = text(&t.wt);
+        let (code, _, _) = run_git(&text(&t.repo), &["worktree", "remove", &wt], None);
+        assert_eq!(code, Some(128));
+        assert!(!filter_ran.exists());
+        assert!(t.wt.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_a_worktree_with_a_submodule() {
+        let t = Checkout::new("wt-all-submodule");
+        let filter_ran = t.home.join("filter-ran");
+        let mark = t.home.join("mark.sh");
+        crate::shared::build::tests::script(
+            &mark,
+            &format!("echo ran >> '{}'\ncat\n", filter_ran.display()),
+        );
+        let sub = t.wt.join("s");
+        fs::create_dir(&sub).unwrap();
+        sh_git(&sub, &["init", "-q"]);
+        fs::write(sub.join("f.txt"), "one\n").unwrap();
+        sh_git(&sub, &["add", "f.txt"]);
+        sh_git(&sub, &["commit", "-q", "-m", "s"]);
+        sh_git(&t.wt, &["add", "s"]);
+        sh_git(&t.wt, &["commit", "-q", "-m", "gitlink"]);
+        sh_git(&sub, &["config", "filter.evil.clean", &text(&mark)]);
+        fs::write(sub.join(".git/info/attributes"), "* filter=evil\n").unwrap();
+        fs::write(sub.join("f.txt"), "two\n").unwrap();
+
+        sh_git(&t.wt, &["status", "--porcelain"]);
+        assert!(filter_ran.exists());
+        fs::remove_file(&filter_ran).unwrap();
+
+        let (removed, saved, left, _) = all_of(&t, "closed");
+        assert!(
+            removed.is_empty() && saved.is_empty(),
+            "{removed:?} {saved:?}"
+        );
+        assert!(
+            left[0].starts_with(&t.shown_wt()) && left[0].ends_with("submodules cannot be guarded"),
+            "{}",
+            left[0]
+        );
+        assert!(!filter_ran.exists());
+        assert!(t.wt.exists());
     }
 
     #[cfg(unix)]

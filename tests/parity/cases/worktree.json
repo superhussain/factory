@@ -1814,6 +1814,40 @@
             "code": 1
           },
           {
+            "argv": ["-C", "checkout", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
             "argv": [
               "-C",
               "checkout",

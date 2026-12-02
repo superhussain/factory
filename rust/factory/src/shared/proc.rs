@@ -117,27 +117,35 @@ pub fn git_ok(cwd: &Path, args: &[&str]) -> Res<String> {
 }
 
 /// The -c options that switch off core.fsmonitor and every configured filter driver for a git call in repo, or why they cannot be built.
+/// A submodule's own config is out of reach, so an index with a gitlink is refused.
 pub fn git_guard(repo: &str, timeout: Option<Duration>) -> Result<Vec<String>, String> {
-    let argv = [
-        "git",
-        "-C",
-        repo,
-        "config",
-        "-z",
-        "--name-only",
-        "--get-regexp",
-        r"^filter\.",
-    ];
-    let out = match capture(&argv, None, &[], timeout) {
-        Ok(o) => o,
-        Err(e) if e.kind() == io::ErrorKind::TimedOut => {
-            let secs = timeout.unwrap_or_default().as_secs();
-            return Err(format!("git config timed out after {secs} s"));
+    let run = |verb: &str, args: &[&str]| {
+        let argv: Vec<&str> = ["git", "-C", repo].iter().chain(args).copied().collect();
+        match capture(&argv, None, &[], timeout) {
+            Ok(o) => Ok(o),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                let secs = timeout.unwrap_or_default().as_secs();
+                Err(format!("git {verb} timed out after {secs} s"))
+            }
+            Err(_) => Err(format!("could not run git {verb}")),
         }
-        Err(_) => return Err("could not run git config".to_string()),
     };
+    let out = run(
+        "config",
+        &["config", "-z", "--name-only", "--get-regexp", r"^filter\."],
+    )?;
     if !matches!(out.code, 0 | 1) {
         return Err(format!("git config exited {}", out.code));
+    }
+    let index = run(
+        "ls-files",
+        &["-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+    )?;
+    if index.code != 0 {
+        return Err(format!("git ls-files exited {}", index.code));
+    }
+    if index.stdout.split('\0').any(|e| e.starts_with("160000 ")) {
+        return Err("submodules cannot be guarded".to_string());
     }
     let mut names: Vec<&str> = Vec::new();
     for key in out.stdout.split('\0').filter(|k| !k.is_empty()) {
