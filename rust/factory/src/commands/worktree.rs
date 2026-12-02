@@ -16,7 +16,7 @@ use crate::shared::consts::TERMINAL;
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{contained, is_link, resolve};
 use crate::shared::home::{device_name, factory_home};
-use crate::shared::proc::{capture, git, git_guard, git_ok, origin_git, which};
+use crate::shared::proc::{capture, git, git_guard, git_ok, origin_git, touches_files, which};
 use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
@@ -858,18 +858,6 @@ pub(crate) fn stop_pids(wt: &Path) -> Option<Vec<u32>> {
         Path::new("/proc"),
         lsof_exe_with(which("lsof"), &fallbacks),
     )
-}
-
-/// Whether git args read or write worktree files, so repo config could run a filter or fsmonitor command.
-fn touches_files(args: &[&str]) -> bool {
-    match args {
-        ["worktree", "remove", ..] => true,
-        [verb, ..] => matches!(
-            *verb,
-            "add" | "apply" | "checkout" | "clean" | "diff" | "reset" | "status"
-        ),
-        [] => false,
-    }
 }
 
 /// (exit code, stdout, stderr) of program -C repo args. A timeout or a git that cannot start gives (None, "",

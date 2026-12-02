@@ -87,19 +87,38 @@ pub fn run(argv: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-fn git_out(cwd: &Path, args: &[&str]) -> Option<Out> {
+/// Whether git args read or write worktree files, so repo config could run a filter or fsmonitor command.
+pub fn touches_files(args: &[&str]) -> bool {
+    match args {
+        ["worktree", "remove", ..] => true,
+        [verb, ..] => matches!(
+            *verb,
+            "add" | "apply" | "checkout" | "clean" | "diff" | "ls-files" | "reset" | "status"
+        ),
+        [] => false,
+    }
+}
+
+/// git -C cwd args, with git_guard's overrides before args when they read worktree files.
+fn git_out(cwd: &Path, args: &[&str]) -> Result<Out, String> {
     let cwd = cwd.to_string_lossy();
+    let guard = if touches_files(args) {
+        git_guard(&cwd, None)?
+    } else {
+        Vec::new()
+    };
     let argv: Vec<&str> = ["git", "-C", &cwd]
         .into_iter()
+        .chain(guard.iter().map(String::as_str))
         .chain(args.iter().copied())
         .collect();
-    capture(&argv, None, &[], None).ok()
+    capture(&argv, None, &[], None).map_err(|_| "cannot run git".to_string())
 }
 
 /// git's stdout, or "" if it fails (cwd isn't a repo, say).
 pub fn git(cwd: &Path, args: &[&str]) -> String {
     match git_out(cwd, args) {
-        Some(o) if o.code == 0 => strip(&o.stdout).to_string(),
+        Ok(o) if o.code == 0 => strip(&o.stdout).to_string(),
         _ => String::new(),
     }
 }
@@ -107,12 +126,12 @@ pub fn git(cwd: &Path, args: &[&str]) -> String {
 /// git's stdout, failing 1 with its stderr if it fails.
 pub fn git_ok(cwd: &Path, args: &[&str]) -> Res<String> {
     match git_out(cwd, args) {
-        Some(o) if o.code == 0 => Ok(strip(&o.stdout).to_string()),
-        Some(o) => Err(fail(
+        Ok(o) if o.code == 0 => Ok(strip(&o.stdout).to_string()),
+        Ok(o) => Err(fail(
             format!("git {}: {}", args.join(" "), strip(&o.stderr)),
             1,
         )),
-        None => Err(fail(format!("git {}: cannot run git", args.join(" ")), 1)),
+        Err(reason) => Err(fail(format!("git {}: {reason}", args.join(" ")), 1)),
     }
 }
 
@@ -180,7 +199,7 @@ pub fn git_guard(repo: &str, timeout: Option<Duration>) -> Result<Vec<String>, S
 /// git's stdout for a command that talks to origin, failing 5 without git's stderr, which can
 /// carry origin's URL and credentials.
 pub fn origin_git(repo: &Path, args: &[&str]) -> Res<String> {
-    let out = git_out(repo, args);
+    let out = git_out(repo, args).ok();
     match out {
         Some(o) if o.code == 0 => Ok(strip(&o.stdout).to_string()),
         other => {
@@ -403,6 +422,77 @@ mod tests {
         assert!(which("sh").is_some());
         assert!(which("no-such-tool-here").is_none());
         assert_eq!(git(Path::new("/"), &["rev-parse", "--no-such-flag"]), "");
+    }
+
+    /// git with a fixed identity and no hooks, panicking on failure.
+    fn sh_git(cwd: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .arg("-C")
+            .arg(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_ok_guards_index_reads() {
+        let repo = crate::shared::fs::temp_dir("proc-guard-status");
+        let wt = repo.join("wt");
+        std::fs::create_dir(&wt).unwrap();
+        sh_git(&wt, &["init", "-q"]);
+        std::fs::write(wt.join("work.txt"), "aaaa\n").unwrap();
+        sh_git(&wt, &["add", "work.txt"]);
+        sh_git(&wt, &["commit", "-q", "-m", "one"]);
+        let fsm_ran = repo.join("fsmonitor-ran");
+        let filter_ran = repo.join("filter-ran");
+        let fsm = repo.join("fsm.sh");
+        let mark = repo.join("mark.sh");
+        crate::shared::build::tests::script(
+            &fsm,
+            &format!("echo ran >> '{}'\nexit 1\n", fsm_ran.display()),
+        );
+        crate::shared::build::tests::script(
+            &mark,
+            &format!("echo ran >> '{}'\ncat\n", filter_ran.display()),
+        );
+        sh_git(&wt, &["config", "core.fsmonitor", &fsm.to_string_lossy()]);
+        sh_git(
+            &wt,
+            &["config", "filter.mark.clean", &mark.to_string_lossy()],
+        );
+        sh_git(&wt, &["config", "filter.mark.required", "true"]);
+        std::fs::write(wt.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+        // Same size, so git must read the file through the clean filter to see the change.
+        std::fs::write(wt.join("work.txt"), "bbbb\n").unwrap();
+
+        let out = git_ok(&wt, &["status", "--porcelain"]).ok().unwrap();
+        assert_eq!(out, "M work.txt");
+        assert!(!fsm_ran.exists());
+        assert!(!filter_ran.exists());
+        std::fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[test]
+    fn git_ok_reports_why_the_guard_failed() {
+        let repo = crate::shared::fs::temp_dir("proc-guard-fails");
+        sh_git(&repo, &["init", "-q"]);
+        sh_git(&repo, &["config", "filter.a=b.clean", "x"]);
+        let err = git_ok(&repo, &["status", "--porcelain"]).err().unwrap();
+        assert_eq!(err.code, 1);
+        assert_eq!(
+            err.stderr,
+            "git status --porcelain: filter driver 'a=b' cannot be switched off\n"
+        );
+        std::fs::remove_dir_all(repo).unwrap();
     }
 
     #[test]
