@@ -412,8 +412,7 @@
       "argv": ["--home", "{home}", "retro", "admit", "six-cards"],
       "home": "retro-admit",
       "stubs": {},
-      "exit": 2,
-      "from": "tests/cli/test_retro.py::RetroAdmitTest.test_bad_reply_writes_nothing"
+      "exit": 2
     },
     {
       "id": "retro/admit-three-edits",
