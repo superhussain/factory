@@ -2277,6 +2277,27 @@ mod tests {
         assert!(t.wt.exists() && t.branch_exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_going_when_prompt_cleanup_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Checkout::new("wt-all-prompts");
+        t.merge();
+        let locked = t.home.join("prompts/sample/001-test/locked");
+        fs::create_dir_all(&locked).unwrap();
+        fs::write(locked.join("f"), "x\n").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        let result = cleanup_all_jobs(&t.home, &jobs, &paths);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let (removed, left, skipped) = result.unwrap();
+        assert_eq!(removed, vec![t.shown_wt(), format!("branch {BRANCH}")]);
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(left[0].starts_with("prompts sample/001-test: "), "{}", left[0]);
+        assert!(skipped.is_empty());
+    }
+
     #[test]
     fn running_process_keeps_everything() {
         let t = Checkout::new("wt-clean-running");

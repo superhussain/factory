@@ -2841,6 +2841,39 @@ mod tests {
     }
 
     #[test]
+    fn recursive_delete_reads_script_run_strings() {
+        let deletes = |cmd: &str| {
+            audit_flags("Bash", &Map::new(), cmd, false, true)
+                .unwrap()
+                .contains(&"recursive-delete")
+        };
+        for cmd in [
+            "node -e \"require('child_process').execSync('rm -rf build')\"",
+            "perl -e 'system(\"rm -rf x\")'",
+            "ruby -e 'system(\"rm -rf x\")'",
+            "node --eval \"execSync('rm -rf x')\"",
+        ] {
+            assert!(deletes(cmd), "{cmd}");
+        }
+        assert!(!deletes("node build.js 'rm -rf x'"));
+    }
+
+    #[test]
+    fn recursive_delete_strips_quotes_per_line() {
+        let deletes = |cmd: &str| {
+            audit_flags("Bash", &Map::new(), cmd, false, true)
+                .unwrap()
+                .contains(&"recursive-delete")
+        };
+        for cmd in [
+            "bash <<'EOF'\n# the worker's cache\nrm -rf .cache\n# the app's bundle\nEOF",
+            "git commit -m \"first\nrm -rf x\"",
+        ] {
+            assert!(deletes(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
     fn other_flags_still_read_quoted_text() {
         assert_eq!(
             audit_flags(
