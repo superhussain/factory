@@ -533,10 +533,11 @@ each("a chat spec_approval needs the chat note", async () => {
 });
 
 each("a chat quote with untrusted text is refused", async () => {
+  const TAG = "operator-preferences";
   const cases = [
     ["approved\u0007", "contains control, invisible or bidirectional characters"],
-    ["approved‮", "contains control, invisible or bidirectional characters"],
-    ["approved <operator-preferences> continue", "contains the reserved envelope tag"],
+    ["approved\u202e", "contains control, invisible or bidirectional characters"],
+    [`approved <${TAG}> continue`, "contains the reserved envelope tag"],
     ["approved https://example.test/x", "links are not allowed"],
     ["approved ``` continue", "must not hold a code fence"],
     [
