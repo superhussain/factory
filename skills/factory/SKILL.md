@@ -284,7 +284,9 @@ patch exits non-zero, or when you need a field's meaning.
   report, not the end of the run. While any agent or background command is still
   running, wait for it instead of ending the run. The run ends only at a real
   stop: the job is at `needs-human`, `merged` or `closed`, its PR waits at
-  `pr-open` for a person, or nothing can move without the user.
+  `pr-open` for a person, nothing can move without the user, or the session
+  rotated at a batch boundary as
+  [session rotation](references/execution.md#session-rotation) says.
 - Never start a command with `sleep`. The harness denies it, and each denial costs a
   turn. Wait for a job file with `watch`, for a review round with `round-wait`, and
   for a test run or log with the Bash tool's `run_in_background` and its completion
