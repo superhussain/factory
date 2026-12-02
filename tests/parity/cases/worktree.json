@@ -1814,7 +1814,15 @@
             "code": 1
           },
           {
-            "argv": ["-C", "checkout", "-c", "core.fsmonitor=", "worktree", "remove", "{home}/worktrees/sample/001-test"],
+            "argv": [
+              "-C",
+              "checkout",
+              "-c",
+              "core.fsmonitor=",
+              "worktree",
+              "remove",
+              "{home}/worktrees/sample/001-test"
+            ],
             "stdout": "",
             "stderr": "fatal: '{home}/worktrees/sample/001-test' contains modified or untracked files, use --force to delete it\n",
             "code": 128
