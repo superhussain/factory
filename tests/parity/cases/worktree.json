@@ -696,7 +696,8 @@
       "id": "worktree/cleanup-dash-all",
       "argv": ["--home", "{home}", "cleanup", "-all"],
       "home": "worktree",
-      "stubs": {}
+      "stubs": {},
+      "from": "rust/factory/src/commands/worktree.rs::cleanup"
     },
     {
       "id": "worktree/cleanup-unknown-project",
@@ -1804,7 +1805,22 @@
       "id": "worktree/cleanup-worktree-kept",
       "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
       "home": "worktree-existing",
-      "stubs": {},
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "config", "-z", "--name-only", "--get-regexp", "^filter\\."],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "checkout", "-c", "core.fsmonitor=", "worktree", "remove", "{home}/worktrees/sample/001-test"],
+            "stdout": "",
+            "stderr": "fatal: '{home}/worktrees/sample/001-test' contains modified or untracked files, use --force to delete it\n",
+            "code": 128
+          }
+        ]
+      },
       "routes": {
         "GET /api/board": [
           200,
