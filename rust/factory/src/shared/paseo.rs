@@ -11,13 +11,17 @@ use super::consts::PASEO_ID;
 use super::proc::{paseo_bin, paseo_capture};
 use super::py::{strip, universal_newlines};
 
+/// PASEO_HOME when set, else ~/.paseo; None without a home folder.
+pub fn paseo_home() -> Option<PathBuf> {
+    match std::env::var_os("PASEO_HOME").filter(|v| !v.is_empty()) {
+        Some(home) => Some(PathBuf::from(home)),
+        None => Some(std::env::home_dir()?.join(".paseo")),
+    }
+}
+
 /// This host's Paseo server id, else None.
 pub fn paseo_server() -> Option<String> {
-    let base = match std::env::var_os("PASEO_HOME").filter(|v| !v.is_empty()) {
-        Some(home) => PathBuf::from(home),
-        None => std::env::home_dir()?.join(".paseo"),
-    };
-    let text = String::from_utf8(fs::read(base.join("server-id")).ok()?).ok()?;
+    let text = String::from_utf8(fs::read(paseo_home()?.join("server-id")).ok()?).ok()?;
     let server = strip(&universal_newlines(text)).to_string();
     PASEO_ID.is_full(&server).then_some(server)
 }

@@ -1,2 +1,3 @@
 {"argv": ["inspect", "agent-1", "--json"]}
 {"argv": ["workspace", "ls", "--json"]}
+{"argv": ["ls", "-g", "--background", "--json"]}
