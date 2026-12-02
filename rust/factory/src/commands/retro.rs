@@ -190,6 +190,7 @@ const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
 const RETRO_DOC_EDIT_SCHEMA: &str = "factory.retro-doc-edit/1";
 const RETRO_EDIT_CHANGE: usize = 600;
 const MAX_RETRO_EDITS: usize = 2;
+const MAX_LESSON_CARDS: usize = 1;
 const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
@@ -1888,11 +1889,11 @@ fn check_retro(doc: &Value) -> Option<String> {
         ),
         (
             "edits",
-            check_list(doc.get("edits").unwrap_or(&none), 0, MAX_RETRO_EDITS),
+            (!doc.get("edits").unwrap_or(&none).is_array()).then(|| "must be a list".into()),
         ),
         (
             "lesson_cards",
-            check_list(doc.get("lesson_cards").unwrap_or(&none), 0, 1),
+            (!doc.get("lesson_cards").unwrap_or(&none).is_array()).then(|| "must be a list".into()),
         ),
     ];
     checks
@@ -2129,14 +2130,23 @@ fn int_text(text: &str) -> Res<i64> {
 /// {scope, stage, summary, result} row per edit; a bad edit's text is left out. A saved
 /// edit moves agg's version and note on, so a later edit to the same scope builds on it.
 /// A saved stage-note edit opens a trial, and no stage-note edit is sent while its stage has an
-/// open trial or its project's trials are paused.
+/// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
+/// skipped as over the cap.
 fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<Vec<Value>> {
+    let (edits, over) = edits.split_at(edits.len().min(MAX_RETRO_EDITS));
+    let over_rows = || {
+        (MAX_RETRO_EDITS..MAX_RETRO_EDITS + over.len()).map(|i| {
+            println!("skipped edits[{i}]: over the cap of {MAX_RETRO_EDITS}");
+            json!({"scope": format!("edits[{i}]"), "stage": "", "result": format!("skipped: over the cap of {MAX_RETRO_EDITS}"), "summary": ""})
+        })
+    };
     let mut board = load_board(Some(&board_client::read_text(home)?))?;
     let autonomy = load_autonomy(&board);
     if autonomy["paused"] != json!(false) {
         println!("autonomy is paused; no pipeline edit");
         return Ok((0..edits.len())
             .map(|i| json!({"scope": format!("edits[{i}]"), "stage": "", "result": "not sent: autonomy is paused", "summary": ""}))
+            .chain(over_rows())
             .collect());
     }
     let allowed = |slug: &str| {
@@ -2294,6 +2304,7 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
         row["result"] = json!(format!("version {version}"));
         results.push(row);
     }
+    results.extend(over_rows());
     Ok(results)
 }
 
@@ -2742,8 +2753,9 @@ fn upload(
 }
 
 /// Check a retro run's reply and write its ranked findings.md. A bad finding is dropped and listed; a
-/// finding a merged job fixed is listed apart. Cards past the fifth are dropped as over the cap. A
-/// reply with cards waits for the backlog port.
+/// finding a merged job fixed is listed apart. Cards past the fifth are dropped as over the cap,
+/// as are edits past the second and lesson cards past the first. A reply with cards waits for the
+/// backlog port.
 fn admit(home: &Path, run: &str) -> Res<()> {
     let folder = home.join("retro").join(run);
     let (path, agg_path) = (folder.join("reply.json"), folder.join("aggregate.json"));
@@ -3046,10 +3058,15 @@ fn check_lesson_card(c: &Value, agg: &Value) -> Option<(Option<&'static str>, St
 }
 
 /// Queue each checked lesson card as a held backlog line while autonomy runs. A bad card is rejected and a
-/// fact already in its project's notes.md is skipped; neither stops admit.
+/// fact already in its project's notes.md is skipped, and so is a card past the first
+/// MAX_LESSON_CARDS; none of these stops admit.
 fn queue_lessons(home: &Path, agg: &Value, cards: &Value) -> Res<()> {
     let mut autonomy: Option<Value> = None;
     for (i, c) in cards.as_array().into_iter().flatten().enumerate() {
+        if i >= MAX_LESSON_CARDS {
+            println!("skipped lesson_cards[{i}]: over the cap of {MAX_LESSON_CARDS}");
+            continue;
+        }
         if let Some((field, problem)) = check_lesson_card(c, agg) {
             let at = field.map(|f| format!(".{f}")).unwrap_or_default();
             println!("rejected lesson_cards[{i}]{at}: {problem}");
@@ -5530,6 +5547,16 @@ mod tests {
             &json!({"schema": "factory.retro/1", "run": RUN_A, "findings": [finding(json!({}))], "suggestions": []}),
             over,
         )
+    }
+
+    #[test]
+    fn check_retro_trims_instead_of_refusing() {
+        let reply = retro_reply(json!({"edits": [{}, {}, {}], "lesson_cards": [{}, {}]}));
+        assert_eq!(check_retro(&reply), None);
+        assert_eq!(
+            check_retro(&retro_reply(json!({"edits": {}}))).as_deref(),
+            Some("edits: must be a list")
+        );
     }
 
     /// A home with retro/RUN_A/aggregate.json, as RetroAdmitTest sets up.

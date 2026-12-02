@@ -289,7 +289,13 @@ patch exits non-zero, or when you need a field's meaning.
   turn. Wait for a job file with `watch`, for a review round with `round-wait`, and
   for a test run or log with the Bash tool's `run_in_background` and its completion
   notification. Run `cargo test --locked` in the background, never
-  `sleep 90; tail test.log`.
+  `sleep 90; tail test.log`. Read a background task's output once, after its
+  completion notification. Never call `TaskOutput`, tail its output file or loop on
+  `date` while it runs.
+- Run any command that loops over several jobs, or blocks on CI or a merge, with the
+  Bash tool's `run_in_background`. Set its timeout to a deadline you state in the same
+  message, at most 7200000 ms, and act on its completion notification. The person can
+  then message you without stopping the work.
 - WAIT FOR ALL: a round is done only when all four `review-*.md` files exist in
   the round folder. Record each verdict on the board as it lands, but never resume
   the builder mid-round. Read verdicts from each file's first line: reviewers write

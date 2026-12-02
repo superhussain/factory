@@ -326,8 +326,9 @@ added. A missing run, reply or `aggregate.json`
 exits 4. A linked `reply.json`, `aggregate.json`, `findings.md` or
 `suggestions.json` exits 2 with `is a link; nothing written`. A reply holding any
 `.env` value of 12 or more characters exits 2 with nothing written. After any edits,
-each of the reply's at most 1 `lesson_cards` item is queued as a held lesson card (see
-[Lesson cards](autonomy.md#lesson-cards)); a bad card prints `rejected lesson_cards[N]...`,
+the reply's first `lesson_cards` item is queued as a held lesson card (see
+[Lesson cards](autonomy.md#lesson-cards)); each later one prints
+`skipped lesson_cards[N]: over the cap of 1`. A bad card prints `rejected lesson_cards[N]...`,
 and a fact already in `notes.md` or paused autonomy prints `skipped lesson_cards[N]: ...`,
 without changing the exit code. Added lines go
 to the shared backlog, triage never rates them, and a person decides each one on the
