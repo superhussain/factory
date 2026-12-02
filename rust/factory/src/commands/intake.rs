@@ -6782,7 +6782,10 @@ mod tests {
         let board = held_board(
             20,
             "2026-10-23T10:00:00Z",
-            r#", "autonomy": {"restored": {"alpha/visible": "2026-11-01T10:00:00Z"}}"#,
+            &format!(
+                r#", "autonomy": {{"restored": {{"alpha/visible": "{}"}}}}"#,
+                format_stamp(unix_now() - 86_400)
+            ),
         );
         let (got, _, _) = run_autonomy(
             "tty-not-held",
