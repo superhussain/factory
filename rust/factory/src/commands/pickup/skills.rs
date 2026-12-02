@@ -150,17 +150,17 @@ mod tests {
     #[test]
     fn job_settings_maps_the_running_example() {
         let six = [
-            "huss-mode",
-            "ponytail",
-            "principle-experience-first",
-            "principle-model-the-domain",
-            "clarity",
-            "unslop",
+            "alpha-skill",
+            "beta-skill",
+            "gamma-skill",
+            "delta-skill",
+            "epsilon-skill",
+            "zeta-skill",
         ];
         let mut known = set(&six);
         known.extend(set(&["factory", "deslop", "tdd"]));
-        let note = "Skills: huss-mode, ponytail, principle-experience-first, \
-                    principle-model-the-domain, clarity and unslop."
+        let note = "Skills: alpha-skill, beta-skill, gamma-skill, \
+                    delta-skill, epsilon-skill and zeta-skill."
             .to_string();
         let allowed = named_skills(&[note], &known);
         assert_eq!(allowed, set(&six));
@@ -181,11 +181,11 @@ mod tests {
 
     #[test]
     fn job_settings_splits_tokens_case_sensitively() {
-        let known = set(&["clarity", "unslop", "tdd", "deslop", "ponytail"]);
-        let notes = ["anthropic-skills:unslop,tdd/deslop ponytail Clarity".to_string()];
+        let known = set(&["clarity", "unslop", "tdd", "deslop", "beta-skill"]);
+        let notes = ["anthropic-skills:unslop,tdd/deslop beta-skill Clarity".to_string()];
         assert_eq!(
             named_skills(&notes, &known),
-            set(&["unslop", "tdd", "deslop", "ponytail"])
+            set(&["unslop", "tdd", "deslop", "beta-skill"])
         );
     }
 
@@ -207,6 +207,37 @@ mod tests {
         let home = temp_dir("job-settings-missing");
         assert!(matches!(refresh_job_settings(&home), Ok(None)));
         assert!(!home.join(JOB_SETTINGS).exists());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn job_settings_malformed_base_exits_2() {
+        let home = temp_dir("job-settings-malformed");
+        for base in ["[1]", r#"{"skillOverrides": 1}"#] {
+            fs::write(home.join(JOB_SETTINGS_BASE), base).unwrap();
+            let e = refresh_job_settings(&home).unwrap_err();
+            assert_eq!(e.code, 2, "{base}");
+            assert!(e.stderr.contains("must be a JSON object"), "{base}");
+        }
+        assert!(!home.join(JOB_SETTINGS).exists());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn job_settings_writes_then_leaves_unchanged() {
+        let home = temp_dir("job-settings-unchanged");
+        fs::write(home.join(JOB_SETTINGS_BASE), r#"{"model": "example"}"#).unwrap();
+        let (written, shown, hidden) = refresh_job_settings(&home).unwrap().unwrap();
+        assert!(written);
+        let text = fs::read_to_string(home.join(JOB_SETTINGS)).unwrap();
+        let settings = loads(&text).unwrap();
+        assert_eq!(settings["model"], json!("example"));
+        assert!(settings["skillOverrides"].is_object());
+        assert_eq!(
+            refresh_job_settings(&home).unwrap(),
+            Some((false, shown, hidden))
+        );
+        assert_eq!(fs::read_to_string(home.join(JOB_SETTINGS)).unwrap(), text);
         let _ = fs::remove_dir_all(&home);
     }
 }
