@@ -23,3 +23,5 @@ it is due. With `force`, triggers it even while jobs are in flight.
 
 Check the queue after every merge, after `next` finds nothing to run, and at the end
 of any command that leaves no job in flight.
+
+After the check that follows a merge, follow [session rotation](../execution.md#session-rotation).
