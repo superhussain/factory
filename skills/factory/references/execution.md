@@ -131,7 +131,7 @@ A long orchestrator session carries every earlier job in its context. The board 
 - The batch boundary is the [build](commands/build.md) queue check that follows a merge. From then on the session claims nothing new: no `next`, `claim`, `start`, `ideas` or `stuck`.
 - Drive each job it still holds only to its next quiescent checkpoint. Wait for its running agents and background commands and record their results, then dispatch no new agent. Shipping and merge steps run no agent, so they still finish.
 - Hand off each job still at spec, build, review or approve with [Handoff](#handoff) steps 1 to 4, with the reason `session rotation after a batch`. Skip step 5's dispatch. The next session runs `/factory resume <id>`, or `stuck` recovers the job after `claim_stale_minutes`.
-- End the run with one message. Its first line is `rotated: <n> merged, <m> handed off. Start a fresh session with /factory next, or /factory resume <id> for each job below.` Then a `| Job | Stage | Next |` table with one row per job in the batch. This step says stop.
+- End the run with one message. Its first line is `rotated: <n> merged, <m> handed off. Start a fresh session with /factory next, or /factory resume <id> for each job below.` When `<m>` is 0, end that line at `/factory next.` Then a `| Job | Stage | Next |` table with one row per job in the batch. Its Next cell is `/factory resume <id>` for a handed-off job, `waits for merge` for a job at `pr-open` waiting on a person, and `none` for a merged job. This step says stop.
 - A person's message in the same session starts a new batch.
 
 ## Scratchpad
