@@ -3678,7 +3678,10 @@ mod tests {
         assert_eq!(over_cap_label("edits", 2, 2), None);
         assert_eq!(over_cap_label("edits", 2, 3).as_deref(), Some("edits[2]"));
         assert_eq!(over_cap_label("edits", 2, 4).as_deref(), Some("edits[2-3]"));
-        assert_eq!(over_cap_label("lesson_cards", 1, 3).as_deref(), Some("lesson_cards[1-2]"));
+        assert_eq!(
+            over_cap_label("lesson_cards", 1, 3).as_deref(),
+            Some("lesson_cards[1-2]")
+        );
     }
 
     #[test]
