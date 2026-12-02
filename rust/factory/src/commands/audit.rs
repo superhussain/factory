@@ -503,7 +503,10 @@ fn audit_flags(
         let delete_text = if runs {
             s.replace(['\'', '"'], " ")
         } else {
-            audit_strip_quotes(s)
+            s.split('\n')
+                .map(audit_strip_quotes)
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         for (flag, pattern) in &AUDIT_FLAGS {
             let text = if *flag == "recursive-delete" {
