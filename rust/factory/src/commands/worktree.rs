@@ -872,32 +872,39 @@ fn touches_files(args: &[&str]) -> bool {
     }
 }
 
-/// (exit code, stdout, stderr) of program -C repo args. A timeout or a git that cannot start gives (None, "",
-/// reason), so the caller keeps what it was about to remove.
+/// The git_guard pairs of every dir, deduplicated in order.
+fn merged_guard(dirs: &[&str], timeout: Option<Duration>) -> Result<Vec<String>, String> {
+    let mut guard: Vec<String> = Vec::new();
+    for dir in dirs {
+        for pair in git_guard(dir, timeout)?.chunks(2) {
+            if !guard.chunks(2).any(|p| p == pair) {
+                guard.extend_from_slice(pair);
+            }
+        }
+    }
+    Ok(guard)
+}
+
+/// (exit code, stdout, stderr) of program -C repo args. A timeout, a git that cannot start, or repo config or
+/// index that changed while git ran gives (None, "", reason), so the caller keeps what it was about to remove.
 fn run_git_with(
     program: &str,
     repo: &str,
     args: &[&str],
     timeout: Option<Duration>,
 ) -> (Option<i32>, String, String) {
+    let guarded = touches_files(args);
     let mut guard: Vec<String> = Vec::new();
-    if touches_files(args) {
+    if guarded {
         let mut dirs = vec![repo];
         // git worktree remove runs status inside the worktree, whose config can differ from repo's.
         if let ["worktree", "remove", .., path] = args {
             dirs.push(path);
         }
-        for dir in dirs {
-            let pairs = match git_guard(dir, timeout) {
-                Ok(pairs) => pairs,
-                Err(reason) => return (None, String::new(), reason),
-            };
-            for pair in pairs.chunks(2) {
-                if !guard.chunks(2).any(|p| p == pair) {
-                    guard.extend_from_slice(pair);
-                }
-            }
-        }
+        guard = match merged_guard(&dirs, timeout) {
+            Ok(guard) => guard,
+            Err(reason) => return (None, String::new(), reason),
+        };
     }
     let argv: Vec<&str> = [program, "-C", repo]
         .into_iter()
@@ -905,7 +912,37 @@ fn run_git_with(
         .chain(args.iter().copied())
         .collect();
     match capture(&argv, None, &[("GIT_TERMINAL_PROMPT", "0")], timeout) {
-        Ok(r) => (Some(r.code), strip(&r.stdout).to_string(), r.stderr),
+        Ok(r) => {
+            if guarded {
+                let verb = args[0];
+                let mut dirs = vec![repo];
+                // A successful remove deleted the worktree, so only a failed one leaves it to check.
+                if let (["worktree", "remove", .., path], false) = (args, r.code == 0) {
+                    dirs.push(path);
+                }
+                let after = match merged_guard(&dirs, timeout) {
+                    Ok(after) => after,
+                    Err(reason) => {
+                        return (
+                            None,
+                            String::new(),
+                            format!("git {verb} ran, then its guard check failed: {reason}"),
+                        )
+                    }
+                };
+                if let Some(pair) = after
+                    .chunks(2)
+                    .find(|pair| !guard.chunks(2).any(|p| p == *pair))
+                {
+                    return (
+                        None,
+                        String::new(),
+                        format!("git config changed while git {verb} ran: {}", pair[1]),
+                    );
+                }
+            }
+            (Some(r.code), strip(&r.stdout).to_string(), r.stderr)
+        }
         Err(e) if e.kind() == io::ErrorKind::TimedOut => {
             let secs = timeout.unwrap_or_default().as_secs();
             (
