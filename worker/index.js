@@ -3141,8 +3141,9 @@ const SPEC_APPROVAL_NOTES = {
 };
 
 // spec_approval records who passed the spec-approval gate. A changed value must be well formed,
-// come from a signed-in person when via is dashboard, and arrive with its via's note. A row whose
-// spec_approval is unchanged or removed passes. An error message, or null.
+// come from a signed-in person when via is dashboard, and arrive with its via's note. A chat quote
+// must also pass the note text rules and hold no code fence. A row whose spec_approval is
+// unchanged or removed passes. An error message, or null.
 function checkSpecApproval(storedJobs, jobs, principal) {
   const stored = new Map();
   for (const j of storedJobs)
@@ -3165,6 +3166,12 @@ function checkSpecApproval(storedJobs, jobs, principal) {
       !STEER_AT.test(a.at)
     )
       return `spec_approval on ${id} must be {decider: "person", via: "dashboard", "tracer", "command" or "chat", at}, and via chat also carries quote. Nothing was written.`;
+    if (a.via === "chat") {
+      const quoteError =
+        (/```|~~~/.test(a.quote) ? "quote: must not hold a code fence" : null) ??
+        checkOperatorText(a.quote, "quote");
+      if (quoteError) return `spec_approval on ${id} ${quoteError}. Nothing was written.`;
+    }
     if (a.via === "dashboard" && principal?.kind !== "user")
       return `a board write from a device cannot set spec_approval via dashboard on ${id}: only a signed-in person approves a spec on the dashboard. Nothing was written.`;
     if (row.note !== SPEC_APPROVAL_NOTES[a.via])

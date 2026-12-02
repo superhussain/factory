@@ -58,7 +58,7 @@ sessions stalled on a Claude usage limit; see references/pickup.md.
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job.
 It archives the session's Paseo workspace only when the job is at `merged` or `closed`, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
-`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from Paseo's `projects/workspaces.json` is kept too. Git state never skips the archive.
+`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from Paseo's `projects/workspaces.json`, or whose stored labels value is not a list, is kept too. Git state never skips the archive.
 The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommitted file,
 `commit: <hash> <subject>` for each commit that no remote and no other local branch holds
 (so inherited commits are not listed, such as those a stale local `main` holds or the

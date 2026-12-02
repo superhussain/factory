@@ -155,7 +155,8 @@ flowchart LR
 - `origin.approved` carries `decider: "person"`. An older approval without it was made
   by a person, since `suggest approve` is its only writer.
 - A passed spec-approval gate records `spec_approval` with `decider: "person"` and `via`
-  `dashboard`, `tracer`, `command` or `chat`, and `chat` also carries the person's `quote`. Only a
+  `dashboard`, `tracer`, `command` or `chat`, and `chat` also carries the person's `quote`. The
+  Worker refuses a `quote` that breaks the note text rules or holds a code fence. Only a
   signed-in person writes `via: "dashboard"`.
 - A job's `decision` carries `decider` too: `person` for `/factory approve` and a
   person's close, `model` for the approver. Push reads `decider` from the line after

@@ -2261,6 +2261,39 @@
       "from": "rust/factory/src/commands/retro.rs::tests::check_retro_trims_instead_of_refusing"
     },
     {
+      "id": "retro/admit-lesson-cards-three",
+      "argv": ["--home", "{home}", "retro", "admit", "lesson-cards-three"],
+      "home": "retro-admit-lesson-cards-three",
+      "stubs": {},
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "factory"
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [],
+            "autonomy": {
+              "paused": false,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "GET /api/backlog": [404, ""],
+        "PUT /api/backlog": [200, ""],
+        "PUT /api/retros/lesson-cards-three": [200, ""]
+      },
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::over_cap_label_collapses_a_run"
+    },
+    {
       "id": "retro/admit-lesson-card-paused",
       "argv": ["--home", "{home}", "retro", "admit", "lesson-card-paused"],
       "home": "retro-admit-lesson-card-paused",

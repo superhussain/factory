@@ -752,16 +752,19 @@ fn orchestrator_reason(
 }
 
 /// The persistent or poc label that keeps wks, as stored, from Paseo's workspaces.json entries;
-/// Err when wks has no entry.
+/// Err when wks has no entry or its labels value is not an array.
 fn protected_label(store: &[Value], wks: &str) -> Result<Option<String>, String> {
     let entry = store
         .iter()
         .find(|w| w.get("workspaceId").and_then(Value::as_str) == Some(wks))
         .ok_or("no entry in projects/workspaces.json")?;
-    let labels = entry.get("labels").and_then(Value::as_array);
+    let labels = match entry.get("labels") {
+        None => return Ok(None),
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err("labels is not an array".into()),
+    };
     Ok(labels
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(Value::as_str)
         .find(|l| matches!(l.trim().to_lowercase().as_str(), "persistent" | "poc"))
         .map(String::from))
@@ -1233,6 +1236,9 @@ mod tests {
         assert_eq!(label(json!(["Blue", " POC "])), Ok(Some(" POC ".into())));
         assert_eq!(label(json!(["Blue"])), Ok(None));
         assert_eq!(label(json!([])), Ok(None));
+        for bad in [json!("persistent"), json!(null), json!({"0": "poc"})] {
+            assert_eq!(label(bad), Err("labels is not an array".into()));
+        }
         assert_eq!(
             protected_label(&store(json!({"workspaceId": "wks_0a1b"})), "wks_0a1b"),
             Ok(None)

@@ -1,0 +1,7 @@
+wrote {home}/retro/lesson-cards-three/findings.md
+added factory: Lesson: Worker route changes run pnpm test:protocol; pnpm test skips them. with context
+link: {api}/#/backlog/32384b8e273a
+held factory: Lesson: Worker route changes run pnpm test:protocol; pnpm test skips them. for review: lesson cards always wait for a person
+skipped lesson_cards[1-2]: over the cap of 1
+no suggestions
+uploaded retro run lesson-cards-three
