@@ -431,7 +431,7 @@ patch exits non-zero, or when you need a field's meaning.
   branch or folder, and never retry cleanup with force. To reset a job's
   `node_modules` or `.context/<name>` folder, run
   `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
-- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each one, prints `{"removed": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Use it instead of `git worktree remove` or `git branch` on factory paths.
+- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each one. A dirty worktree is first saved as a patch under `<home>/backups/<slug>/<id>/` and reset, so it goes without force. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
 - Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as an `sh run` block and continue with other work.
 - Never put real secrets, tokens, or user data in screenshots, logs, or job files,
   since the Worker serves job markdown and images to anyone past the Access policy.
