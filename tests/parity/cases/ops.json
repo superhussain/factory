@@ -56,7 +56,38 @@
       "id": "ops/clean-node-modules-git-fails",
       "argv": ["--home", "{home}", "clean", "sample/001-test", "node_modules"],
       "home": "ops-clean",
-      "stubs": {}
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      }
     },
     {
       "id": "ops/clean-no-worktree",
@@ -726,7 +757,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -844,7 +895,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -962,7 +1033,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1080,7 +1171,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1198,7 +1309,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1316,7 +1447,27 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1603,7 +1754,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1703,7 +1889,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1803,7 +2024,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -1903,7 +2159,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2003,7 +2294,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2103,7 +2429,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2203,7 +2564,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "",
             "stderr": ""
@@ -2303,7 +2699,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "",
             "stderr": ""
@@ -2403,7 +2834,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-045-closed-2", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2509,7 +2975,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2615,7 +3116,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2715,7 +3251,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? notes.txt\n",
             "stderr": ""
@@ -2793,6 +3364,36 @@
       "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
       "home": "ops-paseo-store",
       "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "paseo": [
           {
             "argv": ["inspect", "agent-1", "--json"],
@@ -2871,7 +3472,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "?? f00.txt\n?? f01.txt\n?? f02.txt\n?? f03.txt\n?? f04.txt\n?? f05.txt\n?? f06.txt\n?? f07.txt\n?? f08.txt\n?? f09.txt\n?? f10.txt\n?? f11.txt\n?? f12.txt\n?? f13.txt\n?? f14.txt\n?? f15.txt\n?? f16.txt\n?? f17.txt\n?? f18.txt\n?? f19.txt\n?? f20.txt\n?? f21.txt\n?? f22.txt\n?? f23.txt\n?? f24.txt\n",
             "stderr": ""
@@ -2956,7 +3592,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "",
             "stderr": ""
@@ -3042,7 +3713,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "",
             "stderr": ""
@@ -3128,7 +3834,42 @@
         ],
         "git": [
           {
-            "argv": ["-C", "/work/factory-042-dark-mode", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "code": 0,
             "stdout": "",
             "stderr": ""

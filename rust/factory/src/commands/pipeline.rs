@@ -3893,7 +3893,7 @@ fn grounding(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut Ou
     let head = git(&["rev-parse", "HEAD"])
         .map(|h| strip(&h).to_string())
         .filter(|h| !h.is_empty());
-    let tracked: Vec<String> = git(&["ls-files", "-z"])
+    let tracked: Vec<String> = git(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])
         .unwrap_or_default()
         .split('\0')
         .filter(|p| !p.is_empty())
