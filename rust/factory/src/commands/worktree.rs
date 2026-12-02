@@ -2461,6 +2461,105 @@ mod tests {
         assert!(!marker.exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_ignores_fsmonitor_and_filters() {
+        let t = Checkout::new("wt-all-guard");
+        let fsm_ran = t.home.join("fsmonitor-ran");
+        let filter_ran = t.home.join("filter-ran");
+        let fsm = t.home.join("fsm.sh");
+        let mark = t.home.join("mark.sh");
+        crate::shared::build::tests::script(
+            &fsm,
+            &format!("echo ran >> '{}'\nexit 1\n", fsm_ran.display()),
+        );
+        crate::shared::build::tests::script(
+            &mark,
+            &format!("echo ran >> '{}'\ncat\n", filter_ran.display()),
+        );
+        sh_git(&t.wt, &["config", "core.fsmonitor", &text(&fsm)]);
+        sh_git(&t.wt, &["config", "filter.mark.clean", &text(&mark)]);
+        sh_git(&t.wt, &["config", "filter.mark.smudge", &text(&mark)]);
+        sh_git(&t.wt, &["config", "filter.mark.required", "true"]);
+        fs::write(t.repo.join(".git/info/attributes"), "* filter=mark\n").unwrap();
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
+
+        sh_git(&t.wt, &["status", "--porcelain"]);
+        sh_git(&t.wt, &["hash-object", "work.txt"]);
+        assert!(fsm_ran.exists() && filter_ran.exists());
+        fs::remove_file(&fsm_ran).unwrap();
+        fs::remove_file(&filter_ran).unwrap();
+
+        let (removed, saved, _, _) = all_of(&t, "closed");
+        assert_eq!(removed[0], t.shown_wt());
+        assert_eq!(saved.len(), 1);
+        assert!(!fsm_ran.exists());
+        assert!(!filter_ran.exists());
+    }
+
+    #[test]
+    fn git_guard_switches_off_every_filter_driver() {
+        let repo = temp_dir("wt-guard-drivers");
+        sh_git(&repo, &["init", "-q"]);
+        sh_git(&repo, &["config", "filter.Mixed.Case.process", "x"]);
+        sh_git(&repo, &["config", "filter.lfs-like.clean", "x"]);
+        sh_git(&repo, &["config", "filter.lfs-like.smudge", "x"]);
+        let args = git_guard(&text(&repo), Some(git_timeout())).unwrap();
+        assert_eq!(args[..2], ["-c", "core.fsmonitor="]);
+        let pair = |setting: &str| {
+            args.windows(2)
+                .filter(|w| w[0] == "-c" && w[1] == setting)
+                .count()
+        };
+        for name in ["Mixed.Case", "lfs-like"] {
+            for setting in ["clean=", "smudge=", "process=", "required=false"] {
+                assert!(pair(&format!("filter.{name}.{setting}")) >= 1, "{args:?}");
+            }
+        }
+        assert_eq!(pair("filter.lfs-like.clean="), 1);
+
+        sh_git(&repo, &["config", "filter.a=b.clean", "x"]);
+        assert_eq!(
+            git_guard(&text(&repo), Some(git_timeout())),
+            Err("filter driver 'a=b' cannot be switched off".to_string())
+        );
+        fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_a_saved_patch_when_reset_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Checkout::new("wt-all-not-reset");
+        let sub = t.wt.join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("a.txt"), "one\n").unwrap();
+        sh_git(&t.wt, &["add", "sub/a.txt"]);
+        sh_git(&t.wt, &["commit", "-q", "-m", "sub"]);
+        fs::write(sub.join("a.txt"), "two\n").unwrap();
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o555)).unwrap();
+        if fs::write(sub.join("probe"), "").is_ok() {
+            fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        let result = all_of(&t, "closed");
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+        let (_, saved, left, _) = result;
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        let patch = saved[0].split(" applies to ").next().unwrap();
+        assert!(Path::new(patch).exists(), "{}", saved[0]);
+        assert!(
+            left[0].starts_with(&format!("{}: patch saved but not reset: ", t.shown_wt())),
+            "{}",
+            left[0]
+        );
+        assert_eq!(
+            left[1],
+            format!("branch {BRANCH}: kept because its worktree remains")
+        );
+        assert!(t.wt.exists());
+    }
+
     #[test]
     fn cleanup_all_drops_a_failed_patch() {
         let t = Checkout::new("wt-all-failed");
