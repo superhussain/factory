@@ -2311,7 +2311,7 @@ mod tests {
         assert!(t.branch_exists());
     }
 
-    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
         let jobs = [json!({"id": "001-test", "project": "sample", "stage": stage})];
         let paths = [("sample".to_string(), text(&t.repo))];
         cleanup_all_jobs(&t.home, &jobs, &paths).unwrap()
@@ -2326,24 +2326,71 @@ mod tests {
             (
                 vec![t.shown_wt(), format!("branch {BRANCH}")],
                 vec![],
+                vec![],
                 vec![]
             )
         );
         assert!(!t.wt.exists() && !t.branch_exists());
 
         let open = Checkout::new("wt-all-open");
-        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![]));
+        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![], vec![]));
         assert!(open.wt.exists() && open.branch_exists());
     }
 
     #[test]
-    fn cleanup_all_keeps_a_dirty_closed_job() {
+    fn cleanup_all_saves_a_dirty_closed_job() {
         let t = Checkout::new("wt-all-dirty");
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
         fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
-        let (removed, left, skipped) = all_of(&t, "closed");
-        assert!(removed.is_empty() && skipped.is_empty());
-        assert!(left[0].starts_with(&t.shown_wt()), "{}", left[0]);
-        assert!(t.wt.join("untracked.txt").exists() && t.branch_exists());
+        fs::write(t.repo.join(".git/info/exclude"), "ignored.txt\n").unwrap();
+        fs::write(t.wt.join("ignored.txt"), "ignored\n").unwrap();
+        let head = sh_git(&t.wt, &["rev-parse", "HEAD"]);
+        let (removed, saved, _, skipped) = all_of(&t, "closed");
+        assert!(skipped.is_empty());
+        assert_eq!(removed[0], t.shown_wt());
+        assert_eq!(saved.len(), 1);
+        let folder = format!("{}/", t.home.join("backups/sample/001-test").display());
+        assert!(saved[0].starts_with(&folder), "{}", saved[0]);
+        let suffix = format!(" applies to {head}");
+        assert!(saved[0].ends_with(&suffix), "{}", saved[0]);
+        assert!(!t.wt.exists());
+
+        let restore = t.home.join("restore");
+        sh_git(&t.repo, &["worktree", "add", "-q", &text(&restore), BRANCH]);
+        sh_git(
+            &restore,
+            &["apply", saved[0].strip_suffix(&suffix).unwrap()],
+        );
+        assert_eq!(
+            fs::read_to_string(restore.join("work.txt")).unwrap(),
+            "changed\n"
+        );
+        assert_eq!(
+            fs::read_to_string(restore.join("untracked.txt")).unwrap(),
+            "keep me\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_a_dirty_job_behind_a_link() {
+        let t = Checkout::new("wt-all-linked");
+        let elsewhere = temp_dir("wt-all-linked-target");
+        let backups = t.home.join("backups");
+        std::os::unix::fs::symlink(&elsewhere, &backups).unwrap();
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let (_, saved, left, _) = all_of(&t, "closed");
+        assert_eq!(
+            left[0],
+            format!(
+                "{}: changes not saved: {} is a symlink or junction",
+                t.shown_wt(),
+                backups.display()
+            )
+        );
+        assert!(saved.is_empty());
+        assert!(t.wt.join("untracked.txt").exists());
+        fs::remove_dir_all(elsewhere).unwrap();
     }
 
     #[test]
@@ -2352,6 +2399,7 @@ mod tests {
         t.merge();
         let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
         let skipped = (
+            vec![],
             vec![],
             vec![],
             vec!["sample/001-test: paths.md has no checkout for sample".to_string()],
