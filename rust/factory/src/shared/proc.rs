@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::exit::{fail, Res};
-use super::py::{strip, universal_newlines};
+use super::py::{repr, strip, universal_newlines};
 
 pub struct Out {
     pub code: i32,
@@ -114,6 +114,67 @@ pub fn git_ok(cwd: &Path, args: &[&str]) -> Res<String> {
         )),
         None => Err(fail(format!("git {}: cannot run git", args.join(" ")), 1)),
     }
+}
+
+/// The -c options that switch off core.fsmonitor and every configured filter driver for a git call in repo, or why they cannot be built.
+/// A submodule's own config is out of reach, so an index with a gitlink is refused.
+pub fn git_guard(repo: &str, timeout: Option<Duration>) -> Result<Vec<String>, String> {
+    let run = |verb: &str, args: &[&str]| {
+        let argv: Vec<&str> = ["git", "-C", repo].iter().chain(args).copied().collect();
+        match capture(&argv, None, &[], timeout) {
+            Ok(o) => Ok(o),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                let secs = timeout.unwrap_or_default().as_secs();
+                Err(format!("git {verb} timed out after {secs} s"))
+            }
+            Err(_) => Err(format!("could not run git {verb}")),
+        }
+    };
+    let out = run(
+        "config",
+        &["config", "-z", "--name-only", "--get-regexp", r"^filter\."],
+    )?;
+    if !matches!(out.code, 0 | 1) {
+        return Err(format!("git config exited {}", out.code));
+    }
+    let index = run(
+        "ls-files",
+        &["-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+    )?;
+    if index.code != 0 {
+        return Err(format!("git ls-files exited {}", index.code));
+    }
+    if index.stdout.split('\0').any(|e| e.starts_with("160000 ")) {
+        return Err("submodules cannot be guarded".to_string());
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for key in out.stdout.split('\0').filter(|k| !k.is_empty()) {
+        let name = key
+            .strip_prefix("filter.")
+            .and_then(|rest| rest.rsplit_once('.'))
+            .map_or("", |(name, _)| name);
+        let valid = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !valid {
+            return Err(format!(
+                "filter driver {} cannot be switched off",
+                repr(name)
+            ));
+        }
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let mut guard = vec!["-c".to_string(), "core.fsmonitor=".to_string()];
+    for name in names {
+        for setting in ["clean=", "smudge=", "process=", "required=false"] {
+            guard.push("-c".to_string());
+            guard.push(format!("filter.{name}.{setting}"));
+        }
+    }
+    Ok(guard)
 }
 
 /// git's stdout for a command that talks to origin, failing 5 without git's stderr, which can

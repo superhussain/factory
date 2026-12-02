@@ -109,7 +109,7 @@ static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
 );
 static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
 static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
-    r"\b(?:node|perl|ruby)\b(?:\s+-[A-Za-z]+)*\s+(?:-[A-Za-z]*e[A-Za-z]*|--eval)(?=\s|$)",
+    r"\b(?:node|perl|ruby)\b(?:\s+--?[A-Za-z][\w-]*(?:=[^\s=]*)?)*\s+(?:-[A-Za-z]*[ep][A-Za-z]*(?=\s|$)|--(?:eval|print)(?:=|(?=\s|$)))",
     Flags::NONE,
 );
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
@@ -2865,6 +2865,10 @@ mod tests {
             "perl -e 'system(\"rm -rf x\")'",
             "ruby -e 'system(\"rm -rf x\")'",
             "node --eval \"execSync('rm -rf x')\"",
+            "node -p \"execSync('rm -rf x')\"",
+            "node --print \"execSync('rm -rf x')\"",
+            "node --eval=\"execSync('rm -rf x')\"",
+            "node --input-type=module -e \"execSync('rm -rf x')\"",
         ] {
             assert!(deletes(cmd), "{cmd}");
         }

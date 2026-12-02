@@ -1,1 +1,5 @@
-{"argv": ["-C", "checkout", "worktree", "remove", "{home}/worktrees/sample/001-test"]}
+{"argv": ["-C", "checkout", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
+{"argv": ["-C", "checkout", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
+{"argv": ["-C", "checkout", "-c", "core.fsmonitor=", "worktree", "remove", "{home}/worktrees/sample/001-test"]}
