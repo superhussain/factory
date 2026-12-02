@@ -506,6 +506,14 @@ each("a device PUT stores spec_approval via chat with its quote and note", async
   assert.equal((await setup().put(next)).status, 200);
 });
 
+each("a chat quote counts characters, not UTF-16 units", async () => {
+  const next = { ...approved(CHAT), spec_approval: chatRecord("\u{1F600}".repeat(500)) };
+  assert.equal((await setup().put(next)).status, 200);
+  const long = { ...approved(CHAT), spec_approval: chatRecord("\u{1F600}".repeat(501)) };
+  const s = setup();
+  await refused(s, () => s.put(long), approvalShapeRefusal);
+});
+
 each("a chat spec_approval without a quote is refused", async () => {
   const s = setup();
   await refused(

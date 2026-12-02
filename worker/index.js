@@ -3158,7 +3158,7 @@ function checkSpecApproval(storedJobs, jobs, principal) {
     if (
       keys !== (a?.via === "chat" ? "at,decider,quote,via" : "at,decider,via") ||
       (a.via === "chat" &&
-        (typeof a.quote !== "string" || a.quote.length < 1 || a.quote.length > 500)) ||
+        (typeof a.quote !== "string" || [...a.quote].length < 1 || [...a.quote].length > 500)) ||
       a.decider !== "person" ||
       !Object.hasOwn(SPEC_APPROVAL_NOTES, a.via) ||
       typeof a.at !== "string" ||
