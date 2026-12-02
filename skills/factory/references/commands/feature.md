@@ -176,9 +176,11 @@ feature.
     An `already in backlog:` line exits 0 and counts as queued.
     As the session's last command, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
     It archives this session's Paseo workspace when it is the job's own worktree workspace,
-    whatever its git state, and can end the session. When the workspace archive leaves
-    this session's agent running, it archives the agent too. On exit 1, a stderr line holding
-    `agent archive failed` is patched as `{"note": "<stderr line>"}`.
+    whatever its git state, or its orchestrator worktree workspace once
+    every job its workspace's agents ran is merged or closed, and can end the session.
+    A session that will start another job after this one skips both archive-workspace
+    calls. When the workspace archive leaves this session's agent running, it archives
+    the agent too. On exit 1, a stderr line holding `agent archive failed` is patched as `{"note": "<stderr line>"}`.
     Any other stderr line is patched as
     `{"note": "workspace archive failed: <stderr line>"}`.
 

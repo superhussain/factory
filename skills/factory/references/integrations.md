@@ -58,7 +58,7 @@ sessions stalled on a Claude usage limit; see references/pickup.md.
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job.
 It archives the session's Paseo workspace only when the job is at `merged` or `closed`, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
-`factory-<id>-<n>`. Any other workspace is skipped. Git state never skips the archive.
+`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. Git state never skips the archive.
 The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommitted file,
 `commit: <hash> <subject>` for each commit that no remote and no other local branch holds
 (so inherited commits are not listed, such as those a stale local `main` holds or the
@@ -84,7 +84,7 @@ forces. A host owner who runs Claude Code in auto mode can allow them with this 
 entry under `autoMode.allow` in their settings:
 
 ```json
-"Run factory archive-workspace <slug>/<id> or factory cleanup <slug>/<id> on a merged or closed factory job. These remove only worktrees the factory pipeline created (a factory-<id> Paseo workspace or the job's worktree under the factory home, and that job's private prompt folder under prompts/<slug>/<id>, refusing a link). archive-workspace archives a merged or closed job's own factory-<id> workspace whatever its git state and reports leftovers first, cleanup refuses a dirty worktree and keeps unmerged branches, and neither forces."
+"Run factory archive-workspace <slug>/<id> or factory cleanup <slug>/<id> on a merged or closed factory job. These remove only worktrees the factory pipeline created (a factory-<id> Paseo workspace or the job's worktree under the factory home, and that job's private prompt folder under prompts/<slug>/<id>, refusing a link). archive-workspace archives a merged or closed job's own factory-<id> workspace, or its orchestrator worktree workspace once every job its workspace ran is merged or closed, whatever its git state and reports leftovers first, cleanup refuses a dirty worktree and keeps unmerged branches, and neither forces."
 ```
 
 `factory pr-screenshots` uploads PR screenshots to the configured R2 bucket:
