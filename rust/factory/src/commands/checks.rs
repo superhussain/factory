@@ -3287,9 +3287,14 @@ mod tests {
              replies: Vec<(u16, &'static str, Vec<(&'static str, &'static str)>)>| {
                 let home = bk_home(name, env);
                 let origin = if replies.is_empty() {
-                    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                    let origin =
-                        format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+                    // Other tests bind only 127.0.0.1, so none can take this freed port on Linux.
+                    let host = if cfg!(target_os = "linux") {
+                        "127.0.0.2"
+                    } else {
+                        "127.0.0.1"
+                    };
+                    let listener = std::net::TcpListener::bind((host, 0)).unwrap();
+                    let origin = format!("http://{host}:{}", listener.local_addr().unwrap().port());
                     drop(listener);
                     origin
                 } else {
