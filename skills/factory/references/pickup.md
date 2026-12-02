@@ -370,7 +370,7 @@ configuration. The repository ships none.
   ```json
   ["env", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0", "claude", "-p", "{prompt}",
    "--model", "{model}", "--effort", "{effort}", "--permission-mode", "auto",
-   "--strict-mcp-config"]
+   "--strict-mcp-config", "--settings", "<home>/job-settings.json"]
   ```
 
   `--strict-mcp-config` with no `--mcp-config` starts no MCP servers; the factory
@@ -388,12 +388,25 @@ Core needs neither. Any program that accepts these values works.
 
 ## Lean orchestrator sessions
 
-- Pass a settings file with `--settings`: `syncClaudeAiSkills: false`,
-  `disableClaudeAiConnectors: true`, and `skillOverrides` mapping every skill
-  except `factory`, and the skills your stage notes tell agents to load, to
-  `"user-invocable-only"`. Map those stage-note skills to `"name-only"`.
+- Base: write your lean Claude Code settings to `<home>/job-settings.base.json`,
+  for example `syncClaudeAiSkills: false` and `disableClaudeAiConnectors: true`.
+  It must be a JSON object; its `skillOverrides`, when present, must be an object.
+- Output: pickup writes `<home>/job-settings.json`, the base with `skillOverrides`
+  replaced. Skills the stage notes name map to `"name-only"`, every other known
+  skill to `"user-invocable-only"`, and `factory` keeps its full entry.
+- Known skills are the folders holding `SKILL.md` under `~/.agents/skills` and
+  `~/.claude/skills`, plus the base's `skillOverrides` keys.
+- Token rule: each local project's effective stage notes split on every character
+  outside `[A-Za-z0-9_-]`. A token names a skill when it equals a known name,
+  case-sensitive, so `Clarity` does not name `clarity`.
+- Refresh: every pickup run that is not `--dry-run` refreshes the file before it
+  launches, and writes only when the bytes change. Without a base it does nothing.
+  An error prints one stderr line and launches keep the last file.
+- `factory job-settings` refreshes it by hand and prints
+  `wrote <path>: <a> allowed, <h> hidden`, or `unchanged` when nothing changed. It
+  exits 2 without a base.
 - Paseo: add a provider
-  `{"extends": "claude", "options": {"extraArgs": {"settings": "<settings file>", "strict-mcp-config": null}}}`
+  `{"extends": "claude", "options": {"extraArgs": {"settings": "<home>/job-settings.json", "strict-mcp-config": null}}}`
   to the Paseo config and name it in `routes.md`.
 - Check a launched session's first turn with `factory retro digest`.
 
