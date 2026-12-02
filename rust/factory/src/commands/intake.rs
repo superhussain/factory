@@ -78,8 +78,9 @@ const CONTROL_ACTIONS: &[&str] = &[
     "babysit",
     "move",
     "rerun",
+    "approve-spec",
 ];
-const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>";
+const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>";
 static DEPENDS_ON: Pattern = Pattern::new(r"^Depends on: ([\w-]+: \S.*)$", Flags::M);
 const ENV_SECRET_MIN: usize = 12;
 static GH_PR: Pattern = Pattern::new(
@@ -168,6 +169,7 @@ const SENSITIVE_PATHS: &[&str] = &[
 ];
 const SPEC_APPROVED_NOTES: &[&str] = &["spec approved in Tracer", "spec approved on the dashboard"];
 pub(crate) const COMMAND_APPROVED_NOTE: &str = "spec approved";
+pub(crate) const CHAT_APPROVED_NOTE: &str = "spec approved in chat";
 /// The spec_approval via each approval note, or the note recover leaves after it, implies.
 const SPEC_APPROVAL_VIA: &[(&str, &str)] = &[
     ("spec approved on the dashboard", "dashboard"),
@@ -175,6 +177,7 @@ const SPEC_APPROVAL_VIA: &[(&str, &str)] = &[
     ("spec approved in Tracer", "tracer"),
     ("building after Tracer approval", "tracer"),
     (COMMAND_APPROVED_NOTE, "command"),
+    (CHAT_APPROVED_NOTE, "chat"),
 ];
 
 /// The spec_approval value a person's approval writes beside its note.
@@ -5167,6 +5170,69 @@ pub fn control_cmd(call: &Call) -> Res<()> {
     home_and(|home| control_cmd_in(home, &call.args))
 }
 
+/// Move a job waiting at the spec-approval gate to build on a person's chat approval.
+fn control_approve_spec(home: &Path, job_id: &str, quote: Option<String>) -> Res<()> {
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let Some(job) = find_job(&mut data, job_id) else {
+            return Err(fail(
+                format!("no job {job_id} on the board. Nothing was written."),
+                4,
+            ));
+        };
+        if get_str(job, "stage") == Some("needs-human")
+            && get_str(job, "note") == Some("gate: tracer-scope")
+        {
+            return Err(fail(
+                "Tracer is still gathering scope; approve or decline it in Tracer first. Nothing was written.",
+                2,
+            ));
+        }
+        if get_str(job, "stage") != Some("needs-human")
+            || get_str(job, "note") != Some("gate: spec-approval")
+        {
+            return Err(fail(
+                format!("{job_id} is not waiting at the spec-approval gate. Nothing was written."),
+                2,
+            ));
+        }
+        let why = if paused(job) {
+            Some("it is paused".to_string())
+        } else if closing(job) {
+            Some("it is closing".to_string())
+        } else {
+            lead_of(job).map(|lead| format!("it is a rider of {lead}"))
+        };
+        if let Some(why) = why {
+            return Err(fail(
+                format!("{job_id} cannot be approved: {why}. Nothing was written."),
+                2,
+            ));
+        }
+        let Some(quote) = &quote else {
+            return Err(fail("--chat-file holds no message; nothing was changed", 2));
+        };
+        let stamp = now();
+        job["stage"] = Value::from("build");
+        job["note"] = Value::from(CHAT_APPROVED_NOTE);
+        job.as_object_mut().unwrap().shift_remove("needs");
+        let mut record = spec_approval_record("chat", &Value::from(stamp.clone()));
+        record["quote"] = Value::from(quote.clone());
+        job["spec_approval"] = record;
+        job["updated"] = Value::from(stamp.clone());
+        data["updated"] = Value::from(stamp);
+        Ok((Some(dump_board(&data)), ()))
+    })?;
+    println!(
+        "{}",
+        dumps(
+            &json!({"id": job_id, "action": "approve-spec", "result": "approved"}),
+            DEFAULT
+        )
+    );
+    Ok(())
+}
+
 fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
     let (job_id, action) = (&args[0], args[1].as_str());
     let mut flags = &args[2..];
@@ -5199,6 +5265,9 @@ fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
         )?),
         "--chat-file",
     )?;
+    if action == "approve-spec" {
+        return control_approve_spec(home, job_id, quote);
+    }
     let mut reason = String::new();
     if action == "close" {
         let text = read_chat_file(flag(&pairs, "--reason-file").unwrap(), "--reason-file")?;

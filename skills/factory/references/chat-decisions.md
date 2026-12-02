@@ -9,6 +9,7 @@ factory backlog decide <key> <approve|deny|rework> [--answers <file>] [--notes-f
 factory control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun> --chat-file <file>
 factory control <job-id> move <host> --chat-file <file>
 factory control <job-id> close --reason-file <file> --chat-file <file>
+factory control <job-id> approve-spec --chat-file <file>
 factory needs answer <job-id> --answers <file> --chat-file <file>
 ```
 
@@ -50,6 +51,12 @@ factory needs answer <job-id> --answers <file> --chat-file <file>
   terminal or on the dashboard. `control` has no terminal mode, so for it point the
   person to the dashboard only.
 
+## Spec approval
+
+- `approve-spec` passes a job's spec-approval gate. Run the checks in
+  [approve-spec](commands/approve-spec.md) first, then spawn the builder as loop step 3
+  says, and tell the person the printed job id and `result`.
+
 ## Backlog answers
 
 - `backlog decide` takes the item's key from its `#/backlog/<key>` link.
@@ -78,6 +85,7 @@ factory needs answer <job-id> --answers <file> --chat-file <file>
 | Add steering note | none, dashboard only | exists |
 | Close job with a reason | `factory control` | exists |
 | Move to host, Rerun | `factory control` | exists |
+| Approve spec | `factory control <job-id> approve-spec` | exists |
 | Answer a needs-you form | `factory needs answer` | exists |
 | Edit idea, Discard idea, Assign project, Follow in Tracer | `board` patch | exists |
 | Backlog decision, explorer approval | `backlog decide`, `suggest approve` | exists |
