@@ -698,6 +698,57 @@ fn workspace_leftovers(cwd: &str) -> Vec<String> {
     found
 }
 
+/// Why an orchestrator workspace wks stays, or None once every job its agents ran is merged or closed.
+fn orchestrator_reason(
+    jobs: &[Value],
+    job_id: &str,
+    wks: &str,
+    server: &str,
+    agent: &str,
+    agents: &[Value],
+) -> Option<String> {
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+    let mine: Vec<&Value> = agents
+        .iter()
+        .filter(|a| a.get("workspaceId").and_then(Value::as_str) == Some(wks))
+        .collect();
+    let linked = |j: &&Value| {
+        let paseo = j.get("paseo");
+        let link = |k| paseo.and_then(|p| p.get(k)).and_then(Value::as_str);
+        link("server") == Some(server)
+            && link("agent").is_some_and(|a| {
+                a == agent || mine.iter().any(|m| str_of(m, "id").as_deref() == Some(a))
+            })
+    };
+    let linked: Vec<&Value> = jobs.iter().filter(linked).collect();
+    if !linked
+        .iter()
+        .any(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+    {
+        return Some(format!("{job_id} was not run from workspace {wks}"));
+    }
+    let other = mine.iter().find(|a| {
+        str_of(a, "id").as_deref() != Some(agent)
+            && a.get("status").and_then(Value::as_str) == Some("running")
+    });
+    if let Some(other) = other {
+        return Some(format!(
+            "workspace {wks} has another running agent {}",
+            py_str(&other["id"])
+        ));
+    }
+    let open: Vec<String> = linked
+        .iter()
+        .filter(|j| {
+            !j.get("stage")
+                .and_then(Value::as_str)
+                .is_some_and(|s| TERMINAL.contains(&s))
+        })
+        .map(|j| py_str(&j["id"]))
+        .collect();
+    (!open.is_empty()).then(|| format!("workspace {wks} still has open jobs: {}", open.join(", ")))
+}
+
 pub fn archive_workspace(call: &Call) -> Res<()> {
     let flags = &call.args[1..];
     let check = flags == ["--check"];
@@ -1068,6 +1119,49 @@ mod tests {
         assert_eq!(early_reason(false, paseo), Some("not a Paseo session"));
         assert_eq!(early_reason(true, None), Some("paseo is not on PATH"));
         assert_eq!(early_reason(true, paseo), None);
+    }
+
+    #[test]
+    fn archive_orchestrator_reasons() {
+        let job = |id: &str, stage: &str, server: &str, agent: &str| {
+            json!({"id": id, "stage": stage, "paseo": {"server": server, "agent": agent}})
+        };
+        let jobs = [
+            job("042-dark-mode", "merged", "srv_1", "agent-1"),
+            job("043-other", "building", "srv_1", "agent-9"),
+            job("045-closed", "closed", "srv_1", "agent-2"),
+        ];
+        let agents = [
+            json!({"id": "agent-1", "status": "running", "workspaceId": "wks_0a1b"}),
+            json!({"id": "agent-2", "status": "idle", "workspaceId": "wks_0a1b"}),
+            json!({"id": "agent-9", "status": "running", "workspaceId": "wks_9z"}),
+        ];
+        let reason = |jobs: &[Value], agents: &[Value]| {
+            orchestrator_reason(jobs, "042-dark-mode", "wks_0a1b", "srv_1", "agent-1", agents)
+        };
+        assert_eq!(reason(&jobs, &agents), None);
+        let unlinked = [job("042-dark-mode", "merged", "srv_1", "agent-9")];
+        assert_eq!(
+            reason(&unlinked, &agents).as_deref(),
+            Some("042-dark-mode was not run from workspace wks_0a1b")
+        );
+        let elsewhere = [job("042-dark-mode", "merged", "srv_2", "agent-1")];
+        assert_eq!(
+            reason(&elsewhere, &agents).as_deref(),
+            Some("042-dark-mode was not run from workspace wks_0a1b")
+        );
+        let mut running = agents.clone();
+        running[1]["status"] = json!("running");
+        assert_eq!(
+            reason(&jobs, &running).as_deref(),
+            Some("workspace wks_0a1b has another running agent agent-2")
+        );
+        let mut open = jobs.clone();
+        open[1]["paseo"]["agent"] = json!("agent-1");
+        assert_eq!(
+            reason(&open, &agents).as_deref(),
+            Some("workspace wks_0a1b still has open jobs: 043-other")
+        );
     }
 
     #[test]
