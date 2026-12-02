@@ -1291,13 +1291,14 @@ fn cleanup_prompts(
     Ok(())
 }
 
-/// (removed, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds.
+/// (removed, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds, with one skipped entry per project with no checkout.
 fn cleanup_all_jobs(
     home: &Path,
     jobs: &[Value],
     paths: &[(String, String)],
 ) -> Res<(Vec<String>, Vec<String>, Vec<String>)> {
     let (mut removed, mut left, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let mut no_checkout: Vec<(String, usize)> = Vec::new();
     let str_of = |j: &Value, k: &str| j.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     for job in jobs {
         let stage = str_of(job, "stage");
@@ -1310,9 +1311,10 @@ fn cleanup_all_jobs(
             continue;
         }
         let Some(repo) = fm_get(paths, &project).filter(|r| !r.is_empty()) else {
-            skipped.push(format!(
-                "{project}/{job_id}: paths.md has no checkout for {project}"
-            ));
+            match no_checkout.iter_mut().find(|(p, _)| *p == project) {
+                Some((_, count)) => *count += 1,
+                None => no_checkout.push((project, 1)),
+            }
             continue;
         };
         let wt = home.join("worktrees").join(&project).join(&job_id);
@@ -1329,10 +1331,18 @@ fn cleanup_all_jobs(
             .and_then(Value::as_str)
             .filter(|h| stage == "merged" && COMMIT.is_full(h));
         let (mut job_removed, mut job_left) = cleanup_job(repo, &wt, &branch, true, merged_head);
-        cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left)?;
+        if let Err(e) = cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left) {
+            job_left.push(format!(
+                "prompts {project}/{job_id}: {}",
+                e.stderr.trim_end()
+            ));
+        }
         removed.extend(job_removed);
         left.extend(job_left);
     }
+    skipped.extend(no_checkout.into_iter().map(|(project, count)| {
+        format!("{project}: paths.md has no checkout for {project} (jobs skipped: {count})")
+    }));
     Ok((removed, left, skipped))
 }
 
@@ -2265,11 +2275,14 @@ mod tests {
     fn cleanup_all_skips_a_project_without_a_checkout() {
         let t = Checkout::new("wt-all-no-checkout");
         t.merge();
-        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        let jobs = [
+            json!({"id": "001-test", "project": "sample", "stage": "merged"}),
+            json!({"id": "002-test", "project": "sample", "stage": "merged"}),
+        ];
         let skipped = (
             vec![],
             vec![],
-            vec!["sample/001-test: paths.md has no checkout for sample".to_string()],
+            vec!["sample: paths.md has no checkout for sample (jobs skipped: 2)".to_string()],
         );
         assert_eq!(cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(), skipped);
         let empty = [("sample".to_string(), String::new())];
@@ -2294,7 +2307,11 @@ mod tests {
         let (removed, left, skipped) = result.unwrap();
         assert_eq!(removed, vec![t.shown_wt(), format!("branch {BRANCH}")]);
         assert_eq!(left.len(), 1, "{left:?}");
-        assert!(left[0].starts_with("prompts sample/001-test: "), "{}", left[0]);
+        assert!(
+            left[0].starts_with("prompts sample/001-test: "),
+            "{}",
+            left[0]
+        );
         assert!(skipped.is_empty());
     }
 
