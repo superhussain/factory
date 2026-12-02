@@ -23,3 +23,14 @@ fn skill_uses_wait() {
         assert!(!rest.contains(polling), "{polling}");
     }
 }
+
+#[test]
+fn skill_waits_on_notifications() {
+    let skill = skill();
+    assert!(skill.contains(
+        "Never call `TaskOutput`, tail its output file or loop on `date` while it runs."
+    ));
+    assert!(skill.contains(
+        "Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash tool's `run_in_background`."
+    ));
+}
