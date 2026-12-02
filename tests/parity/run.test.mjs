@@ -106,6 +106,18 @@ test("a wrong binary fails", { skip: windows }, (t) => {
   assert.equal(lines.at(-1), "parity: 0 passed, 1 failed");
 });
 
+test("--case narrows an --ids run to the named cases", { skip: windows }, (t) => {
+  const dir = temp(t);
+  const ids = join(dir, "ids.txt");
+  writeFileSync(ids, "main/no-args\ndoctor/extra\n");
+  const wrong = script(join(dir, "wrong"), "#!/bin/sh\necho wrong\n");
+  const [code, out, err] = run(["--bin", wrong, "--ids", ids, "--case", "main/no-args"]);
+  assert.deepEqual(
+    [code, out.trimEnd().split("\n").at(-1), err],
+    [1, "parity: 0 passed, 1 failed", ""],
+  );
+});
+
 test("an ids file or --case that matches no case exits 2", { skip: windows }, (t) => {
   const ids = join(temp(t), "ids.txt");
   writeFileSync(ids, "# comment\nmain/no-args\nnope/*\n");
