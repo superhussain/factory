@@ -16,7 +16,7 @@ use crate::shared::exit::{exit, fail, Res, CONFLICT};
 use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
-use crate::shared::paseo::paseo_session;
+use crate::shared::paseo::{paseo_home, paseo_session};
 use crate::shared::proc::{capture, git, paseo_bin, paseo_run, which};
 use crate::shared::project::{project_files, r2_target, read_paths};
 use crate::shared::py::{os_error, splitlines};
@@ -716,7 +716,10 @@ fn orchestrator_reason(
         let link = |k| paseo.and_then(|p| p.get(k)).and_then(Value::as_str);
         link("server") == Some(server)
             && link("agent").is_some_and(|a| {
-                a == agent || mine.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(a))
+                a == agent
+                    || mine
+                        .iter()
+                        .any(|m| m.get("id").and_then(Value::as_str) == Some(a))
             })
     };
     let linked: Vec<&Value> = jobs.iter().filter(is_linked).collect();
@@ -746,6 +749,22 @@ fn orchestrator_reason(
         .map(|j| py_str(&j["id"]))
         .collect();
     (!open.is_empty()).then(|| format!("workspace {wks} still has open jobs: {}", open.join(", ")))
+}
+
+/// The persistent or poc label that keeps wks, as stored, from Paseo's workspaces.json entries;
+/// Err when wks has no entry.
+fn protected_label(store: &[Value], wks: &str) -> Result<Option<String>, String> {
+    let entry = store
+        .iter()
+        .find(|w| w.get("workspaceId").and_then(Value::as_str) == Some(wks))
+        .ok_or("no entry in projects/workspaces.json")?;
+    let labels = entry.get("labels").and_then(Value::as_array);
+    Ok(labels
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|l| matches!(l.trim().to_lowercase().as_str(), "persistent" | "poc"))
+        .map(String::from))
 }
 
 pub fn archive_workspace(call: &Call) -> Res<()> {
@@ -867,6 +886,25 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             );
             return Ok(());
         }
+    }
+    let store = paseo_home()
+        .and_then(|h| fs::read(h.join("projects").join("workspaces.json")).ok())
+        .ok_or("cannot read projects/workspaces.json".to_string())
+        .and_then(|b| match loads(&String::from_utf8_lossy(&b)) {
+            Ok(Value::Array(store)) => Ok(store),
+            _ => Err("projects/workspaces.json is not a JSON array".to_string()),
+        });
+    let reason = match store.and_then(|s| protected_label(&s, wks)) {
+        Ok(None) => None,
+        Ok(Some(label)) => Some(format!("workspace {wks} is labeled {label}")),
+        Err(cause) => Some(format!("workspace {wks} labels unknown: {cause}")),
+    };
+    if let Some(reason) = reason {
+        println!(
+            "{}",
+            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
+        );
+        return Ok(());
     }
     let leftovers = workspace_leftovers(&cwd);
     if check {
@@ -1179,6 +1217,29 @@ mod tests {
         assert_eq!(
             reason(&open, &agents).as_deref(),
             Some("workspace wks_0a1b still has open jobs: 043-other")
+        );
+    }
+
+    #[test]
+    fn archive_protected_labels() {
+        let store = |entry: Value| [json!({"workspaceId": "wks_other"}), entry];
+        let label = |labels: Value| {
+            protected_label(
+                &store(json!({"workspaceId": "wks_0a1b", "labels": labels})),
+                "wks_0a1b",
+            )
+        };
+        assert_eq!(label(json!(["Persistent"])), Ok(Some("Persistent".into())));
+        assert_eq!(label(json!(["Blue", " POC "])), Ok(Some(" POC ".into())));
+        assert_eq!(label(json!(["Blue"])), Ok(None));
+        assert_eq!(label(json!([])), Ok(None));
+        assert_eq!(
+            protected_label(&store(json!({"workspaceId": "wks_0a1b"})), "wks_0a1b"),
+            Ok(None)
+        );
+        assert_eq!(
+            protected_label(&store(json!({"workspaceId": "wks_0a1b"})), "wks_9z"),
+            Err("no entry in projects/workspaces.json".into())
         );
     }
 
