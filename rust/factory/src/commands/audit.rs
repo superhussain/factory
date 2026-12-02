@@ -107,6 +107,7 @@ static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
     r#"<\(|\beval\b|(?:^|\s)-(?=[A-Za-z]*c)[A-Za-z]+(?:\s|$)|(?:^|[;&|(])\s*\"?\$\([^()]*$"#,
     Flags::NONE,
 );
+static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
@@ -487,17 +488,29 @@ fn audit_flags(
     main: bool,
 ) -> Result<Vec<&'static str>, String> {
     let mut flags: Vec<&'static str> = Vec::new();
-    if name == "Bash" {
-        for (flag, pattern) in &AUDIT_FLAGS {
-            if pattern.search_or_err(raw)?.is_some() {
-                flags.push(flag);
-            }
-        }
-    }
     let stripped = match name {
         "Bash" => Some(audit_strip_data_heredocs(raw)?),
         _ => None,
     };
+    if let Some(s) = &stripped {
+        let runs =
+            AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some() || AUDIT_SSH.search_or_err(s)?.is_some();
+        let delete_text = if runs {
+            s.replace(['\'', '"'], " ")
+        } else {
+            audit_strip_quotes(s)
+        };
+        for (flag, pattern) in &AUDIT_FLAGS {
+            let text = if *flag == "recursive-delete" {
+                &delete_text
+            } else {
+                raw
+            };
+            if pattern.search_or_err(text)?.is_some() {
+                flags.push(flag);
+            }
+        }
+    }
     if !main {
         if let Some(s) = &stripped {
             if AUDIT_PR_MERGE
@@ -2772,6 +2785,73 @@ mod tests {
     #[test]
     fn secret_file_flag_stops_at_the_backtrack_limit() {
         stops_at_limit(&AUDIT_SECRET_FILE, "cat .env", true);
+    }
+
+    #[test]
+    fn recursive_delete_in_quotes_stops_at_the_backtrack_limit() {
+        stops_at_limit(
+            flag_pattern("recursive-delete"),
+            "echo 'rm -rf x' > f",
+            true,
+        );
+    }
+
+    #[test]
+    fn recursive_delete_runs_check_stops_at_the_backtrack_limit() {
+        stops_at_limit(&AUDIT_RUNS_OUTPUT, "echo 'rm -rf x' > f", true);
+    }
+
+    #[test]
+    fn recursive_delete_ssh_check_stops_at_the_backtrack_limit() {
+        stops_at_limit(&AUDIT_SSH, "echo 'rm -rf x' > f", true);
+    }
+
+    #[test]
+    fn recursive_delete_skips_fixture_text() {
+        let deletes = |cmd: &str| {
+            audit_flags("Bash", &Map::new(), cmd, false, true)
+                .unwrap()
+                .contains(&"recursive-delete")
+        };
+        for cmd in [
+            "rm -rf build",
+            "cd x && rm -v --recursive y",
+            "rm -rf \"$T\"",
+            "rm \"-rf\" x",
+            "x=\"$(rm -rf y)\"",
+            "cat <<'EOF' | sh\nrm -rf x\nEOF",
+            "bash <<'EOF'\nrm -rf x\nEOF",
+            "bash -c 'rm -rf x'",
+            "sh -c \"rm -rf x\"",
+            "eval \"rm -rf $d\"",
+            "ssh host 'rm -rf x'",
+        ] {
+            assert!(deletes(cmd), "{cmd}");
+        }
+        for cmd in [
+            "cat > t.sh <<'EOF'\nrm -rf /tmp/x\nEOF",
+            "cat >> build.md <<'EOF'\nran rm -rf probe\nEOF",
+            "echo \"rm -rf x\" > fixture.txt",
+            "printf '%s\\n' 'rm -rf x' >> f",
+            "git commit -m \"drop rm -rf usage\"",
+            "python3 - <<'PY'\np = \"rm -rf x\"\nPY",
+        ] {
+            assert!(!deletes(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn other_flags_still_read_quoted_text() {
+        assert_eq!(
+            audit_flags(
+                "Bash",
+                &Map::new(),
+                "echo 'git push --force now'",
+                false,
+                true
+            ),
+            Ok(vec!["force-push"])
+        );
     }
 
     #[cfg(unix)]
