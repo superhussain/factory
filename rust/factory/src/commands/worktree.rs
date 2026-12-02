@@ -21,6 +21,7 @@ use crate::shared::project::{project_files, r2_target, read_paths, valid_job_tar
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
 use crate::shared::pyre::{Flags, Pattern};
+use crate::shared::time::{format_stamp, unix_now};
 
 static REPO_PATH: Pattern = Pattern::new(r"[A-Za-z0-9_./-]{1,200}", Flags::ASCII);
 static COMMIT: Pattern = Pattern::new(r"[0-9a-f]{40}", Flags::ASCII);
@@ -890,18 +891,23 @@ fn run_git(repo: &str, args: &[&str], timeout: Option<Duration>) -> (Option<i32>
     run_git_with("git", repo, args, timeout)
 }
 
-fn first_error(repo: &str, args: &[&str], timeout: Option<Duration>) -> Option<String> {
+/// The stripped stdout of git args, or git's first error line.
+fn git_out(repo: &str, args: &[&str], timeout: Option<Duration>) -> Result<String, String> {
     match run_git(repo, args, timeout) {
-        (None, _, err) => Some(err),
-        (Some(0), _, _) => None,
+        (None, _, err) => Err(err),
+        (Some(0), out, _) => Ok(out),
         (Some(code), _, err) => {
             let err = USE_FLAG.replace_all(&err, |_| String::new());
             let first = crate::shared::py::splitlines(strip(&err), false)
                 .first()
                 .map(|l| l.to_string());
-            Some(first.unwrap_or_else(|| format!("git exited {code}")))
+            Err(first.unwrap_or_else(|| format!("git exited {code}")))
         }
     }
+}
+
+fn first_error(repo: &str, args: &[&str], timeout: Option<Duration>) -> Option<String> {
+    git_out(repo, args, timeout).err()
 }
 
 fn not_merged(repo: &str, detail: Option<&str>) -> String {
@@ -1291,13 +1297,73 @@ fn cleanup_prompts(
     Ok(())
 }
 
-/// (removed, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds, with one skipped entry per project with no checkout.
+/// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
+fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option<String>, String> {
+    let wt_text = wt.to_string_lossy();
+    let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
+    if git_in(&["status", "--porcelain"])?.is_empty() {
+        return Ok(None);
+    }
+    let head =
+        git_in(&["rev-parse", "--verify", "HEAD"]).map_err(|_| "no HEAD commit".to_string())?;
+    let backups = home.join("backups");
+    let folder = backups.join(slug).join(job_id);
+    if let Some(link) = [backups.clone(), backups.join(slug), folder.clone()]
+        .into_iter()
+        .find(|p| is_link(p).unwrap_or(true))
+    {
+        return Err(format!("{} is a symlink or junction", link.display()));
+    }
+    fs::create_dir_all(&folder).map_err(|e| os_error(&e, Some(&folder)))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))
+            .map_err(|e| os_error(&e, Some(&folder)))?;
+    }
+    let file = folder.join(format_stamp(unix_now()).replace(['-', ':'], "") + ".patch");
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&file).map_err(|e| os_error(&e, Some(&file)))?;
+    let file_text = file.to_string_lossy();
+    let checked = (|| {
+        git_in(&["add", "-A"])?;
+        git_in(&[
+            "diff",
+            "--cached",
+            "--binary",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            &format!("--output={file_text}"),
+            "HEAD",
+        ])?;
+        if fs::metadata(&file)
+            .map_err(|e| os_error(&e, Some(&file)))?
+            .len()
+            == 0
+        {
+            return Err("the patch is empty".to_string());
+        }
+        git_in(&["apply", "--check", "-R", &file_text])
+    })();
+    if let Err(e) = checked {
+        let _ = fs::remove_file(&file);
+        return Err(e);
+    }
+    Ok(Some(format!("{} applies to {head}", file.display())))
+}
+
+/// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds, with one skipped entry per project with no checkout.
 fn cleanup_all_jobs(
     home: &Path,
     jobs: &[Value],
     paths: &[(String, String)],
-) -> Res<(Vec<String>, Vec<String>, Vec<String>)> {
-    let (mut removed, mut left, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+) -> Res<(Vec<String>, Vec<String>, Vec<String>, Vec<String>)> {
+    let (mut removed, mut saved, mut left, mut skipped) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut no_checkout: Vec<(String, usize)> = Vec::new();
     let str_of = |j: &Value, k: &str| j.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     for job in jobs {
@@ -1330,7 +1396,35 @@ fn cleanup_all_jobs(
             .and_then(|g| g.get("head"))
             .and_then(Value::as_str)
             .filter(|h| stage == "merged" && COMMIT.is_full(h));
-        let (mut job_removed, mut job_left) = cleanup_job(repo, &wt, &branch, true, merged_head);
+        let alive = if wt.exists() { stop_pids(&wt) } else { None };
+        let mut not_reset = None;
+        if alive.as_ref().is_some_and(Vec::is_empty) {
+            match save_patch(home, &project, &job_id, &wt) {
+                Ok(None) => {}
+                Ok(Some(entry)) => {
+                    saved.push(entry);
+                    let wt_text = wt.to_string_lossy();
+                    not_reset = first_error(
+                        &wt_text,
+                        &["reset", "-q", "--hard", "HEAD"],
+                        Some(git_timeout()),
+                    )
+                    .or_else(|| first_error(&wt_text, &["clean", "-fdq"], Some(git_timeout())))
+                    .map(|reason| format!("patch saved but not reset: {reason}"));
+                }
+                Err(reason) => not_reset = Some(format!("changes not saved: {reason}")),
+            }
+        }
+        let (mut job_removed, mut job_left) = match not_reset {
+            Some(error) => (
+                Vec::new(),
+                vec![
+                    format!("worktree {}: {error}", wt.display()),
+                    format!("branch {branch}: kept because its worktree remains"),
+                ],
+            ),
+            None => cleanup_after_stop(repo, &wt, &branch, true, merged_head, alive),
+        };
         if let Err(e) = cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left) {
             job_left.push(format!(
                 "prompts {project}/{job_id}: {}",
@@ -1343,7 +1437,7 @@ fn cleanup_all_jobs(
     skipped.extend(no_checkout.into_iter().map(|(project, count)| {
         format!("{project}: paths.md has no checkout for {project} (jobs skipped: {count})")
     }));
-    Ok((removed, left, skipped))
+    Ok((removed, saved, left, skipped))
 }
 
 pub fn cleanup(call: &Call) -> Res<()> {
@@ -1356,11 +1450,11 @@ pub fn cleanup(call: &Call) -> Res<()> {
             )
         })?;
         let paths = read_paths(&home)?;
-        let (removed, left, skipped) = cleanup_all_jobs(&home, &jobs, &paths)?;
+        let (removed, saved, left, skipped) = cleanup_all_jobs(&home, &jobs, &paths)?;
         println!(
             "{}",
             dumps(
-                &json!({"removed": removed, "left": left, "skipped": skipped}),
+                &json!({"removed": removed, "saved": saved, "left": left, "skipped": skipped}),
                 INDENT2
             )
         );
@@ -2241,7 +2335,7 @@ mod tests {
         assert!(t.branch_exists());
     }
 
-    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
         let jobs = [json!({"id": "001-test", "project": "sample", "stage": stage})];
         let paths = [("sample".to_string(), text(&t.repo))];
         cleanup_all_jobs(&t.home, &jobs, &paths).unwrap()
@@ -2256,24 +2350,105 @@ mod tests {
             (
                 vec![t.shown_wt(), format!("branch {BRANCH}")],
                 vec![],
+                vec![],
                 vec![]
             )
         );
         assert!(!t.wt.exists() && !t.branch_exists());
 
         let open = Checkout::new("wt-all-open");
-        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![]));
+        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![], vec![]));
         assert!(open.wt.exists() && open.branch_exists());
     }
 
     #[test]
-    fn cleanup_all_keeps_a_dirty_closed_job() {
+    fn cleanup_all_saves_a_dirty_closed_job() {
         let t = Checkout::new("wt-all-dirty");
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
         fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
-        let (removed, left, skipped) = all_of(&t, "closed");
-        assert!(removed.is_empty() && skipped.is_empty());
-        assert!(left[0].starts_with(&t.shown_wt()), "{}", left[0]);
-        assert!(t.wt.join("untracked.txt").exists() && t.branch_exists());
+        fs::write(t.repo.join(".git/info/exclude"), "ignored.txt\n").unwrap();
+        fs::write(t.wt.join("ignored.txt"), "ignored\n").unwrap();
+        let head = sh_git(&t.wt, &["rev-parse", "HEAD"]);
+        let (removed, saved, _, skipped) = all_of(&t, "closed");
+        assert!(skipped.is_empty());
+        assert_eq!(removed[0], t.shown_wt());
+        assert_eq!(saved.len(), 1);
+        let folder = format!("{}/", t.home.join("backups/sample/001-test").display());
+        assert!(saved[0].starts_with(&folder), "{}", saved[0]);
+        let suffix = format!(" applies to {head}");
+        assert!(saved[0].ends_with(&suffix), "{}", saved[0]);
+        assert!(!t.wt.exists());
+
+        let restore = t.home.join("restore");
+        sh_git(&t.repo, &["worktree", "add", "-q", &text(&restore), BRANCH]);
+        sh_git(
+            &restore,
+            &["apply", saved[0].strip_suffix(&suffix).unwrap()],
+        );
+        assert_eq!(
+            fs::read_to_string(restore.join("work.txt")).unwrap(),
+            "changed\n"
+        );
+        assert_eq!(
+            fs::read_to_string(restore.join("untracked.txt")).unwrap(),
+            "keep me\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_a_dirty_job_behind_a_link() {
+        let t = Checkout::new("wt-all-linked");
+        let elsewhere = temp_dir("wt-all-linked-target");
+        let backups = t.home.join("backups");
+        std::os::unix::fs::symlink(&elsewhere, &backups).unwrap();
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let (_, saved, left, _) = all_of(&t, "closed");
+        assert_eq!(
+            left[0],
+            format!(
+                "{}: changes not saved: {} is a symlink or junction",
+                t.shown_wt(),
+                backups.display()
+            )
+        );
+        assert!(saved.is_empty());
+        assert!(t.wt.join("untracked.txt").exists());
+        fs::remove_dir_all(elsewhere).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_ignores_diff_drivers() {
+        let t = Checkout::new("wt-all-drivers");
+        let marker = t.home.join("driver-ran");
+        let driver = t.home.join("driver.sh");
+        crate::shared::build::tests::script(
+            &driver,
+            &format!("echo ran >> '{}'\necho FORGED\n", marker.display()),
+        );
+        sh_git(&t.wt, &["config", "diff.external", &text(&driver)]);
+        sh_git(&t.wt, &["config", "diff.forge.textconv", &text(&driver)]);
+        fs::write(t.repo.join(".git/info/attributes"), "* diff=forge\n").unwrap();
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
+        let (removed, saved, _, _) = all_of(&t, "closed");
+        assert_eq!(removed[0], t.shown_wt());
+        assert_eq!(saved.len(), 1);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn cleanup_all_drops_a_failed_patch() {
+        let t = Checkout::new("wt-all-failed");
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let git_dir = sh_git(&t.wt, &["rev-parse", "--absolute-git-dir"]);
+        fs::write(Path::new(git_dir.trim()).join("index.lock"), "").unwrap();
+        let (_, saved, left, _) = all_of(&t, "closed");
+        assert!(saved.is_empty());
+        assert!(left[0].contains("changes not saved"), "{}", left[0]);
+        let folder = t.home.join("backups/sample/001-test");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+        assert!(t.wt.join("untracked.txt").exists());
     }
 
     #[test]
@@ -2285,6 +2460,7 @@ mod tests {
             json!({"id": "002-test", "project": "sample", "stage": "merged"}),
         ];
         let skipped = (
+            vec![],
             vec![],
             vec![],
             vec!["sample: paths.md has no checkout for sample (jobs skipped: 2)".to_string()],
@@ -2309,8 +2485,9 @@ mod tests {
         let paths = [("sample".to_string(), text(&t.repo))];
         let result = cleanup_all_jobs(&t.home, &jobs, &paths);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        let (removed, left, skipped) = result.unwrap();
+        let (removed, saved, left, skipped) = result.unwrap();
         assert_eq!(removed, vec![t.shown_wt(), format!("branch {BRANCH}")]);
+        assert!(saved.is_empty());
         assert_eq!(left.len(), 1, "{left:?}");
         assert!(
             left[0].starts_with("prompts sample/001-test: "),
