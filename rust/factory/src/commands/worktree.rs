@@ -16,7 +16,7 @@ use crate::shared::consts::TERMINAL;
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{contained, is_link, resolve};
 use crate::shared::home::{device_name, factory_home};
-use crate::shared::proc::{capture, git, git_ok, origin_git, which};
+use crate::shared::proc::{capture, git, git_guard, git_ok, origin_git, which};
 use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
@@ -860,6 +860,18 @@ pub(crate) fn stop_pids(wt: &Path) -> Option<Vec<u32>> {
     )
 }
 
+/// Whether git args read or write worktree files, so repo config could run a filter or fsmonitor command.
+fn touches_files(args: &[&str]) -> bool {
+    match args {
+        ["worktree", "remove", ..] => true,
+        [verb, ..] => matches!(
+            *verb,
+            "add" | "apply" | "checkout" | "clean" | "diff" | "reset" | "status"
+        ),
+        [] => false,
+    }
+}
+
 /// (exit code, stdout, stderr) of program -C repo args. A timeout or a git that cannot start gives (None, "",
 /// reason), so the caller keeps what it was about to remove.
 fn run_git_with(
@@ -868,7 +880,19 @@ fn run_git_with(
     args: &[&str],
     timeout: Option<Duration>,
 ) -> (Option<i32>, String, String) {
-    let argv = [&[program, "-C", repo], args].concat();
+    let guard = if touches_files(args) {
+        match git_guard(repo, timeout) {
+            Ok(guard) => guard,
+            Err(reason) => return (None, String::new(), reason),
+        }
+    } else {
+        Vec::new()
+    };
+    let argv: Vec<&str> = [program, "-C", repo]
+        .into_iter()
+        .chain(guard.iter().map(String::as_str))
+        .chain(args.iter().copied())
+        .collect();
     match capture(&argv, None, &[("GIT_TERMINAL_PROMPT", "0")], timeout) {
         Ok(r) => (Some(r.code), strip(&r.stdout).to_string(), r.stderr),
         Err(e) if e.kind() == io::ErrorKind::TimedOut => {
