@@ -446,6 +446,68 @@
       "from": "rust/factory/src/commands/retro.rs::tests::check_retro_trims_instead_of_refusing"
     },
     {
+      "id": "retro/admit-edits-sent-over-cap",
+      "argv": ["--home", "{home}", "retro", "admit", "edits-sent-over-cap"],
+      "home": "retro-admit-edits-sent-over-cap",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-12T09:00:00Z",
+            "jobs": [],
+            "autonomy": {
+              "paused": false,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "PUT /api/pipeline/retro/projects/factory": [
+          200,
+          "ok",
+          {
+            "X-Pipeline-Version": "8"
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "PUT /api/retros/edits-sent-over-cap": [200, "ok"]
+      },
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::over_cap_label_collapses_a_run"
+    },
+    {
+      "id": "retro/admit-edits-paused-over-cap",
+      "argv": ["--home", "{home}", "retro", "admit", "edits-paused-over-cap"],
+      "home": "retro-admit-edits-paused-over-cap",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-12T09:00:00Z",
+            "jobs": [],
+            "autonomy": {
+              "paused": true,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "PUT /api/pipeline/retro/projects/factory": [
+          200,
+          "ok",
+          {
+            "X-Pipeline-Version": "8"
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "PUT /api/retros/edits-paused-over-cap": [200, "ok"]
+      },
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::over_cap_label_collapses_a_run"
+    },
+    {
       "id": "retro/admit-bad-title-empty",
       "argv": ["--home", "{home}", "retro", "admit", "bad-title-empty"],
       "home": "retro-admit",
