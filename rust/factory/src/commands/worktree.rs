@@ -2594,6 +2594,57 @@ mod tests {
         fs::remove_dir_all(repo).unwrap();
     }
 
+    /// run_git_with on a fresh repo through a fake git that runs body, then exits 0.
+    #[cfg(unix)]
+    fn run_git_changing(name: &str, body: &str) -> (Option<i32>, String, String) {
+        let root = temp_dir(name);
+        let (repo, fake) = (root.join("repo"), root.join("git"));
+        fs::create_dir(&repo).unwrap();
+        sh_git(&repo, &["init", "-q"]);
+        crate::shared::build::tests::script(&fake, &format!("{body}\nexit 0\n"));
+        let result = run_git_with(
+            &text(&fake),
+            &text(&repo),
+            &["status", "--porcelain"],
+            Some(git_timeout()),
+        );
+        fs::remove_dir_all(root).unwrap();
+        result
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_git_reports_a_driver_added_during_the_call() {
+        assert_eq!(
+            run_git_changing(
+                "wt-guard-driver-added",
+                r#"git -C "$2" config filter.evil.clean x"#
+            ),
+            (
+                None,
+                String::new(),
+                "git config changed while git status ran: filter.evil.clean=".to_string()
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_git_reports_a_gitlink_added_during_the_call() {
+        assert_eq!(
+            run_git_changing(
+                "wt-guard-gitlink-added",
+                r#"git -C "$2" update-index --add --cacheinfo 160000,0123456789abcdef0123456789abcdef01234567,s"#
+            ),
+            (
+                None,
+                String::new(),
+                "git status ran, then its guard check failed: submodules cannot be guarded"
+                    .to_string()
+            )
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn worktree_remove_ignores_worktree_only_filters() {
