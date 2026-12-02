@@ -2226,6 +2226,57 @@ mod tests {
         assert!(t.branch_exists());
     }
 
+    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": stage})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        cleanup_all_jobs(&t.home, &jobs, &paths).unwrap()
+    }
+
+    #[test]
+    fn cleanup_all_removes_merged_keeps_open() {
+        let t = Checkout::new("wt-all-merged");
+        t.merge();
+        assert_eq!(
+            all_of(&t, "merged"),
+            (
+                vec![t.shown_wt(), format!("branch {BRANCH}")],
+                vec![],
+                vec![]
+            )
+        );
+        assert!(!t.wt.exists() && !t.branch_exists());
+
+        let open = Checkout::new("wt-all-open");
+        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![]));
+        assert!(open.wt.exists() && open.branch_exists());
+    }
+
+    #[test]
+    fn cleanup_all_keeps_a_dirty_closed_job() {
+        let t = Checkout::new("wt-all-dirty");
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let (removed, left, skipped) = all_of(&t, "closed");
+        assert!(removed.is_empty() && skipped.is_empty());
+        assert!(left[0].starts_with(&t.shown_wt()), "{}", left[0]);
+        assert!(t.wt.join("untracked.txt").exists() && t.branch_exists());
+    }
+
+    #[test]
+    fn cleanup_all_skips_a_project_without_a_checkout() {
+        let t = Checkout::new("wt-all-no-checkout");
+        t.merge();
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        assert_eq!(
+            cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(),
+            (
+                vec![],
+                vec![],
+                vec!["sample/001-test: paths.md has no checkout for sample".to_string()]
+            )
+        );
+        assert!(t.wt.exists() && t.branch_exists());
+    }
+
     #[test]
     fn running_process_keeps_everything() {
         let t = Checkout::new("wt-clean-running");
