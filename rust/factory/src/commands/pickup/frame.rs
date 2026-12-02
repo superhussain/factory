@@ -195,7 +195,7 @@ pub(super) fn run_passes(
         audit_pickup_push(io, home, data.as_ref())?;
         orphan_pickup_scan(io, home)?;
         outcomes_pickup_record(io, home)?;
-        if let Err(e) = refresh_job_settings(home) {
+        if let Err(e) = refresh_job_settings(home, &skill_roots()) {
             let _ = io.err.write_all(e.stderr.as_bytes());
             errln!(
                 io,

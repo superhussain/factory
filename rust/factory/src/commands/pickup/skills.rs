@@ -59,7 +59,7 @@ pub(super) fn build_job_settings(
     (Value::Object(settings), shown, hidden)
 }
 
-fn skill_roots() -> Vec<PathBuf> {
+pub(super) fn skill_roots() -> Vec<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
@@ -71,7 +71,10 @@ fn skill_roots() -> Vec<PathBuf> {
 }
 
 /// (written, allowed, hidden) after rewriting job-settings.json from the base, or None without one.
-pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usize)>> {
+pub(super) fn refresh_job_settings(
+    home: &Path,
+    roots: &[PathBuf],
+) -> Res<Option<(bool, usize, usize)>> {
     let base_path = home.join(JOB_SETTINGS_BASE);
     let text = match read_text(&base_path) {
         Ok(t) => t,
@@ -90,7 +93,7 @@ pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usiz
     let Ok(Value::Object(base)) = loads(&text) else {
         return Err(malformed());
     };
-    let mut known = skill_names(&skill_roots());
+    let mut known = skill_names(roots);
     match base.get("skillOverrides") {
         None => {}
         Some(Value::Object(o)) => known.extend(o.keys().cloned()),
@@ -121,7 +124,7 @@ pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usiz
 /// `factory job-settings`: refresh job-settings.json and say what happened.
 pub fn job_settings_cmd(_call: &Call) -> Res<()> {
     let home = factory_home()?;
-    let Some((written, shown, hidden)) = refresh_job_settings(&home)? else {
+    let Some((written, shown, hidden)) = refresh_job_settings(&home, &skill_roots())? else {
         return Err(fail(
             format!(
                 "no {}: copy your lean Claude Code settings there to turn on the job skill allowlist",
@@ -205,7 +208,7 @@ mod tests {
     #[test]
     fn job_settings_missing_base_writes_nothing() {
         let home = temp_dir("job-settings-missing");
-        assert!(matches!(refresh_job_settings(&home), Ok(None)));
+        assert!(matches!(refresh_job_settings(&home, &[]), Ok(None)));
         assert!(!home.join(JOB_SETTINGS).exists());
         let _ = fs::remove_dir_all(&home);
     }
@@ -215,7 +218,7 @@ mod tests {
         let home = temp_dir("job-settings-malformed");
         for base in ["[1]", r#"{"skillOverrides": 1}"#] {
             fs::write(home.join(JOB_SETTINGS_BASE), base).unwrap();
-            let e = refresh_job_settings(&home).unwrap_err();
+            let e = refresh_job_settings(&home, &[]).unwrap_err();
             assert_eq!(e.code, 2, "{base}");
             assert!(e.stderr.contains("must be a JSON object"), "{base}");
         }
@@ -226,15 +229,21 @@ mod tests {
     #[test]
     fn job_settings_writes_then_leaves_unchanged() {
         let home = temp_dir("job-settings-unchanged");
+        fs::create_dir_all(home.join("skills/alpha-skill")).unwrap();
+        fs::write(home.join("skills/alpha-skill/SKILL.md"), "x").unwrap();
+        let roots = [home.join("skills")];
         fs::write(home.join(JOB_SETTINGS_BASE), r#"{"model": "example"}"#).unwrap();
-        let (written, shown, hidden) = refresh_job_settings(&home).unwrap().unwrap();
-        assert!(written);
+        let (written, shown, hidden) = refresh_job_settings(&home, &roots).unwrap().unwrap();
+        assert_eq!((written, shown, hidden), (true, 0, 1));
         let text = fs::read_to_string(home.join(JOB_SETTINGS)).unwrap();
         let settings = loads(&text).unwrap();
         assert_eq!(settings["model"], json!("example"));
-        assert!(settings["skillOverrides"].is_object());
         assert_eq!(
-            refresh_job_settings(&home).unwrap(),
+            settings["skillOverrides"],
+            json!({"alpha-skill": "user-invocable-only"})
+        );
+        assert_eq!(
+            refresh_job_settings(&home, &roots).unwrap(),
             Some((false, shown, hidden))
         );
         assert_eq!(fs::read_to_string(home.join(JOB_SETTINGS)).unwrap(), text);
