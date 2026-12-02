@@ -468,7 +468,7 @@ const deviceDashboardRefusal =
 const noteRefusal = (via, note) =>
   `spec_approval via ${via} on "042-sample-export" needs the note "${note}" in the same write. Nothing was written.`;
 const approvalShapeRefusal =
-  'spec_approval on "042-sample-export" must be {decider: "person", via: "dashboard", "tracer" or "command", at}. Nothing was written.';
+  'spec_approval on "042-sample-export" must be {decider: "person", via: "dashboard", "tracer", "command" or "chat", at}, and via chat also carries quote. Nothing was written.';
 
 each("a person's PATCH stores spec_approval via dashboard", async () => {
   const next = { ...approved(DASHBOARD), spec_approval: record("dashboard") };
@@ -498,6 +498,32 @@ each("a device and a person store spec_approval via command with its note", asyn
   assert.equal((await setup().patch(next, person)).status, 200);
 });
 
+const CHAT = "spec approved in chat";
+const chatRecord = (quote = "approved, continue") => ({ ...record("chat"), quote });
+
+each("a device PUT stores spec_approval via chat with its quote and note", async () => {
+  const next = { ...approved(CHAT), spec_approval: chatRecord() };
+  assert.equal((await setup().put(next)).status, 200);
+});
+
+each("a chat spec_approval without a quote is refused", async () => {
+  const s = setup();
+  await refused(
+    s,
+    () => s.put({ ...approved(CHAT), spec_approval: record("chat") }),
+    approvalShapeRefusal,
+  );
+});
+
+each("a chat spec_approval needs the chat note", async () => {
+  const s = setup();
+  await refused(
+    s,
+    () => s.put({ ...approved(COMMAND), spec_approval: chatRecord() }),
+    noteRefusal("chat", CHAT),
+  );
+});
+
 each("spec_approval without its via's note is refused", async () => {
   const s = setup();
   await refused(
@@ -515,7 +541,6 @@ each("spec_approval without its via's note is refused", async () => {
 each("a malformed spec_approval is refused", async () => {
   for (const bad of [
     { decider: "agent", via: "command", at: AT },
-    { decider: "person", via: "chat", at: AT },
     { decider: "person", via: "toString", at: AT },
     { decider: "person", via: "command" },
     { decider: "person", via: "command", at: "2026-11-23 15:00" },

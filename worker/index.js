@@ -3137,6 +3137,7 @@ const SPEC_APPROVAL_NOTES = {
   dashboard: DASHBOARD_APPROVED_NOTE,
   tracer: TRACER_APPROVED_NOTE,
   command: COMMAND_APPROVED_NOTE,
+  chat: "spec approved in chat",
 };
 
 // spec_approval records who passed the spec-approval gate. A changed value must be well formed,
@@ -3155,13 +3156,15 @@ function checkSpecApproval(storedJobs, jobs, principal) {
     const keys =
       a && typeof a === "object" && !Array.isArray(a) ? Object.keys(a).sort().join() : "";
     if (
-      keys !== "at,decider,via" ||
+      keys !== (a?.via === "chat" ? "at,decider,quote,via" : "at,decider,via") ||
+      (a.via === "chat" &&
+        (typeof a.quote !== "string" || a.quote.length < 1 || a.quote.length > 500)) ||
       a.decider !== "person" ||
       !Object.hasOwn(SPEC_APPROVAL_NOTES, a.via) ||
       typeof a.at !== "string" ||
       !STEER_AT.test(a.at)
     )
-      return `spec_approval on ${id} must be {decider: "person", via: "dashboard", "tracer" or "command", at}. Nothing was written.`;
+      return `spec_approval on ${id} must be {decider: "person", via: "dashboard", "tracer", "command" or "chat", at}, and via chat also carries quote. Nothing was written.`;
     if (a.via === "dashboard" && principal?.kind !== "user")
       return `a board write from a device cannot set spec_approval via dashboard on ${id}: only a signed-in person approves a spec on the dashboard. Nothing was written.`;
     if (row.note !== SPEC_APPROVAL_NOTES[a.via])
