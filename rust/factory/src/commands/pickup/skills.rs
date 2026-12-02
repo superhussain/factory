@@ -35,23 +35,51 @@ pub(super) fn named_skills(notes: &[String], known: &BTreeSet<String>) -> BTreeS
         .collect()
 }
 
+/// Claude Code's skillOverrides levels, from most shown to most hidden.
+const LEVELS: [&str; 4] = ["on", "name-only", "user-invocable-only", "off"];
+
+/// The base level when it is a known level that hides more than computed, else computed.
+fn stricter<'a>(computed: &'a str, base: Option<&'a Value>) -> &'a str {
+    let rank = |l: &str| LEVELS.iter().position(|x| *x == l);
+    match base.and_then(Value::as_str) {
+        Some(b) if rank(b) > rank(computed) => b,
+        _ => computed,
+    }
+}
+
 /// (settings, allowed count, hidden count): base with skillOverrides mapping allowed names to
-/// name-only and every other known name to user-invocable-only. `factory` keeps its full entry.
+/// name-only and every other known name to user-invocable-only, unless the base level is stricter.
+/// A base `factory` entry is kept as is, and none is added.
 pub(super) fn build_job_settings(
     base: &Map<String, Value>,
     known: &BTreeSet<String>,
     allowed: &BTreeSet<String>,
 ) -> (Value, usize, usize) {
+    let empty = Map::new();
+    let base_overrides = base
+        .get("skillOverrides")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let mut overrides = Map::new();
     let (mut shown, mut hidden) = (0, 0);
-    for name in known.iter().filter(|n| *n != "factory") {
-        let level = if allowed.contains(name) {
-            shown += 1;
+    for name in known {
+        if name == "factory" {
+            if let Some(v) = base_overrides.get(name) {
+                overrides.insert(name.clone(), v.clone());
+            }
+            continue;
+        }
+        let computed = if allowed.contains(name) {
             "name-only"
         } else {
-            hidden += 1;
             "user-invocable-only"
         };
+        let level = stricter(computed, base_overrides.get(name));
+        if level == "name-only" {
+            shown += 1;
+        } else {
+            hidden += 1;
+        }
         overrides.insert(name.clone(), json!(level));
     }
     let mut settings = base.clone();
@@ -180,6 +208,28 @@ mod tests {
         }
         assert_eq!(overrides["deslop"], json!("user-invocable-only"));
         assert_eq!(overrides["tdd"], json!("user-invocable-only"));
+    }
+
+    #[test]
+    fn job_settings_keeps_stricter_base_levels() {
+        let known = set(&["alpha-skill", "beta-skill", "tdd", "factory"]);
+        let allowed = set(&["alpha-skill", "tdd"]);
+        let mut base = Map::new();
+        base.insert(
+            "skillOverrides".into(),
+            json!({"alpha-skill": "off", "beta-skill": "on", "tdd": "bogus", "factory": "name-only"}),
+        );
+        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed);
+        assert_eq!((shown, hidden), (1, 2));
+        assert_eq!(
+            settings["skillOverrides"],
+            json!({
+                "alpha-skill": "off",
+                "beta-skill": "user-invocable-only",
+                "factory": "name-only",
+                "tdd": "name-only"
+            })
+        );
     }
 
     #[test]
