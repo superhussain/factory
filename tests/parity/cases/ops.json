@@ -649,6 +649,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -688,6 +694,596 @@
       "from": "tests/cli/test_archive_workspace.py::ArchiveWorkspaceTest.test_workspace_not_this_jobs_worktree"
     },
     {
+      "id": "ops/archive-orchestrator",
+      "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
+      "home": "ops-paseo",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "code": 0,
+            "stdout": "?? notes.txt\n",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/sweep-nov"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=sweep-nov",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "abc1234 local\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "env": {
+        "PASEO_AGENT_ID": "agent-1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "building",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-9"
+                }
+              },
+              {
+                "id": "045-closed",
+                "project": "sample",
+                "stage": "closed",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "ops/archive-orchestrator-check",
+      "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode", "--check"],
+      "home": "ops-paseo",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "code": 0,
+            "stdout": "?? notes.txt\n",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/sweep-nov"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=sweep-nov",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "abc1234 local\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "env": {
+        "PASEO_AGENT_ID": "agent-1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "building",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-9"
+                }
+              },
+              {
+                "id": "045-closed",
+                "project": "sample",
+                "stage": "closed",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "ops/archive-orchestrator-open",
+      "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
+      "home": "ops-paseo",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "code": 0,
+            "stdout": "?? notes.txt\n",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/sweep-nov"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=sweep-nov",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "abc1234 local\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "env": {
+        "PASEO_AGENT_ID": "agent-1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "building",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "045-closed",
+                "project": "sample",
+                "stage": "closed",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "ops/archive-orchestrator-running",
+      "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
+      "home": "ops-paseo",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "code": 0,
+            "stdout": "?? notes.txt\n",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/sweep-nov"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=sweep-nov",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "abc1234 local\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "env": {
+        "PASEO_AGENT_ID": "agent-1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "building",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-9"
+                }
+              },
+              {
+                "id": "045-closed",
+                "project": "sample",
+                "stage": "closed",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "ops/archive-orchestrator-ls-fails",
+      "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
+      "home": "ops-paseo",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 1,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "status", "--porcelain"],
+            "code": 0,
+            "stdout": "?? notes.txt\n",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/sweep-nov", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/sweep-nov"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=sweep-nov",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "abc1234 local\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "env": {
+        "PASEO_AGENT_ID": "agent-1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-1"
+                }
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "building",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-9"
+                }
+              },
+              {
+                "id": "045-closed",
+                "project": "sample",
+                "stage": "closed",
+                "paseo": {
+                  "server": "srv_1",
+                  "agent": "agent-2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
       "id": "ops/archive-not-worktree-prefix",
       "argv": ["--home", "{home}", "archive-workspace", "sample/042-dark-mode"],
       "home": "ops-paseo",
@@ -703,6 +1299,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {

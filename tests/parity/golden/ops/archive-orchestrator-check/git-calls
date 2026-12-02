@@ -1,0 +1,4 @@
+{"argv": ["-C", "/work/sweep-nov", "status", "--porcelain"]}
+{"argv": ["-C", "/work/sweep-nov", "branch", "--show-current"]}
+{"argv": ["-C", "/work/sweep-nov", "reflog", "show", "--format=%H %gs", "refs/heads/sweep-nov"]}
+{"argv": ["-C", "/work/sweep-nov", "log", "--format=%h %s", "HEAD", "--not", "--remotes", "--exclude=sweep-nov", "--branches", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}
