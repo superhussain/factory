@@ -12,11 +12,12 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
+use crate::shared::consts::TERMINAL;
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{contained, is_link, resolve};
-use crate::shared::home::device_name;
+use crate::shared::home::{device_name, factory_home};
 use crate::shared::proc::{capture, git, git_ok, origin_git, which};
-use crate::shared::project::{project_files, r2_target, read_paths};
+use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
 use crate::shared::pyre::{Flags, Pattern};
@@ -1290,7 +1291,75 @@ fn cleanup_prompts(
     Ok(())
 }
 
+/// (removed, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds.
+fn cleanup_all_jobs(
+    home: &Path,
+    jobs: &[Value],
+    paths: &[(String, String)],
+) -> Res<(Vec<String>, Vec<String>, Vec<String>)> {
+    let (mut removed, mut left, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let str_of = |j: &Value, k: &str| j.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    for job in jobs {
+        let stage = str_of(job, "stage");
+        if !TERMINAL.contains(&stage.as_str()) {
+            continue;
+        }
+        let (project, job_id) = (str_of(job, "project"), str_of(job, "id"));
+        if !valid_job_target(&project, &job_id) {
+            skipped.push(format!("{project}/{job_id}: not a valid job target"));
+            continue;
+        }
+        let Some(repo) = fm_get(paths, &project).filter(|r| !r.is_empty()) else {
+            skipped.push(format!(
+                "{project}/{job_id}: paths.md has no checkout for {project}"
+            ));
+            continue;
+        };
+        let wt = home.join("worktrees").join(&project).join(&job_id);
+        let branch = format!("factory/{job_id}");
+        let head_ref = format!("refs/heads/{branch}");
+        if !wt.exists()
+            && git(Path::new(repo), &["rev-parse", "--verify", "-q", &head_ref]).is_empty()
+        {
+            continue;
+        }
+        let merged_head = job
+            .get("github")
+            .and_then(|g| g.get("head"))
+            .and_then(Value::as_str)
+            .filter(|h| stage == "merged" && COMMIT.is_full(h));
+        let (mut job_removed, mut job_left) = cleanup_job(repo, &wt, &branch, true, merged_head);
+        cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left)?;
+        removed.extend(job_removed);
+        left.extend(job_left);
+    }
+    Ok((removed, left, skipped))
+}
+
 pub fn cleanup(call: &Call) -> Res<()> {
+    if call.args[0] == "--all" {
+        let home = factory_home()?;
+        let jobs = board_jobs(&home).map_err(|reason| {
+            fail(
+                format!("cleanup --all could not read the board ({reason})"),
+                1,
+            )
+        })?;
+        let paths = read_paths(&home)?;
+        let (removed, left, skipped) = cleanup_all_jobs(&home, &jobs, &paths)?;
+        println!(
+            "{}",
+            dumps(
+                &json!({"removed": removed, "left": left, "skipped": skipped}),
+                INDENT2
+            )
+        );
+        return if left.is_empty() {
+            Ok(())
+        } else {
+            Err(exit(1))
+        };
+    }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let repo = checkout_of(&home, &slug)?;
     let merged_head = board_merged_head(&home, &slug, &job_id)?;
@@ -2155,6 +2224,57 @@ mod tests {
             "keep me\n"
         );
         assert!(t.branch_exists());
+    }
+
+    fn all_of(t: &Checkout, stage: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": stage})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        cleanup_all_jobs(&t.home, &jobs, &paths).unwrap()
+    }
+
+    #[test]
+    fn cleanup_all_removes_merged_keeps_open() {
+        let t = Checkout::new("wt-all-merged");
+        t.merge();
+        assert_eq!(
+            all_of(&t, "merged"),
+            (
+                vec![t.shown_wt(), format!("branch {BRANCH}")],
+                vec![],
+                vec![]
+            )
+        );
+        assert!(!t.wt.exists() && !t.branch_exists());
+
+        let open = Checkout::new("wt-all-open");
+        assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![]));
+        assert!(open.wt.exists() && open.branch_exists());
+    }
+
+    #[test]
+    fn cleanup_all_keeps_a_dirty_closed_job() {
+        let t = Checkout::new("wt-all-dirty");
+        fs::write(t.wt.join("untracked.txt"), "keep me\n").unwrap();
+        let (removed, left, skipped) = all_of(&t, "closed");
+        assert!(removed.is_empty() && skipped.is_empty());
+        assert!(left[0].starts_with(&t.shown_wt()), "{}", left[0]);
+        assert!(t.wt.join("untracked.txt").exists() && t.branch_exists());
+    }
+
+    #[test]
+    fn cleanup_all_skips_a_project_without_a_checkout() {
+        let t = Checkout::new("wt-all-no-checkout");
+        t.merge();
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        let skipped = (
+            vec![],
+            vec![],
+            vec!["sample/001-test: paths.md has no checkout for sample".to_string()],
+        );
+        assert_eq!(cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(), skipped);
+        let empty = [("sample".to_string(), String::new())];
+        assert_eq!(cleanup_all_jobs(&t.home, &jobs, &empty).unwrap(), skipped);
+        assert!(t.wt.exists() && t.branch_exists());
     }
 
     #[test]

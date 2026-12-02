@@ -394,6 +394,7 @@ Core needs neither. Any program that accepts these values works.
 - Output: pickup writes `<home>/job-settings.json`, the base with `skillOverrides`
   replaced. Skills the stage notes name map to `"name-only"`, every other known
   skill to `"user-invocable-only"`, and `factory` keeps its full entry.
+  A base level stricter than the computed one wins, in the order on, name-only, user-invocable-only, off, and a base factory entry is kept as is.
 - Known skills are the folders holding `SKILL.md` under `~/.agents/skills` and
   `~/.claude/skills`, plus the base's `skillOverrides` keys.
 - Token rule: each local project's effective stage notes split on every character

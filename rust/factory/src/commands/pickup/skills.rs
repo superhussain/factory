@@ -35,23 +35,51 @@ pub(super) fn named_skills(notes: &[String], known: &BTreeSet<String>) -> BTreeS
         .collect()
 }
 
+/// Claude Code's skillOverrides levels, from most shown to most hidden.
+const LEVELS: [&str; 4] = ["on", "name-only", "user-invocable-only", "off"];
+
+/// The base level when it is a known level that hides more than computed, else computed.
+fn stricter<'a>(computed: &'a str, base: Option<&'a Value>) -> &'a str {
+    let rank = |l: &str| LEVELS.iter().position(|x| *x == l);
+    match base.and_then(Value::as_str) {
+        Some(b) if rank(b) > rank(computed) => b,
+        _ => computed,
+    }
+}
+
 /// (settings, allowed count, hidden count): base with skillOverrides mapping allowed names to
-/// name-only and every other known name to user-invocable-only. `factory` keeps its full entry.
+/// name-only and every other known name to user-invocable-only, unless the base level is stricter.
+/// A base `factory` entry is kept as is, and none is added.
 pub(super) fn build_job_settings(
     base: &Map<String, Value>,
     known: &BTreeSet<String>,
     allowed: &BTreeSet<String>,
 ) -> (Value, usize, usize) {
+    let empty = Map::new();
+    let base_overrides = base
+        .get("skillOverrides")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let mut overrides = Map::new();
     let (mut shown, mut hidden) = (0, 0);
-    for name in known.iter().filter(|n| *n != "factory") {
-        let level = if allowed.contains(name) {
-            shown += 1;
+    for name in known {
+        if name == "factory" {
+            if let Some(v) = base_overrides.get(name) {
+                overrides.insert(name.clone(), v.clone());
+            }
+            continue;
+        }
+        let computed = if allowed.contains(name) {
             "name-only"
         } else {
-            hidden += 1;
             "user-invocable-only"
         };
+        let level = stricter(computed, base_overrides.get(name));
+        if level == "name-only" {
+            shown += 1;
+        } else {
+            hidden += 1;
+        }
         overrides.insert(name.clone(), json!(level));
     }
     let mut settings = base.clone();
@@ -59,7 +87,7 @@ pub(super) fn build_job_settings(
     (Value::Object(settings), shown, hidden)
 }
 
-fn skill_roots() -> Vec<PathBuf> {
+pub(super) fn skill_roots() -> Vec<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
@@ -71,7 +99,10 @@ fn skill_roots() -> Vec<PathBuf> {
 }
 
 /// (written, allowed, hidden) after rewriting job-settings.json from the base, or None without one.
-pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usize)>> {
+pub(super) fn refresh_job_settings(
+    home: &Path,
+    roots: &[PathBuf],
+) -> Res<Option<(bool, usize, usize)>> {
     let base_path = home.join(JOB_SETTINGS_BASE);
     let text = match read_text(&base_path) {
         Ok(t) => t,
@@ -90,7 +121,7 @@ pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usiz
     let Ok(Value::Object(base)) = loads(&text) else {
         return Err(malformed());
     };
-    let mut known = skill_names(&skill_roots());
+    let mut known = skill_names(roots);
     match base.get("skillOverrides") {
         None => {}
         Some(Value::Object(o)) => known.extend(o.keys().cloned()),
@@ -121,7 +152,7 @@ pub(super) fn refresh_job_settings(home: &Path) -> Res<Option<(bool, usize, usiz
 /// `factory job-settings`: refresh job-settings.json and say what happened.
 pub fn job_settings_cmd(_call: &Call) -> Res<()> {
     let home = factory_home()?;
-    let Some((written, shown, hidden)) = refresh_job_settings(&home)? else {
+    let Some((written, shown, hidden)) = refresh_job_settings(&home, &skill_roots())? else {
         return Err(fail(
             format!(
                 "no {}: copy your lean Claude Code settings there to turn on the job skill allowlist",
@@ -180,6 +211,28 @@ mod tests {
     }
 
     #[test]
+    fn job_settings_keeps_stricter_base_levels() {
+        let known = set(&["alpha-skill", "beta-skill", "tdd", "factory"]);
+        let allowed = set(&["alpha-skill", "tdd"]);
+        let mut base = Map::new();
+        base.insert(
+            "skillOverrides".into(),
+            json!({"alpha-skill": "off", "beta-skill": "on", "tdd": "bogus", "factory": "name-only"}),
+        );
+        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed);
+        assert_eq!((shown, hidden), (1, 2));
+        assert_eq!(
+            settings["skillOverrides"],
+            json!({
+                "alpha-skill": "off",
+                "beta-skill": "user-invocable-only",
+                "factory": "name-only",
+                "tdd": "name-only"
+            })
+        );
+    }
+
+    #[test]
     fn job_settings_splits_tokens_case_sensitively() {
         let known = set(&["clarity", "unslop", "tdd", "deslop", "beta-skill"]);
         let notes = ["anthropic-skills:unslop,tdd/deslop beta-skill Clarity".to_string()];
@@ -205,7 +258,7 @@ mod tests {
     #[test]
     fn job_settings_missing_base_writes_nothing() {
         let home = temp_dir("job-settings-missing");
-        assert!(matches!(refresh_job_settings(&home), Ok(None)));
+        assert!(matches!(refresh_job_settings(&home, &[]), Ok(None)));
         assert!(!home.join(JOB_SETTINGS).exists());
         let _ = fs::remove_dir_all(&home);
     }
@@ -215,7 +268,7 @@ mod tests {
         let home = temp_dir("job-settings-malformed");
         for base in ["[1]", r#"{"skillOverrides": 1}"#] {
             fs::write(home.join(JOB_SETTINGS_BASE), base).unwrap();
-            let e = refresh_job_settings(&home).unwrap_err();
+            let e = refresh_job_settings(&home, &[]).unwrap_err();
             assert_eq!(e.code, 2, "{base}");
             assert!(e.stderr.contains("must be a JSON object"), "{base}");
         }
@@ -226,15 +279,21 @@ mod tests {
     #[test]
     fn job_settings_writes_then_leaves_unchanged() {
         let home = temp_dir("job-settings-unchanged");
+        fs::create_dir_all(home.join("skills/alpha-skill")).unwrap();
+        fs::write(home.join("skills/alpha-skill/SKILL.md"), "x").unwrap();
+        let roots = [home.join("skills")];
         fs::write(home.join(JOB_SETTINGS_BASE), r#"{"model": "example"}"#).unwrap();
-        let (written, shown, hidden) = refresh_job_settings(&home).unwrap().unwrap();
-        assert!(written);
+        let (written, shown, hidden) = refresh_job_settings(&home, &roots).unwrap().unwrap();
+        assert_eq!((written, shown, hidden), (true, 0, 1));
         let text = fs::read_to_string(home.join(JOB_SETTINGS)).unwrap();
         let settings = loads(&text).unwrap();
         assert_eq!(settings["model"], json!("example"));
-        assert!(settings["skillOverrides"].is_object());
         assert_eq!(
-            refresh_job_settings(&home).unwrap(),
+            settings["skillOverrides"],
+            json!({"alpha-skill": "user-invocable-only"})
+        );
+        assert_eq!(
+            refresh_job_settings(&home, &roots).unwrap(),
             Some((false, shown, hidden))
         );
         assert_eq!(fs::read_to_string(home.join(JOB_SETTINGS)).unwrap(), text);
