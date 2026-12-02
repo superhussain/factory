@@ -1370,7 +1370,12 @@ pub fn cleanup(call: &Call) -> Res<()> {
             Err(exit(1))
         };
     }
-    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let (home, slug, job_id) = r2_target(&call.args[0], true).map_err(|mut e| {
+        if e.stderr.starts_with("bad target ") {
+            e.stderr = format!("{} or --all\n", e.stderr.trim_end());
+        }
+        e
+    })?;
     let repo = checkout_of(&home, &slug)?;
     let merged_head = board_merged_head(&home, &slug, &job_id)?;
     let wt = home.join("worktrees").join(&slug).join(&job_id);

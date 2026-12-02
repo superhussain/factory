@@ -693,6 +693,12 @@
       "from": "tests/cli/test_cleanup.py::CleanupTest.test_bad_target_and_unknown_project"
     },
     {
+      "id": "worktree/cleanup-dash-all",
+      "argv": ["--home", "{home}", "cleanup", "-all"],
+      "home": "worktree",
+      "stubs": {}
+    },
+    {
       "id": "worktree/cleanup-unknown-project",
       "argv": ["--home", "{home}", "cleanup", "other/001-test"],
       "home": "worktree",
