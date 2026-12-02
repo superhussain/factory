@@ -2126,18 +2126,30 @@ fn int_text(text: &str) -> Res<i64> {
         .map_err(|_| fail(format!("version {text} is not a number"), 1))
 }
 
+/// The skip label for items past cap in a list of len: field[cap] for one, field[cap-last] for more, none when nothing is over.
+fn over_cap_label(field: &str, cap: usize, len: usize) -> Option<String> {
+    if len <= cap {
+        None
+    } else if len == cap + 1 {
+        Some(format!("{field}[{cap}]"))
+    } else {
+        Some(format!("{field}[{cap}-{}]", len - 1))
+    }
+}
+
 /// PUT each checked edit to the Worker's retro route while autonomy runs. Returns one
 /// {scope, stage, summary, result} row per edit; a bad edit's text is left out. A saved
 /// edit moves agg's version and note on, so a later edit to the same scope builds on it.
 /// A saved stage-note edit opens a trial, and no stage-note edit is sent while its stage has an
 /// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
-/// skipped as over the cap.
+/// skipped as over the cap, with one line and one row for all of them.
 fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<Vec<Value>> {
-    let (edits, over) = edits.split_at(edits.len().min(MAX_RETRO_EDITS));
-    let over_rows = || {
-        (MAX_RETRO_EDITS..MAX_RETRO_EDITS + over.len()).map(|i| {
-            println!("skipped edits[{i}]: over the cap of {MAX_RETRO_EDITS}");
-            json!({"scope": format!("edits[{i}]"), "stage": "", "result": format!("skipped: over the cap of {MAX_RETRO_EDITS}"), "summary": ""})
+    let over = over_cap_label("edits", MAX_RETRO_EDITS, edits.len());
+    let edits = &edits[..edits.len().min(MAX_RETRO_EDITS)];
+    let over_row = || {
+        over.as_ref().map(|at| {
+            println!("skipped {at}: over the cap of {MAX_RETRO_EDITS}");
+            json!({"scope": at, "stage": "", "result": format!("skipped: over the cap of {MAX_RETRO_EDITS}"), "summary": ""})
         })
     };
     let mut board = load_board(Some(&board_client::read_text(home)?))?;
@@ -2146,7 +2158,7 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
         println!("autonomy is paused; no pipeline edit");
         return Ok((0..edits.len())
             .map(|i| json!({"scope": format!("edits[{i}]"), "stage": "", "result": "not sent: autonomy is paused", "summary": ""}))
-            .chain(over_rows())
+            .chain(over_row())
             .collect());
     }
     let allowed = |slug: &str| {
@@ -2304,7 +2316,7 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
         row["result"] = json!(format!("version {version}"));
         results.push(row);
     }
-    results.extend(over_rows());
+    results.extend(over_row());
     Ok(results)
 }
 
@@ -3058,15 +3070,12 @@ fn check_lesson_card(c: &Value, agg: &Value) -> Option<(Option<&'static str>, St
 }
 
 /// Queue each checked lesson card as a held backlog line while autonomy runs. A bad card is rejected and a
-/// fact already in its project's notes.md is skipped, and so is a card past the first
-/// MAX_LESSON_CARDS; none of these stops admit.
+/// fact already in its project's notes.md is skipped, and so are the cards past the first
+/// MAX_LESSON_CARDS, with one line for all of them; none of these stops admit.
 fn queue_lessons(home: &Path, agg: &Value, cards: &Value) -> Res<()> {
     let mut autonomy: Option<Value> = None;
-    for (i, c) in cards.as_array().into_iter().flatten().enumerate() {
-        if i >= MAX_LESSON_CARDS {
-            println!("skipped lesson_cards[{i}]: over the cap of {MAX_LESSON_CARDS}");
-            continue;
-        }
+    let cards = cards.as_array().map(Vec::as_slice).unwrap_or_default();
+    for (i, c) in cards.iter().enumerate().take(MAX_LESSON_CARDS) {
         if let Some((field, problem)) = check_lesson_card(c, agg) {
             let at = field.map(|f| format!(".{f}")).unwrap_or_default();
             println!("rejected lesson_cards[{i}]{at}: {problem}");
@@ -3108,6 +3117,9 @@ fn queue_lessons(home: &Path, agg: &Value, cards: &Value) -> Res<()> {
             &fact,
             &py_str(&c["why"]),
         )?;
+    }
+    if let Some(at) = over_cap_label("lesson_cards", MAX_LESSON_CARDS, cards.len()) {
+        println!("skipped {at}: over the cap of {MAX_LESSON_CARDS}");
     }
     Ok(())
 }
@@ -3660,6 +3672,14 @@ mod tests {
     }
 
     const SLUG: &str = "-home-u--paseo-worktrees-ab12-factory-1017-add-x";
+
+    #[test]
+    fn over_cap_label_collapses_a_run() {
+        assert_eq!(over_cap_label("edits", 2, 2), None);
+        assert_eq!(over_cap_label("edits", 2, 3).as_deref(), Some("edits[2]"));
+        assert_eq!(over_cap_label("edits", 2, 4).as_deref(), Some("edits[2-3]"));
+        assert_eq!(over_cap_label("lesson_cards", 1, 3).as_deref(), Some("lesson_cards[1-2]"));
+    }
 
     #[test]
     fn trial_project_is_ascii() {
