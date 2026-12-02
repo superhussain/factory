@@ -6798,10 +6798,14 @@ mod tests {
 
     #[test]
     fn tty_cooldown() {
+        let at = format_stamp(unix_now() - 20 * 86_400);
+        let until = format_stamp(unix_now() - 6 * 86_400);
         let board = held_board(
             20,
             "2026-10-23T10:00:00Z",
-            r#", "autonomy": {"promoted": {"alpha/visible": {"at": "2026-11-15T10:00:00Z", "until": "2026-11-20T10:00:00Z"}}}"#,
+            &format!(
+                r#", "autonomy": {{"promoted": {{"alpha/visible": {{"at": "{at}", "until": "{until}"}}}}}}"#
+            ),
         );
         let (got, _, puts) = run_autonomy(
             "tty-cooldown",
@@ -6811,6 +6815,10 @@ mod tests {
         );
         assert!(got.is_ok());
         assert!(puts[0]["autonomy"]["promoted"]["alpha/visible"]["until"].is_string());
+        assert_ne!(
+            puts[0]["autonomy"]["promoted"]["alpha/visible"]["until"],
+            until.as_str()
+        );
     }
 
     #[test]
