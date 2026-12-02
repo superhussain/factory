@@ -1309,7 +1309,7 @@ fn cleanup_all_jobs(
             skipped.push(format!("{project}/{job_id}: not a valid job target"));
             continue;
         }
-        let Some(repo) = fm_get(paths, &project) else {
+        let Some(repo) = fm_get(paths, &project).filter(|r| !r.is_empty()) else {
             skipped.push(format!(
                 "{project}/{job_id}: paths.md has no checkout for {project}"
             ));
@@ -2266,14 +2266,14 @@ mod tests {
         let t = Checkout::new("wt-all-no-checkout");
         t.merge();
         let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
-        assert_eq!(
-            cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(),
-            (
-                vec![],
-                vec![],
-                vec!["sample/001-test: paths.md has no checkout for sample".to_string()]
-            )
+        let skipped = (
+            vec![],
+            vec![],
+            vec!["sample/001-test: paths.md has no checkout for sample".to_string()],
         );
+        assert_eq!(cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(), skipped);
+        let empty = [("sample".to_string(), String::new())];
+        assert_eq!(cleanup_all_jobs(&t.home, &jobs, &empty).unwrap(), skipped);
         assert!(t.wt.exists() && t.branch_exists());
     }
 
