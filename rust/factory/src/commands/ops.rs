@@ -707,20 +707,19 @@ fn orchestrator_reason(
     agent: &str,
     agents: &[Value],
 ) -> Option<String> {
-    let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
     let mine: Vec<&Value> = agents
         .iter()
         .filter(|a| a.get("workspaceId").and_then(Value::as_str) == Some(wks))
         .collect();
-    let linked = |j: &&Value| {
+    let is_linked = |j: &&Value| {
         let paseo = j.get("paseo");
         let link = |k| paseo.and_then(|p| p.get(k)).and_then(Value::as_str);
         link("server") == Some(server)
             && link("agent").is_some_and(|a| {
-                a == agent || mine.iter().any(|m| str_of(m, "id").as_deref() == Some(a))
+                a == agent || mine.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(a))
             })
     };
-    let linked: Vec<&Value> = jobs.iter().filter(linked).collect();
+    let linked: Vec<&Value> = jobs.iter().filter(is_linked).collect();
     if !linked
         .iter()
         .any(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
@@ -728,7 +727,7 @@ fn orchestrator_reason(
         return Some(format!("{job_id} was not run from workspace {wks}"));
     }
     let other = mine.iter().find(|a| {
-        str_of(a, "id").as_deref() != Some(agent)
+        a.get("id").and_then(Value::as_str) != Some(agent)
             && a.get("status").and_then(Value::as_str) == Some("running")
     });
     if let Some(other) = other {
