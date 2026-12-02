@@ -74,7 +74,27 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/checkout", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/checkout",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "{home}/checkout", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/checkout", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -172,7 +192,27 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/checkout", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/checkout",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": ["-C", "{home}/checkout", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/checkout", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "stdout": "",
             "stderr": "",
             "code": 0

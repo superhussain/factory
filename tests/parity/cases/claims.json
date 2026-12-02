@@ -2302,7 +2302,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": " M a.py\n",
             "stderr": "",
             "code": 0
@@ -2333,7 +2368,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2382,7 +2452,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2443,7 +2548,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2512,7 +2652,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2576,7 +2751,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2640,7 +2850,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2704,7 +2949,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2768,7 +3048,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2832,7 +3147,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -2896,7 +3246,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -3035,7 +3420,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -3099,7 +3519,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0
@@ -3171,7 +3626,42 @@
             "code": 0
           },
           {
-            "argv": ["-C", "{home}/worktrees/sample/001-test", "status", "--porcelain"],
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
             "stdout": "",
             "stderr": "",
             "code": 0

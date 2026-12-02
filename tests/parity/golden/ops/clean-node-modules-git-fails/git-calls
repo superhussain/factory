@@ -1,1 +1,3 @@
-{"argv": ["-C", "{home}/worktrees/sample/001-test", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]}
