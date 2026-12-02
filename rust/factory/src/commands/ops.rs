@@ -17,7 +17,7 @@ use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
 use crate::shared::paseo::{paseo_home, paseo_session};
-use crate::shared::proc::{capture, git, paseo_bin, paseo_run, which};
+use crate::shared::proc::{capture, git, git_guard, paseo_bin, paseo_run, touches_files, which};
 use crate::shared::project::{project_files, r2_target, read_paths};
 use crate::shared::py::{os_error, splitlines};
 use crate::shared::pyjson::{dumps, loads, DEFAULT, INDENT2};
@@ -210,22 +210,28 @@ fn clean_worktree(wt: &Path, what: &str, name: Option<&str>) -> Res<(Vec<String>
     let wt_text = wt.to_string_lossy();
     let (mut removed, mut left) = (Vec::new(), Vec::new());
     let targets: Vec<String> = if what == "node_modules" {
-        let listed = capture(
-            &[
-                "git",
-                "-C",
-                &wt_text,
+        let guard = git_guard(&wt_text, Some(git_timeout())).map_err(|reason| {
+            fail(
+                format!(
+                    "git could not list ignored folders in {}: {reason}; nothing was removed",
+                    wt.display()
+                ),
+                1,
+            )
+        })?;
+        let argv: Vec<&str> = ["git", "-C", &wt_text]
+            .into_iter()
+            .chain(guard.iter().map(String::as_str))
+            .chain([
                 "ls-files",
                 "-z",
                 "--others",
                 "--ignored",
                 "--exclude-standard",
                 "--directory",
-            ],
-            None,
-            &[],
-            Some(git_timeout()),
-        );
+            ])
+            .collect();
+        let listed = capture(&argv, None, &[], Some(git_timeout()));
         let out = match listed {
             Ok(o) if o.code == 0 => o.stdout,
             _ => {
@@ -640,9 +646,17 @@ fn early_reason(session: bool, paseo: Option<&Path>) -> Option<&'static str> {
 
 /// What a workspace holds that no remote, other local branch or the branch's creation point keeps.
 fn workspace_leftovers(cwd: &str) -> Vec<String> {
+    let guard = git_guard(cwd, Some(git_timeout()));
     let git = |verb: &str, args: &[&str]| -> Result<Vec<String>, String> {
-        let argv: Vec<&str> = ["git", "-C", cwd, verb]
+        let pairs: &[String] = match &guard {
+            _ if !touches_files(&[verb]) => &[],
+            Ok(pairs) => pairs,
+            Err(reason) => return Err(format!("git {verb} failed: {reason}")),
+        };
+        let argv: Vec<&str> = ["git", "-C", cwd]
             .into_iter()
+            .chain(pairs.iter().map(String::as_str))
+            .chain([verb])
             .chain(args.iter().copied())
             .collect();
         match capture(&argv, None, &[], Some(git_timeout())) {
@@ -1010,6 +1024,25 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn clean_node_modules_ignores_fsmonitor() {
+        let (home, wt) = worktree("clean-fsmonitor");
+        let fsm_ran = home.join("fsmonitor-ran");
+        let fsm = home.join("fsm.sh");
+        crate::shared::build::tests::script(
+            &fsm,
+            &format!("echo ran >> '{}'\nexit 1\n", fsm_ran.display()),
+        );
+        run_git(&wt, &["config", "core.fsmonitor", &text(&fsm)]);
+        let modules = folder(&wt, "node_modules");
+        let got = clean_worktree(&wt, "node_modules", None).unwrap();
+        assert_eq!(got, (vec![text(&modules)], vec![]));
+        assert!(!modules.exists());
+        assert!(!fsm_ran.exists());
+        fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn clean_scratch_removes_one_folder() {
         let (home, wt) = worktree("clean-scratch");
@@ -1288,7 +1321,7 @@ mod tests {
         assert_eq!(
             found,
             [
-                "git status failed: timed out after 1 s",
+                "git status failed: git config timed out after 1 s",
                 "git branch failed: timed out after 1 s"
             ]
         );
