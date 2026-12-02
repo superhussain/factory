@@ -1356,7 +1356,7 @@ fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option
     Ok(Some(format!("{} applies to {head}", file.display())))
 }
 
-/// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds.
+/// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds, with one skipped entry per project with no checkout.
 fn cleanup_all_jobs(
     home: &Path,
     jobs: &[Value],
@@ -1364,6 +1364,7 @@ fn cleanup_all_jobs(
 ) -> Res<(Vec<String>, Vec<String>, Vec<String>, Vec<String>)> {
     let (mut removed, mut saved, mut left, mut skipped) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut no_checkout: Vec<(String, usize)> = Vec::new();
     let str_of = |j: &Value, k: &str| j.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     for job in jobs {
         let stage = str_of(job, "stage");
@@ -1376,9 +1377,10 @@ fn cleanup_all_jobs(
             continue;
         }
         let Some(repo) = fm_get(paths, &project).filter(|r| !r.is_empty()) else {
-            skipped.push(format!(
-                "{project}/{job_id}: paths.md has no checkout for {project}"
-            ));
+            match no_checkout.iter_mut().find(|(p, _)| *p == project) {
+                Some((_, count)) => *count += 1,
+                None => no_checkout.push((project, 1)),
+            }
             continue;
         };
         let wt = home.join("worktrees").join(&project).join(&job_id);
@@ -1423,10 +1425,18 @@ fn cleanup_all_jobs(
             ),
             None => cleanup_after_stop(repo, &wt, &branch, true, merged_head, alive),
         };
-        cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left)?;
+        if let Err(e) = cleanup_prompts(home, &project, &job_id, &mut job_removed, &mut job_left) {
+            job_left.push(format!(
+                "prompts {project}/{job_id}: {}",
+                e.stderr.trim_end()
+            ));
+        }
         removed.extend(job_removed);
         left.extend(job_left);
     }
+    skipped.extend(no_checkout.into_iter().map(|(project, count)| {
+        format!("{project}: paths.md has no checkout for {project} (jobs skipped: {count})")
+    }));
     Ok((removed, saved, left, skipped))
 }
 
@@ -1454,7 +1464,12 @@ pub fn cleanup(call: &Call) -> Res<()> {
             Err(exit(1))
         };
     }
-    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let (home, slug, job_id) = r2_target(&call.args[0], true).map_err(|mut e| {
+        if e.stderr.starts_with("bad target ") {
+            e.stderr = format!("{} or --all\n", e.stderr.trim_end());
+        }
+        e
+    })?;
     let repo = checkout_of(&home, &slug)?;
     let merged_head = board_merged_head(&home, &slug, &job_id)?;
     let wt = home.join("worktrees").join(&slug).join(&job_id);
@@ -2440,17 +2455,46 @@ mod tests {
     fn cleanup_all_skips_a_project_without_a_checkout() {
         let t = Checkout::new("wt-all-no-checkout");
         t.merge();
-        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        let jobs = [
+            json!({"id": "001-test", "project": "sample", "stage": "merged"}),
+            json!({"id": "002-test", "project": "sample", "stage": "merged"}),
+        ];
         let skipped = (
             vec![],
             vec![],
             vec![],
-            vec!["sample/001-test: paths.md has no checkout for sample".to_string()],
+            vec!["sample: paths.md has no checkout for sample (jobs skipped: 2)".to_string()],
         );
         assert_eq!(cleanup_all_jobs(&t.home, &jobs, &[]).unwrap(), skipped);
         let empty = [("sample".to_string(), String::new())];
         assert_eq!(cleanup_all_jobs(&t.home, &jobs, &empty).unwrap(), skipped);
         assert!(t.wt.exists() && t.branch_exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_all_keeps_going_when_prompt_cleanup_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Checkout::new("wt-all-prompts");
+        t.merge();
+        let locked = t.home.join("prompts/sample/001-test/locked");
+        fs::create_dir_all(&locked).unwrap();
+        fs::write(locked.join("f"), "x\n").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let jobs = [json!({"id": "001-test", "project": "sample", "stage": "merged"})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        let result = cleanup_all_jobs(&t.home, &jobs, &paths);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let (removed, saved, left, skipped) = result.unwrap();
+        assert_eq!(removed, vec![t.shown_wt(), format!("branch {BRANCH}")]);
+        assert!(saved.is_empty());
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(
+            left[0].starts_with("prompts sample/001-test: "),
+            "{}",
+            left[0]
+        );
+        assert!(skipped.is_empty());
     }
 
     #[test]

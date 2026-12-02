@@ -108,6 +108,10 @@ static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
     Flags::NONE,
 );
 static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
+static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
+    r"\b(?:node|perl|ruby)\b(?:\s+-[A-Za-z]+)*\s+(?:-[A-Za-z]*e[A-Za-z]*|--eval)(?=\s|$)",
+    Flags::NONE,
+);
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
@@ -493,12 +497,16 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let runs =
-            AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some() || AUDIT_SSH.search_or_err(s)?.is_some();
+        let runs = AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some()
+            || AUDIT_SSH.search_or_err(s)?.is_some()
+            || AUDIT_RUNS_SCRIPT.search_or_err(s)?.is_some();
         let delete_text = if runs {
             s.replace(['\'', '"'], " ")
         } else {
-            audit_strip_quotes(s)
+            s.split('\n')
+                .map(audit_strip_quotes)
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         for (flag, pattern) in &AUDIT_FLAGS {
             let text = if *flag == "recursive-delete" {
@@ -2807,6 +2815,11 @@ mod tests {
     }
 
     #[test]
+    fn recursive_delete_script_check_stops_at_the_backtrack_limit() {
+        stops_at_limit(&AUDIT_RUNS_SCRIPT, "node -e 'rm -rf x'", true);
+    }
+
+    #[test]
     fn recursive_delete_skips_fixture_text() {
         let deletes = |cmd: &str| {
             audit_flags("Bash", &Map::new(), cmd, false, true)
@@ -2837,6 +2850,39 @@ mod tests {
             "python3 - <<'PY'\np = \"rm -rf x\"\nPY",
         ] {
             assert!(!deletes(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn recursive_delete_reads_script_run_strings() {
+        let deletes = |cmd: &str| {
+            audit_flags("Bash", &Map::new(), cmd, false, true)
+                .unwrap()
+                .contains(&"recursive-delete")
+        };
+        for cmd in [
+            "node -e \"require('child_process').execSync('rm -rf build')\"",
+            "perl -e 'system(\"rm -rf x\")'",
+            "ruby -e 'system(\"rm -rf x\")'",
+            "node --eval \"execSync('rm -rf x')\"",
+        ] {
+            assert!(deletes(cmd), "{cmd}");
+        }
+        assert!(!deletes("node build.js 'rm -rf x'"));
+    }
+
+    #[test]
+    fn recursive_delete_strips_quotes_per_line() {
+        let deletes = |cmd: &str| {
+            audit_flags("Bash", &Map::new(), cmd, false, true)
+                .unwrap()
+                .contains(&"recursive-delete")
+        };
+        for cmd in [
+            "bash <<'EOF'\n# the worker's cache\nrm -rf .cache\n# the app's bundle\nEOF",
+            "git commit -m \"first\nrm -rf x\"",
+        ] {
+            assert!(deletes(cmd), "{cmd}");
         }
     }
 
