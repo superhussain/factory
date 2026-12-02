@@ -129,9 +129,10 @@ usage:
                                             check each path:line a round's reviews cite, write
                                             round-N/grounding.md and the round's unverified list; flags only
   factory stop <worktree>                   stop processes running out of a worktree
-  factory cleanup <project-slug>/<job-id>
+  factory cleanup <project-slug>/<job-id> | --all
                                             stop the job's processes, remove its worktree and merged
-                                            branch without forcing, print what was left as JSON
+                                            branch without forcing, print what was left as JSON;
+                                            --all does this for every merged or closed board job this host still holds
   factory clean <project-slug>/<job-id> node_modules | scratch <name> | temp
                                             remove the job worktree's git-ignored node_modules folders, or
                                             its .context/<name> scratch folder, or the job's temp folder
