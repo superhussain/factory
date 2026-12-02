@@ -107,6 +107,7 @@ const EXTRA: &[(&str, Handler, usize, usize)] = &[
     ("pr-screenshots", screenshots::pr_screenshots, 0, usize::MAX),
     ("bootstrap", bootstrap::bootstrap, 0, usize::MAX),
     ("keep-remote", sync::keep_remote, 2, 2),
+    ("job-settings", pickup::job_settings_cmd, 0, 0),
 ];
 
 pub const USAGE: &str = include_str!("usage.txt");
