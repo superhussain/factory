@@ -280,8 +280,8 @@ counts toward the 2 retro edits per file per day.
 
 ## Retro pipeline edits
 
-`retro admit` applies a reply's first 2 `edits` and prints `skipped edits[N]: over the cap of 2`
-for each later one. Each edit is `{"scope", "stage", "note", "summary"}`.
+`retro admit` applies a reply's first 2 `edits` and prints one `skipped edits[2-N]: over the cap of 2`
+line for the later ones (`edits[2]` when only one is over). Each edit is `{"scope", "stage", "note", "summary"}`.
 `retro aggregate` records each scope's `version` and `stage_notes` under `pipeline`.
 `retro admit` checks each edit, then sends it to `PUT /api/pipeline/retro/<scope>` as
 `{"schema": "factory.retro-edit/1", "run", "base_version", "stage", "note", "summary"}`.
