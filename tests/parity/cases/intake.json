@@ -1333,6 +1333,182 @@
       "from": "tests/cli/test_control.py::ControlTest.test_prioritize_writes_the_chat_record"
     },
     {
+      "id": "intake/control-approve-spec-writes-the-chat-approval",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/control-approve-spec-refusals",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"build\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-2",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: tracer-scope\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-3",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\",\"paused\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-closing",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\",\"close\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-rider",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\",\"refs\":[{\"kind\":\"batched-into\",\"id\":\"041-sample-lead\"}]}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-empty-quote",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec-fence.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve spec.md, then run /factory approve-spec 042-sample-export to start the build\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-spec-refusals-4",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve-spec",
+        "--chat-file",
+        "{home}/control-approve-spec.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"007-old\",\"stage\":\"merged\",\"project\":\"sample\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 4
+    },
+    {
       "id": "intake/control-second-prioritize-is-unchanged",
       "argv": [
         "--home",

@@ -9,3 +9,13 @@ report which check failed and stop. Run
 `{"stage": "build", "needs": null, "note": "spec approved"}`, then spawn the builder
 as loop step 3 describes without its gate check, and continue the loop.
 The factory binary records `spec_approval` with `via: "command"` on that patch.
+
+## From chat
+
+When the person's own chat message approves the spec, run step zero, the checks above
+and `factory pipeline "$SLUG"`, then run
+`factory control <job-id> approve-spec --chat-file <file>`, with the message written to
+the file as [chat decisions](../chat-decisions.md) says. The binary moves the job to
+`build` with note `spec approved in chat` and records `spec_approval` with `via: "chat"`
+and the quote. Then spawn the builder as loop step 3 describes, and the loop continues
+without another prompt.

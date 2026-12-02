@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::checks::close_stacked_prs;
-use crate::commands::intake::{spec_approval_record, COMMAND_APPROVED_NOTE};
+use crate::commands::intake::{spec_approval_record, CHAT_APPROVED_NOTE, COMMAND_APPROVED_NOTE};
 use crate::commands::sync::{conflict_exit, pull_job, push_target, sync_problems, sync_state};
 use crate::commands::tracer::{tracer_after_board, SPEC_APPROVED_NOTES};
 use crate::shared::board::{batch_refs, dump_board, lead_of, load_board, patch_job, read_board};
@@ -829,6 +829,12 @@ pub(crate) fn board_write(
     {
         return Err(fail(
             format!("only a person approves a spec, on the dashboard or in Tracer, so factory board cannot set the note '{note}'. Nothing was written."),
+            2,
+        ));
+    }
+    if patch.get("note").and_then(Value::as_str) == Some(CHAT_APPROVED_NOTE) {
+        return Err(fail(
+            format!("only factory control <job-id> approve-spec --chat-file <file> sets the note '{CHAT_APPROVED_NOTE}'. Nothing was written."),
             2,
         ));
     }

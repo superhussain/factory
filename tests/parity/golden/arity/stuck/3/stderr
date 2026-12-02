@@ -188,7 +188,7 @@ usage:
   factory suggest approve <job-id> <A|B|C> [--chat-file <file>]
                                             a human at a terminal approves one option of such a card,
                                             or --chat-file records a person's chat message instead
-  factory control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun> --chat-file <file>
+  factory control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec> --chat-file <file>
   factory control <job-id> move <host> --chat-file <file>
   factory control <job-id> close --reason-file <file> --chat-file <file>
                                             make the dashboard's Prioritize, Remove priority, Pause,
