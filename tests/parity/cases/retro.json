@@ -419,8 +419,31 @@
       "argv": ["--home", "{home}", "retro", "admit", "three-edits"],
       "home": "retro-admit",
       "stubs": {},
-      "exit": 2,
-      "from": "tests/cli/test_retro.py::RetroEditTest.test_more_than_two_edits_writes_nothing"
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-12T09:00:00Z",
+            "jobs": [],
+            "autonomy": {
+              "paused": false,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "PUT /api/pipeline/retro/projects/factory": [
+          200,
+          "ok",
+          {
+            "X-Pipeline-Version": "8"
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "PUT /api/retros/three-edits": [200, "ok"]
+      },
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::check_retro_trims_instead_of_refusing"
     },
     {
       "id": "retro/admit-bad-title-empty",
@@ -2172,8 +2195,8 @@
         "PUT /api/backlog": [200, ""],
         "PUT /api/retros/lesson-cards-two": [200, ""]
       },
-      "exit": 2,
-      "from": "tests/cli/test_retro.py::RetroLessonCardTest.test_two_lesson_cards_fail_the_reply"
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::check_retro_trims_instead_of_refusing"
     },
     {
       "id": "retro/admit-lesson-card-paused",
