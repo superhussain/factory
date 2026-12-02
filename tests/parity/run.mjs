@@ -2,6 +2,8 @@
 //
 // node tests/parity/run.mjs --bin PATH [--ids FILE|DIR] [--case ID]... [--jobs N] [--shard K/N] [--record]
 //
+// --case narrows the run to matching cases, inside the --ids cases when both are given.
+//
 // Each case runs in its own temp root with its own home, stub folder and HTTP port, so cases run in a pool of
 // worker threads. The slow cases start first, and results print in case order. --shard K/N keeps every Nth case
 // starting at the Kth, for a CI matrix. --record writes each selected case's normalized output to tests/parity/golden/<case-id>/ instead of
@@ -374,6 +376,19 @@ function fnmatch(name, pattern) {
   return new RegExp("^(?:" + re + ")$", "s").test(name);
 }
 
+// The cases to run: those the --ids patterns match, then of those the ones a --case pattern matches.
+export function selectCases(cases, casePatterns, idPatterns) {
+  const matching = (list, patterns) => list.filter((c) => patterns.some((p) => fnmatch(c.id, p)));
+  for (const pattern of [...casePatterns, ...idPatterns])
+    if (!cases.some((c) => fnmatch(c.id, pattern)))
+      throw new Error(`parity: no case matches ${pattern}`);
+  if (idPatterns.length) cases = matching(cases, idPatterns);
+  for (const pattern of idPatterns.length ? casePatterns : [])
+    if (!cases.some((c) => fnmatch(c.id, pattern)))
+      throw new Error(`parity: no case in --ids matches ${pattern}`);
+  return casePatterns.length ? matching(cases, casePatterns) : cases;
+}
+
 // Text with each {name} placeholder in values replaced by its value.
 export function expand(s, values) {
   for (const [name, value] of Object.entries(values)) s = s.replaceAll("{" + name + "}", value);
@@ -720,17 +735,11 @@ async function main(argv) {
     if (!ok) return usage(`parity: not executable ${binary}`);
   }
   let cases;
-  let patterns;
   try {
-    cases = loadCases();
-    patterns = [...args.case, ...(args.ids ? readIds(args.ids) : [])];
+    cases = selectCases(loadCases(), args.case, args.ids ? readIds(args.ids) : []);
   } catch (error) {
     return usage(error.message);
   }
-  for (const pattern of patterns)
-    if (!cases.some((c) => fnmatch(c.id, pattern)))
-      return usage(`parity: no case matches ${pattern}`);
-  if (patterns.length) cases = cases.filter((c) => patterns.some((p) => fnmatch(c.id, p)));
   const [k, n] = [Number(shard[1]), Number(shard[2])];
   cases = cases.filter((_, i) => i >= k - 1 && (i - (k - 1)) % n === 0);
   if (!binary) return usage("parity: --bin or FACTORY_BIN required");
