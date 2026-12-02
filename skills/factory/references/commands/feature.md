@@ -178,6 +178,8 @@ feature.
     It archives this session's Paseo workspace when it is the job's own worktree workspace,
     whatever its git state, or its orchestrator worktree workspace once
     every job its workspace's agents ran is merged or closed, and can end the session.
+    It never archives a workspace labeled `persistent` or `poc` in Paseo, or one whose
+    labels it cannot read, and prints the reason instead.
     A session that will start another job after this one skips both archive-workspace
     calls. When the workspace archive leaves this session's agent running, it archives
     the agent too. On exit 1, a stderr line holding `agent archive failed` is patched as `{"note": "<stderr line>"}`.

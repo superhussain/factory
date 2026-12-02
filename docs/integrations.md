@@ -48,7 +48,7 @@ disabled unless configured, not device defaults.
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job.
 It archives the session's Paseo workspace only when the job is at `merged` or `closed`, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
-`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. Git state never skips the archive.
+`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from Paseo's `projects/workspaces.json` is kept too. Git state never skips the archive.
 The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommitted file,
 `commit: <hash> <subject>` for each commit that no remote and no other local branch holds
 (so inherited commits are not listed, such as those a stale local `main` holds or the
@@ -66,10 +66,10 @@ exits 0.
 Cleanup rule: on a merged or closed job, the pipeline runs
 `factory archive-workspace <slug>/<id>` and `factory cleanup <slug>/<id>`
 without asking. They remove only worktrees this pipeline created: a `factory-<id>`
-Paseo workspace, or the job's worktree under the factory home, and that job's private prompt folder under
+Paseo workspace or the orchestrator worktree workspace its jobs ran from, or the job's worktree under the factory home, and that job's private prompt folder under
 `prompts/<slug>/<id>`, refusing a link. `archive-workspace` archives
-a merged or closed job's own workspace whatever its git state and reports leftovers
-first. `cleanup` refuses a dirty worktree and keeps a branch that is not merged into HEAD or, for a `merged` job, the board's `github.head` or, when that is missing, its merged pull request's head on GitHub when the pull request's owner/name matches the project file's `repo:`. Neither
+a merged or closed job's own workspace whatever its git state, never one labeled
+`persistent` or `poc`, and reports leftovers first. `cleanup` refuses a dirty worktree and keeps a branch that is not merged into HEAD or, for a `merged` job, the board's `github.head` or, when that is missing, its merged pull request's head on GitHub when the pull request's owner/name matches the project file's `repo:`. Neither
 forces. A host owner who runs Claude Code in auto mode can allow them with this sample
 entry under `autoMode.allow` in their settings:
 
