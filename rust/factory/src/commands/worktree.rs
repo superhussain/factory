@@ -1562,6 +1562,7 @@ pub fn cleanup(call: &Call) -> Res<()> {
 mod tests {
     use super::*;
     use crate::shared::fs::temp_dir;
+    use crate::shared::sh_git;
 
     #[cfg(unix)]
     #[test]
@@ -1578,30 +1579,6 @@ mod tests {
     }
 
     const JOB: &str = "812-dark-mode";
-
-    /// git with a fixed identity and no hooks, panicking on failure.
-    fn sh_git(cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(["-c", "core.hooksPath=/dev/null", "-C"])
-            .arg(cwd)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap().trim().to_string()
-    }
 
     fn commit(cwd: &Path, message: &str) -> String {
         sh_git(cwd, &["commit", "-q", "--allow-empty", "-m", message]);

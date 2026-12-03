@@ -55,6 +55,31 @@ pub(crate) fn in_own_process(module: &str, name: &str) -> bool {
     false
 }
 
+/// git with a fixed identity and no hooks, panicking on failure.
+#[cfg(test)]
+pub(crate) fn sh_git(cwd: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(["-c", "core.hooksPath=/dev/null", "-C"])
+        .arg(cwd)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 /// Asserts check runs in linear time on prefix + count units + suffix, by comparing one run on
 /// it with eight runs on an eighth of the units, not with a wall-clock bound. Linear time makes
 /// the two about equal, quadratic makes the one run 8 times longer. Both samples last about as
