@@ -1893,7 +1893,9 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         "repeated_cmds": patterns(&rows, |r| r.get("repeated_cmds")),
         "subagents": subagents, "review_rounds": rounds, "agent_prompts": summed("agent_prompts"),
         "human_msgs": in_window("human_days", "human_msgs"),
-        "interrupts": in_window("interrupt_days", "interrupts"), "pipeline": pipeline,
+        "interrupts": in_window("interrupt_days", "interrupts"),
+        "human_msgs_jobs": job_rows.iter().map(|r| window_total(r, "human_days", "human_msgs", first, last)).sum::<i64>(),
+        "pipeline": pipeline,
         "documents": documents,
     });
     let mut merged: Vec<Value> = board["jobs"]
@@ -5547,7 +5549,7 @@ mod tests {
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
                 "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
-                "interrupts": 0,
+                "interrupts": 0, "human_msgs_jobs": 2,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
                              "projects/sample-tools": {"version": 0, "stage_notes": {}}},
