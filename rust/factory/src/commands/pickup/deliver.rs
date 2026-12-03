@@ -105,7 +105,7 @@ pub(super) fn approved_send_pass(
             outln!(io, "skip {id} {project}: claim session tag is malformed");
             continue;
         }
-        if already_sent(j, tag) {
+        if idle && already_sent(j, tag) {
             outln!(
                 io,
                 "skip {id} {project}: recover already sent to agent {agent} session {tag}"
@@ -366,7 +366,8 @@ fn paseo_link(job: &Value) -> Value {
     json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]})
 }
 
-/// True when the job's agents already record recover sent under tag to its linked agent.
+/// True when the job's agents already record recover sent under tag to its linked agent. Pickup
+/// checks it only for an idle agent, so a closed agent is sent again.
 fn already_sent(j: &Value, tag: &str) -> bool {
     let link = paseo_link(j);
     j["agents"].as_array().is_some_and(|rows| {

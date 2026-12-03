@@ -13232,6 +13232,31 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_closed_after_sent() {
+        let (fx, p) = setup("closed", own_claim());
+        agent_marker(&fx);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session a1b2c3\n"),
+                ""
+            )
+        );
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(
+            (code, out),
+            (
+                0,
+                format!("launched {APPROVED} alpha on primary session a1b2c3\n")
+            )
+        );
+        assert_eq!(p.sent().len(), 2);
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
