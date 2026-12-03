@@ -253,9 +253,12 @@ fn idle_finished(
     for (j, row, line) in synced {
         let jobs = data["jobs"].as_array_mut().unwrap();
         if let Some(slot) = jobs.iter_mut().find(|x| **x == j) {
-            *slot = row;
+            *slot = row.clone();
         }
         outln!(io, "synced {line}");
+        if get_str(&row, "stage") == Some("merged") {
+            merged_close_out(io, home, &row);
+        }
         done.insert(text_of(j.get("id")));
     }
     Ok(done)

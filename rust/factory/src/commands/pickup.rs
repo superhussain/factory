@@ -114,6 +114,7 @@ struct Fakes {
     api: Option<Api>,
     report_status: Option<Rc<dyn Fn(&Path, &str, Option<&str>, Option<&str>) -> bool>>,
     backlog_triage_pass: Option<Rc<dyn Fn(&Path) -> Res<()>>>,
+    backlog_add: Option<Rc<dyn Fn(&Path, &str, Option<&str>) -> Res<bool>>>,
     checkout_problem: Option<Rc<dyn Fn(&Path, &str, &str) -> Res<Option<String>>>>,
     tracer_follow_pass: Option<Rc<dyn Fn(&Path) -> Res<()>>>,
     tracer_build_pass: Option<Rc<dyn Fn(&Path, Option<&Value>) -> Res<bool>>>,
