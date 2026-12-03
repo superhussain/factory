@@ -105,6 +105,13 @@ pub(super) fn approved_send_pass(
             outln!(io, "skip {id} {project}: claim session tag is malformed");
             continue;
         }
+        if already_sent(j, tag) {
+            outln!(
+                io,
+                "skip {id} {project}: recover already sent to agent {agent} session {tag}"
+            );
+            continue;
+        }
         if dry {
             outln!(io, "would send {id} {project} to agent {agent}");
             continue;
@@ -359,9 +366,27 @@ pub(super) fn in_workspace_tail(wks: &Option<String>) -> String {
         .map_or(String::new(), |w| format!(" in workspace {w}"))
 }
 
+/// The job's Paseo link as an agents row stores it.
+fn paseo_link(job: &Value) -> Value {
+    json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]})
+}
+
+/// True when the job's agents already record recover sent under tag to its linked agent.
+fn already_sent(j: &Value, tag: &str) -> bool {
+    let link = paseo_link(j);
+    j["agents"].as_array().is_some_and(|rows| {
+        rows.iter().any(|r| {
+            r["role"] == "orchestrator"
+                && r["delivery"] == "sent"
+                && r["session"] == tag
+                && r["paseo"] == link
+        })
+    })
+}
+
 /// The agents row for a command sent to the job's own Paseo agent.
 pub(super) fn sent_row(job: &Value, tag: &str, role: &str) -> Value {
-    let link = json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]});
+    let link = paseo_link(job);
     let prior = job
         .get("agents")
         .and_then(Value::as_array)

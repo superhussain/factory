@@ -12994,6 +12994,34 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_once() {
+        let (fx, p) = setup("idle", own_claim());
+        agent_marker(&fx);
+        let sent = |tag: &str| {
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session {tag}\n"),
+                "",
+            )
+        };
+        let skip = format!(
+            "skip {APPROVED} alpha: recover already sent to agent synthetic-agent session a1b2c3\n"
+        );
+        assert_eq!(fx.pickup(&[]), sent("a1b2c3"));
+        assert_eq!(
+            fx.pickup(&["--dry-run"]),
+            out_err(0, &format!("{skip}host {DEVICE}: would launch 0\n"), "")
+        );
+        assert_eq!(fx.pickup(&[]), out_err(0, &skip, ""));
+        assert_eq!(p.sent().len(), 1);
+        assert!(fx.launched().is_empty());
+        assert_eq!(fx.job(APPROVED)["agents"].as_array().unwrap().len(), 1);
+        fx.state.borrow_mut().board["jobs"][0]["claim"]["session"] = json!("d4e5f6");
+        assert_eq!(fx.pickup(&[]), sent("d4e5f6"));
+        assert_eq!(p.sent().len(), 2);
+    }
+
+    #[test]
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
