@@ -962,7 +962,7 @@ test("pipeline settings page", { timeout: 180000 }, async (t) => {
       await page.select("#pipeline-scope", "projects/sample");
       assert.match(
         await page.$eval("#pipeline-help", (el) => el.textContent),
-        /Only a signed-in person can save, except retro admit, which may edit stage notes\.$/,
+        /Only a signed-in person saves the all-projects scope\. A paired host may save a project scope's stage notes, and History names it\.$/,
       );
       const [latest] = await (await fetch(origin + "/api/pipeline/history/projects/sample")).json();
       assert.equal(latest.summary, "Turn triage off · for now");
