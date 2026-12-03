@@ -5,13 +5,15 @@ use super::*;
 pub(super) struct Flags {
     pub(super) dry: bool,
     pub(super) triage_now: bool,
+    pub(super) actions: bool,
     pub(super) limit: usize,
     pub(super) cap: Option<usize>,
 }
 
 pub(super) fn parse_flags(args: &[String]) -> Res<Flags> {
     let usage = || fail(USAGE_PICKUP, 2);
-    let (mut dry, mut triage_now, mut limit, mut cap) = (false, false, None, None);
+    let (mut dry, mut triage_now, mut actions, mut limit, mut cap) =
+        (false, false, false, None, None);
     let mut i = 0;
     while i < args.len() {
         let flag = args[i].as_str();
@@ -22,6 +24,11 @@ pub(super) fn parse_flags(args: &[String]) -> Res<Flags> {
         }
         if flag == "--triage-now" && !triage_now {
             triage_now = true;
+            i += 1;
+            continue;
+        }
+        if flag == "--actions" && !actions {
+            actions = true;
             i += 1;
             continue;
         }
@@ -46,9 +53,16 @@ pub(super) fn parse_flags(args: &[String]) -> Res<Flags> {
             2,
         ));
     }
+    if actions && triage_now {
+        return Err(fail(
+            format!("{USAGE_PICKUP}; --actions cannot run with --triage-now"),
+            2,
+        ));
+    }
     Ok(Flags {
         dry,
         triage_now,
+        actions,
         limit: limit.unwrap_or(1),
         cap,
     })
@@ -91,7 +105,7 @@ pub(super) fn run(io: &mut Io, home: &Path, flags: &Flags) -> Res<()> {
     let cached = cached_status(home).2;
     let mut failing = cached.clone();
     let result = run_passes(io, home, flags, &device, minutes, &started, &mut failing);
-    if !flags.dry {
+    if !flags.dry && !flags.actions {
         // Where a daemon holds the lock it is this host's scheduler, and on Linux that may be a
         // systemd service rather than cron. It sends the heartbeat on its own timer, so a pass
         // beside it sends one only when the triage failure changed, which only the pass knows.
@@ -158,6 +172,24 @@ pub(super) fn run_passes(
         }
         return Ok(());
     }
+    if flags.actions {
+        let _lock = if flags.dry {
+            None
+        } else {
+            Some(actions_lock(home)?)
+        };
+        return pickup_pass(
+            io,
+            home,
+            device,
+            minutes,
+            flags.dry,
+            true,
+            flags.limit,
+            flags.cap,
+            None,
+        );
+    }
     let mut data = if lexists(&home.join("tracer.json")) {
         None
     } else {
@@ -210,6 +242,7 @@ pub(super) fn run_passes(
         device,
         minutes,
         flags.dry,
+        false,
         flags.limit,
         flags.cap,
         data,
