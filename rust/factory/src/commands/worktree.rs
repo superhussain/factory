@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::cli::Call;
+use crate::commands::dev_port::release_port;
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::TERMINAL;
@@ -21,6 +22,7 @@ use crate::shared::project::{project_files, r2_target, read_paths, valid_job_tar
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
 use crate::shared::pyre::{Flags, Pattern};
+use crate::shared::pyval::py_str;
 use crate::shared::time::{format_stamp, unix_now};
 
 static REPO_PATH: Pattern = Pattern::new(r"[A-Za-z0-9_./-]{1,200}", Flags::ASCII);
@@ -1363,6 +1365,18 @@ fn cleanup_prompts(
     Ok(())
 }
 
+/// Release the job's board dev port once its worktree is gone.
+fn cleanup_port(home: &Path, job_id: &str, removed: &mut Vec<String>, left: &mut Vec<String>) {
+    if left.iter().any(|entry| entry.starts_with("worktree ")) {
+        return;
+    }
+    match release_port(home, job_id) {
+        Ok(Some(port)) => removed.push(format!("port {}", py_str(&port))),
+        Ok(None) => {}
+        Err(e) => left.push(e.stderr.trim_end().to_string()),
+    }
+}
+
 /// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
 fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option<String>, String> {
     let wt_text = wt.to_string_lossy();
@@ -1547,6 +1561,7 @@ pub fn cleanup(call: &Call) -> Res<()> {
         merged_head.as_deref(),
     );
     cleanup_prompts(&home, &slug, &job_id, &mut removed, &mut left)?;
+    cleanup_port(&home, &job_id, &mut removed, &mut left);
     println!(
         "{}",
         dumps(&json!({"removed": removed, "left": left}), INDENT2)
@@ -2353,6 +2368,35 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.home);
         }
+    }
+
+    #[test]
+    fn cleanup_releases_port() {
+        use crate::shared::http::tests::{home_for, serve};
+        let board = r#"{"updated":"2026-12-03T00:00:00Z","jobs":[{"id":"2535-a","stage":"merged","port":8220}]}"#;
+        let patchable = vec![("ETag", "\"e1\""), ("Accept-Patch", "application/json")];
+        let (origin, seen) = serve(vec![
+            (200, board, patchable.clone()),
+            (200, "ok", vec![]),
+            (200, board, patchable),
+            (500, "boom", vec![]),
+        ]);
+        let home = home_for("wt-release-port", &origin);
+        let (mut removed, mut left) = (Vec::new(), Vec::new());
+        cleanup_port(&home, "2535-a", &mut removed, &mut left);
+        assert_eq!((removed, left), (vec!["port 8220".to_string()], vec![]));
+        let body = loads(std::str::from_utf8(&seen.lock().unwrap()[1].body).unwrap()).unwrap();
+        assert!(body["rows"][0]["row"].get("port").is_none());
+        // A board failure leaves the port listed, and a remaining worktree keeps it unasked.
+        let (mut removed, mut left) = (Vec::new(), Vec::new());
+        cleanup_port(&home, "2535-a", &mut removed, &mut left);
+        assert!(removed.is_empty());
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("port 8220: not released ("), "{left:?}");
+        let mut left = vec!["worktree /w: dirty".to_string()];
+        cleanup_port(&home, "2535-a", &mut removed, &mut left);
+        assert_eq!(left.len(), 1);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[test]
