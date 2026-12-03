@@ -48,8 +48,8 @@ pub(super) fn ready_agent(
 }
 
 /// Send each approved start whose linked agent holds its claim to that agent, and print a skip
-/// line for each whose linked agent can't take a send. Returns those ids; pickup_pass leaves
-/// them out.
+/// line for each whose linked agent holds its claim but can't take a send. Returns those ids;
+/// pickup_pass leaves them out.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn approved_send_pass(
     io: &mut Io,
@@ -93,8 +93,10 @@ pub(super) fn approved_send_pass(
             Ok(Some(ready)) if own => ready,
             Ok(_) => continue,
             Err(why) => {
-                outln!(io, "skip {id} {project}: {why}");
-                acted.push(id.to_string());
+                if own {
+                    outln!(io, "skip {id} {project}: {why}");
+                    acted.push(id.to_string());
+                }
                 continue;
             }
         };

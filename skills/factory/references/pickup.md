@@ -188,7 +188,9 @@ Each run, in order:
   caps and holds as before, then sent with the new tag. Either prints
   `sent <id> <project> to agent <agent> session <tag>`, and a dry run prints
   `would send <id> <project> to agent <agent>`. A `running` agent, a pending permission or a
-  failed `paseo ls` skips the job (`skip <id> <project>: agent <agent> is running`). An agent
+  failed `paseo ls` skips the job (`skip <id> <project>: agent <agent> is running`)
+  only while that agent holds the job's claim. An unclaimed approved start in that case
+  launches a new session under the caps. An agent
   on another server, absent from `paseo ls`, or no link, launches as before. A failed send
   to an `idle` agent releases any claim this pass made and the next run retries. A failed
   send to a `closed` agent launches a new session. Sends do not count against `--limit`.
