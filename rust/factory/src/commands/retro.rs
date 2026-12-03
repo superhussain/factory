@@ -198,6 +198,7 @@ const RETRO_EDIT_SCHEMA: &str = "factory.retro-edit/1";
 const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
 const RETRO_DOC_EDIT_SCHEMA: &str = "factory.retro-doc-edit/1";
 const RETRO_PROPOSAL_SCHEMA: &str = "factory.retro-proposal/1";
+const RETRO_FILE_PROPOSAL_SCHEMA: &str = "factory.retro-file-proposal/1";
 const RETRO_EDIT_CHANGE: usize = 600;
 const MAX_RETRO_EDITS: usize = 2;
 const MAX_LESSON_CARDS: usize = 1;
@@ -205,7 +206,6 @@ const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
 const RETRO_FIXES_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
-const RETRO_DOC_EDIT_SCOPE: &str = "retro edits only allowlisted projects";
 const RETRO_TOKENS: &[(&str, &str)] = &[
     ("cache_read", "cache_read_input_tokens"),
     ("cache_write", "cache_creation_input_tokens"),
@@ -1692,7 +1692,6 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
     }
     let projects: Vec<String> = registered(get)?.into_iter().collect();
     let board = load_board(Some(&get("/api/board", &[200])?.text()?))?;
-    let allow = load_autonomy(&board)["projects"].clone();
     let mut pipeline = Map::new();
     let scopes = std::iter::once("global".to_string())
         .chain(projects.iter().map(|p| format!("projects/{p}")));
@@ -1714,7 +1713,7 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         expected.extend(pickup_config(p, get)?);
     }
     let mut documents = Map::new();
-    for slug in allow.as_array().unwrap().iter().map(py_str) {
+    for slug in &projects {
         for name in std::iter::once("project.md").chain(DOCUMENT_NAMES.iter().copied()) {
             let r = get(&format!("/api/project-history/{slug}/{name}"), &[200, 404])?;
             let versions = if r.status == 200 {
@@ -2285,7 +2284,8 @@ fn over_cap_label(field: &str, cap: usize, len: usize) -> Option<String> {
 /// A saved stage-note edit opens a trial, and no stage-note edit is sent while its stage has an
 /// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
 /// skipped as over the cap, with one line and one row for all of them. A stage-note edit to
-/// global or an unlisted project goes to the Worker as a proposal a person approves. titles holds
+/// global or an unlisted project, and a file edit to an unlisted project, goes to the Worker as a
+/// proposal a person approves. titles holds
 /// each reply finding's title when it passed admission, which an edit's `finding` number names.
 fn apply_edits(
     home: &Path,
@@ -2368,10 +2368,6 @@ fn apply_edits(
                 scope != "global" && allowed(&slug)
             }
         };
-        if !listed && file.is_some() {
-            results.push(skip(row, RETRO_DOC_EDIT_SCOPE.to_string()));
-            continue;
-        }
         if !listed {
             let r = propose_edit(home, run, i, e, finding)?;
             let text = r.text()?;
@@ -2385,10 +2381,16 @@ fn apply_edits(
             let id = py_str(&answer["id"]);
             let mut row = row;
             row["result"] = if answer["added"] == json!(true) {
+                let target = match file {
+                    Some(f) => f.to_string(),
+                    None => format!(
+                        "{} stage_notes.{}",
+                        py_str(&e["scope"]),
+                        py_str(&e["stage"])
+                    ),
+                };
                 println!(
-                    "proposed edits[{i}] to a person: {} stage_notes.{}: {}",
-                    py_str(&e["scope"]),
-                    py_str(&e["stage"]),
+                    "proposed edits[{i}] to a person: {target}: {}",
                     py_str(&e["summary"])
                 );
                 json!(format!("proposed to a person: {id}"))
@@ -2516,8 +2518,8 @@ fn apply_edits(
     Ok(results)
 }
 
-/// POSTs one checked stage-note edit to a person-only scope as a pipeline proposal. An older
-/// Worker answers 404, and the edit is skipped as before.
+/// POSTs one checked stage-note edit to a person-only scope, or file edit to an unlisted project,
+/// as a pipeline proposal. An older Worker answers 404 or 400, and the edit is skipped.
 fn propose_edit(
     home: &Path,
     run: &str,
@@ -2525,8 +2527,13 @@ fn propose_edit(
     e: &Value,
     finding: Option<&str>,
 ) -> Res<Response> {
-    let body = json!({"schema": RETRO_PROPOSAL_SCHEMA, "run": run, "index": i, "scope": e["scope"],
-                      "stage": e["stage"], "note": e["note"], "summary": e["summary"], "finding": finding});
+    let body = if e.get("file").is_some() {
+        json!({"schema": RETRO_FILE_PROPOSAL_SCHEMA, "run": run, "index": i, "file": e["file"],
+               "find": e["find"], "replace": e["replace"], "summary": e["summary"], "finding": finding})
+    } else {
+        json!({"schema": RETRO_PROPOSAL_SCHEMA, "run": run, "index": i, "scope": e["scope"],
+               "stage": e["stage"], "note": e["note"], "summary": e["summary"], "finding": finding})
+    };
     api(
         home,
         "POST",
@@ -5473,6 +5480,29 @@ mod tests {
         routes.remove("/api/audit-flags");
         let (_, agg) = aggregate_of("no-index", &routes, 7);
         assert_eq!(agg["red_flags"], json!([]));
+    }
+
+    #[test]
+    fn aggregate_reads_unlisted_documents() {
+        let mut routes = window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-a",
+                    lines(&[digest_row("host-a", S1, "1017", json!({}))]),
+                )],
+            )],
+        );
+        routes.insert(
+            "/api/project-documents/sample-tools/notes.md".into(),
+            reply(json!("- Run pnpm test.\n")),
+        );
+        let (_, agg) = aggregate_of("unlisted-documents", &routes, 7);
+        assert_eq!(
+            agg["documents"]["sample-tools/notes.md"],
+            json!({"version": 0, "text": "- Run pnpm test.\n"})
+        );
     }
 
     #[test]
