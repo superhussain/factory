@@ -1524,6 +1524,9 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const next = { ...doc, stage_notes: { ...doc.stage_notes, [p.stage]: p.note } };
   const invalid = validatePipeline(next);
   if (invalid) return reply(invalid, 400);
+  // Remove before saving, so a deny that lands first in another tab wins and nothing is saved.
+  const dropped = await drop();
+  if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
   const saved = await pipelineStore(
     env,
@@ -1533,9 +1536,12 @@ async function pipelineProposalDecide(request, env, principal, id) {
     cond,
     { saved_by: principal.email, summary: p.summary, run: p.run },
   );
-  if (saved.status !== 200) return saved;
-  const stop = await drop();
-  if (stop?.status === 503) return stop;
+  if (saved.status !== 200) {
+    await proposalsWrite(env, (proposals) => {
+      if (!proposals.some((q) => q.id === id)) proposals.push(p);
+    });
+    return saved;
+  }
   return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
 }
 

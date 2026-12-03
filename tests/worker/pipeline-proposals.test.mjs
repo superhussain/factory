@@ -282,6 +282,28 @@ test("approve saves the next version as the person with summary and run, then dr
   assert.deepEqual([retry.status, retry.text], [404, `no open proposal ${ID}`]);
 });
 
+test("an approve after a deny in another tab saves nothing", async () => {
+  const s = await setup();
+  await s.savePipeline("global", { schema: 1, merge: "human" });
+  await s.propose();
+  const get = s.bucket.get.bind(s.bucket);
+  let denied = false;
+  s.bucket.get = async (key, ...rest) => {
+    if (key === "pipeline/global.json" && !denied) {
+      denied = true;
+      await s.bucket.put("pipeline-proposals.json", JSON.stringify({ schema: 1, proposals: [] }));
+    }
+    return get(key, ...rest);
+  };
+  const r = await s.decide("approve");
+  assert.deepEqual([r.status, r.text], [404, `no open proposal ${ID}`]);
+  const history = JSON.parse((await s.send("GET", "/api/pipeline/history/global")).text);
+  assert.deepEqual(
+    history.map((entry) => entry.version),
+    [1],
+  );
+});
+
 test("a retry after a save answers saved false and drops the proposal", async () => {
   const s = await setup();
   await s.propose();
