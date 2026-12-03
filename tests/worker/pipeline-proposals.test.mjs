@@ -304,6 +304,27 @@ test("an approve after a deny in another tab saves nothing", async () => {
   );
 });
 
+test("an approve whose save loses a race puts the proposal back", async () => {
+  const s = await setup();
+  await s.savePipeline("global", { schema: 1, merge: "human" });
+  await s.propose();
+  const get = s.bucket.get.bind(s.bucket);
+  s.bucket.get = async (key, ...rest) => {
+    const read = await get(key, ...rest);
+    if (key === "pipeline/global.json") {
+      const stored = s.bucket.objects.get(key);
+      s.bucket.objects.set(key, { ...stored, httpEtag: '"moved"' });
+    }
+    return read;
+  };
+  const r = await s.decide("approve");
+  assert.notEqual(r.status, 200);
+  assert.deepEqual(
+    (await s.list()).proposals.map((p) => p.id),
+    [ID],
+  );
+});
+
 test("a retry after a save answers saved false and drops the proposal", async () => {
   const s = await setup();
   await s.propose();
