@@ -2911,17 +2911,7 @@ mod tests {
     #[test]
     fn outcome_of_reads_reverts_fixes_and_holds() {
         let dir = crate::shared::fs::temp_dir("outcome-of");
-        let run = |args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&dir)
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{args:?}");
-            String::from_utf8(out.stdout).unwrap().trim().to_string()
-        };
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
         let commit = |file: &str, text: &str, message: &str| {
             std::fs::write(dir.join(file), text).unwrap();
             run(&["add", "-A"]);
@@ -2972,17 +2962,7 @@ mod tests {
     #[test]
     fn outcome_of_reads_a_repo_with_a_gitlink() {
         let dir = crate::shared::fs::temp_dir("outcome-gitlink");
-        let run = |args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&dir)
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{args:?}");
-            String::from_utf8(out.stdout).unwrap().trim().to_string()
-        };
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
         let commit = |text: &str, message: &str| {
             std::fs::write(dir.join("a.py"), text).unwrap();
             run(&["add", "a.py"]);
