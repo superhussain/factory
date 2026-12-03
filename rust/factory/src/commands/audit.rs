@@ -127,7 +127,7 @@ const AUDIT_SCRATCH_COMMANDS: &[&str] = &[
 ];
 /// The git subcommands a scratch-only call may run.
 const AUDIT_SCRATCH_GIT: &[&str] = &[
-    "init", "config", "add", "commit", "clone", "branch", "worktree", "log", "status", "diff",
+    "init", "add", "commit", "clone", "branch", "worktree", "log", "status", "diff",
 ];
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
@@ -3988,6 +3988,10 @@ mod tests {
             ),
             (
                 "T=/tmp/factory-factory-1017-add-x; ln -s ~ $T/h; rm -rf $T/h/x",
+                delete(),
+            ),
+            (
+                "T=/tmp/factory-factory-1017-add-x; git -C $T/r config diff.external x; git -C $T/r diff; rm -rf $T/out",
                 delete(),
             ),
         ] {
