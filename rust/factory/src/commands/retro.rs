@@ -1156,9 +1156,10 @@ fn patterns(rows: &[Value], pick: impl Fn(&Value) -> Option<&Value>) -> Vec<Valu
         .collect()
 }
 
-/// The red-flag index rows with severity high and without an ack whose job is a board job of a registered project, in index
-/// order, each with that project and up to 5 digest refs of the same job on the same host. A row whose
-/// tool or any flag name is not a plain RETRO_FLAG_NAME string is dropped.
+/// The red-flag index rows with severity high and without an ack whose job is a board job of a
+/// registered project, in index order, each with that project and up to 5 digest refs of the same
+/// job on the same host. A row whose tool or any flag name is not a plain RETRO_FLAG_NAME string is
+/// dropped.
 fn red_flags(index: &Value, board: &Value, projects: &[String], rows: &[Value]) -> Vec<Value> {
     let jobs = board["jobs"]
         .as_array()
