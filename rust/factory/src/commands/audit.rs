@@ -1359,7 +1359,10 @@ pub fn usage_cmd(call: &Call) -> Res<()> {
 const OUTCOME_DAYS: i64 = 90;
 const OUTCOME_RESULTS: [&str; 4] = ["held", "reworked", "reverted", "unknown"];
 const OUTCOME_FIX_DAYS: i64 = 7;
-static OUTCOME_SUBJECT: Pattern = Pattern::new("(?:fix|revert)", Flags::I);
+static OUTCOME_SUBJECT: Pattern = Pattern::new(
+    r"(?<![\w-])(?:fix(?:es|ed|ing)?|revert(?:s|ed)?)(?![\w-])",
+    Flags::I,
+);
 static GH_PR_PARTS: Pattern = Pattern::new(
     r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d{1,9})",
     Flags::ASCII,
@@ -1438,6 +1441,64 @@ fn outcomes_change(
     Ok((Some(dump_board(&data)), changed))
 }
 
+/// Whether commit sha changes or deletes, in paths, a line that a commit in own last wrote, blaming
+/// only the commits after merge commit oid's first parent.
+fn fix_edits_own_lines(
+    checkout: &Path,
+    oid: &str,
+    sha: &str,
+    paths: &[&str],
+    own: &BTreeSet<String>,
+) -> bool {
+    let before = format!("{sha}^");
+    let args: Vec<&str> = [
+        "--literal-pathspecs",
+        "diff-tree",
+        "-p",
+        "-U0",
+        "--no-renames",
+        "--no-color",
+        &before,
+        sha,
+        "--",
+    ]
+    .into_iter()
+    .chain(paths.iter().copied())
+    .collect();
+    let diff = git(checkout, &args);
+    let mut ranges: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut path: Option<&str> = None;
+    for line in diff.lines() {
+        if let Some(old) = line.strip_prefix("--- ") {
+            path = old.strip_prefix("a/");
+        } else if let (Some(p), Some(hunk)) = (path, line.strip_prefix("@@ -")) {
+            let old = hunk.split(' ').next().unwrap_or("");
+            let (start, count) = old.split_once(',').unwrap_or((old, "1"));
+            if count.parse::<u64>().is_ok_and(|n| n > 0) {
+                ranges
+                    .entry(p)
+                    .or_default()
+                    .push(format!("{start},+{count}"));
+            }
+        }
+    }
+    let span = format!("{oid}^1..{before}");
+    ranges.iter().any(|(path, lines)| {
+        let mut args = vec!["blame", "--porcelain"];
+        for l in lines {
+            args.extend(["-L", l]);
+        }
+        args.extend([span.as_str(), "--", path]);
+        git(checkout, &args).lines().any(|line| {
+            let tokens: Vec<&str> = line.split(' ').collect();
+            tokens.len() >= 3
+                && tokens[0].len() == 40
+                && tokens[0].bytes().all(|b| b.is_ascii_hexdigit())
+                && own.contains(tokens[0])
+        })
+    })
+}
+
 /// (result, evidence) for one merge commit, read from the commits on origin/<base> after it. An unknown
 /// result's evidence is its one reason.
 fn outcome_of(
@@ -1504,6 +1565,7 @@ fn outcome_of(
         .iter()
         .map(|i| format!("rework-of {i}"))
         .collect();
+    let mut own: Option<BTreeSet<String>> = None;
     for c in &commits {
         let at: i64 = c[1].parse().unwrap_or(i64::MIN);
         let subject = c[2].split('\n').next().unwrap_or("");
@@ -1513,7 +1575,17 @@ fn outcome_of(
             && OUTCOME_SUBJECT.search(subject).is_some()
             && !touched.is_disjoint(&files)
         {
-            evidence.push(format!("commit {}", short(&c[0])));
+            let shared: Vec<&str> = touched.intersection(&files).copied().collect();
+            let own = own.get_or_insert_with(|| {
+                let commits = git(checkout, &["rev-list", &format!("{parent}..{oid}")]);
+                splitlines(&commits, false)
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            });
+            if fix_edits_own_lines(checkout, oid, &c[0], &shared, own) {
+                evidence.push(format!("commit {}", short(&c[0])));
+            }
         }
     }
     evidence.sort();
