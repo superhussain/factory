@@ -904,6 +904,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
         <button class="btn" id="d-move-host" role="menuitem" tabindex="-1" hidden>Move to another host</button>
         <button class="btn" id="d-rerun" role="menuitem" tabindex="-1" hidden>Rerun stage</button>
         <button class="btn" id="d-babysit" role="menuitem" tabindex="-1" title="Work this PR as the Babysit note asks, or hand it back" hidden>Babysit PR</button>
+        <button class="btn" id="d-snooze" role="menuitem" tabindex="-1" title="Hide this PR from Needs you until a time you pick" hidden>Snooze…</button>
+        <button class="btn" id="d-unsnooze" role="menuitem" tabindex="-1" title="Put this PR back in Needs you now" hidden>Unsnooze</button>
         <button class="btn" id="d-prioritize" role="menuitem" tabindex="-1" hidden>Prioritize</button>
         <button class="btn" id="d-run-batch" role="menuitem" tabindex="-1" title="Pickup starts this idea next and batches the project's other held ideas behind it" hidden>Run batch now</button>
         <button class="btn" id="d-start-alone" role="menuitem" tabindex="-1" title="Pickup starts this idea next by itself, with no riders" hidden>Start alone</button>
@@ -1473,6 +1475,15 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <p class="sr-only" id="steer-status" role="status"></p>
     <p class="err" id="steer-err" role="alert" hidden></p>
     <div class="actions"><button class="btn" type="button" id="steer-cancel">Cancel</button><button class="btn primary" type="submit" id="steer-save">Add note</button></div>
+  </form>
+</dialog>
+<dialog id="snooze-dlg" aria-labelledby="snooze-h">
+  <form id="snooze-form" novalidate>
+    <h2 id="snooze-h" tabindex="-1">Snooze PR</h2>
+    <div id="snooze-fields"></div>
+    <p class="muted" id="snooze-status" role="status"></p>
+    <p class="err" id="snooze-err" role="alert" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="snooze-cancel">Cancel</button><button class="btn primary" type="submit" id="snooze-save">Snooze PR</button></div>
   </form>
 </dialog>
 <dialog id="job-picker" aria-labelledby="job-picker-heading">
@@ -8576,7 +8587,7 @@ async function openIdeaEditor(ctx) {
   }
 }
 
-const JOB_ACTIONS = ['d-approve-spec', 'd-rework', 'd-approve-as-is', 'd-steer', 'd-edit-idea', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-babysit', 'd-prioritize', 'd-run-batch', 'd-start-alone', 'd-unbatch', 'd-remove-priority', 'd-pause', 'd-resume', 'd-copy-link', 'd-follow-up', 'd-close-job'];
+const JOB_ACTIONS = ['d-approve-spec', 'd-rework', 'd-approve-as-is', 'd-steer', 'd-edit-idea', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-babysit', 'd-snooze', 'd-unsnooze', 'd-prioritize', 'd-run-batch', 'd-start-alone', 'd-unbatch', 'd-remove-priority', 'd-pause', 'd-resume', 'd-copy-link', 'd-follow-up', 'd-close-job'];
 
 // The actions a board job offers, in menu order. The drawer menu and the card menu both use it.
 function jobActionsFor(j) {
@@ -8592,6 +8603,8 @@ function jobActionsFor(j) {
     'd-move-host': !rider && !!j.project && MOVE_STAGES.includes(j.stage),
     'd-rerun': canRerun(j),
     'd-babysit': canBabysit(j),
+    'd-snooze': canSnooze(j),
+    'd-unsnooze': snoozed(j),
     'd-prioritize': !rider && !!j.project && PRIORITY_STAGES.includes(j.stage) && !j.priority && !batchHeld(j),
     'd-run-batch': !!j.project && batchRunnable(j) && !jobs.some((x) => batchStarter(x, j.project)),
     'd-start-alone': !!j.project && batchHeld(j),
@@ -8609,7 +8622,7 @@ function jobActionsFor(j) {
 // A runner's context. The drawer writes into its own lines and drops results once another job opens.
 function drawerAction(id) {
   const version = drawerVersion;
-  const err = $({ 'd-edit-idea': 'd-edit-idea-err', 'd-prioritize': 'd-prioritize-err', 'd-run-batch': 'd-prioritize-err', 'd-start-alone': 'd-prioritize-err', 'd-unbatch': 'd-prioritize-err', 'd-remove-priority': 'd-prioritize-err', 'd-approve-spec': 'd-approve-spec-err', 'd-rework': 'd-resolve-err', 'd-approve-as-is': 'd-resolve-err', 'd-babysit': 'd-babysit-err', 'd-pause': 'd-pause-err', 'd-resume': 'd-pause-err', 'd-rerun': 'd-rerun-err' }[id]);
+  const err = $({ 'd-edit-idea': 'd-edit-idea-err', 'd-prioritize': 'd-prioritize-err', 'd-run-batch': 'd-prioritize-err', 'd-start-alone': 'd-prioritize-err', 'd-unbatch': 'd-prioritize-err', 'd-remove-priority': 'd-prioritize-err', 'd-approve-spec': 'd-approve-spec-err', 'd-rework': 'd-resolve-err', 'd-approve-as-is': 'd-resolve-err', 'd-babysit': 'd-babysit-err', 'd-snooze': 'd-babysit-err', 'd-unsnooze': 'd-babysit-err', 'd-pause': 'd-pause-err', 'd-resume': 'd-pause-err', 'd-rerun': 'd-rerun-err' }[id]);
   return {
     id: openId,
     card: false,
@@ -8977,6 +8990,17 @@ function snoozeJob(board, id, until, now) {
   return '';
 }
 
+// Puts the PR back in needs you. Returns an error message, 'unchanged', or '' once the board is changed.
+function unsnoozeJob(board, id, now) {
+  const j = board.jobs.find((x) => x.id === id);
+  if (!j) return 'This job is no longer on the board.';
+  if (!j.snooze) return 'unchanged';
+  delete j.snooze;
+  j.updated = now;
+  board.updated = now;
+  return '';
+}
+
 // A rider that is not stacked can leave its batch while it and its lead are at spec.
 function canUnbatch(j, rows = jobs) {
   const lead = leadOf(j);
@@ -9310,6 +9334,71 @@ $('steer-form').addEventListener('submit', async (e) => {
   if (document.activeElement === document.body) focusOpener(opener);
 });
 
+let snoozeDialog = null;
+
+// The drawer and card menus' Snooze form, the same question the inbox asks.
+function openSnoozeDialog(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (snoozeDialog || !j || !canSnooze(j)) return;
+  snoozeDialog = { id: j.id, opener: ctx.opener, status: ctx.status, live: ctx.live, saving: false };
+  $('snooze-h').textContent = $('snooze-save').textContent = 'Snooze PR #' + prLink(j).n;
+  $('snooze-fields').innerHTML = snoozeFieldsHtml(j);
+  labelSnoozeOther($('snooze-fields'));
+  $('snooze-err').textContent = '';
+  $('snooze-err').hidden = true;
+  snoozeDialogBar();
+  $('snooze-dlg').showModal();
+  $('snooze-fields').querySelector('input').focus();
+}
+
+function snoozeDialogBar() {
+  const { saving } = snoozeDialog;
+  const { chosen } = snoozeChoice($('snooze-form'), Date.now());
+  $('snooze-save').disabled = saving || !chosen;
+  $('snooze-cancel').disabled = saving;
+  $('snooze-fields').querySelector('fieldset').disabled = saving;
+  $('snooze-status').textContent = saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
+  if (saving) keepDialogFocus('snooze-dlg');
+}
+
+function dismissSnoozeDialog() {
+  if (!snoozeDialog || snoozeDialog.saving) return;
+  const opener = snoozeDialog.opener;
+  snoozeDialog = null;
+  $('snooze-dlg').close();
+  focusOpener(opener);
+}
+
+function showSnoozeErr(text) {
+  $('snooze-err').textContent = text;
+  $('snooze-err').hidden = !text;
+}
+
+$('snooze-cancel').addEventListener('click', dismissSnoozeDialog);
+$('snooze-dlg').addEventListener('cancel', (e) => { e.preventDefault(); dismissSnoozeDialog(); });
+for (const type of ['input', 'change']) $('snooze-form').addEventListener(type, () => { if (snoozeDialog) snoozeDialogBar(); });
+$('snooze-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const d = snoozeDialog;
+  if (!d || $('snooze-save').disabled) return;
+  const { ms } = snoozeChoice($('snooze-form'), Date.now());
+  if (ms === null) return showSnoozeErr(SNOOZE_BAD_TEXT);
+  const j = jobs.find((x) => x.id === d.id);
+  if (!j || !canSnooze(j)) return showSnoozeErr('This PR can no longer be snoozed.');
+  let text = '';
+  d.saving = true;
+  snoozeDialogBar();
+  const ok = await snoozeAction({ id: d.id, until: snoozeStamp(ms), report: (t) => { text = t; }, live: () => true });
+  d.saving = false;
+  if (!ok) {
+    snoozeDialogBar();
+    showSnoozeErr(text);
+    return;
+  }
+  dismissSnoozeDialog();
+  if (d.live()) d.status(text);
+});
+
 let closeDialog = null;
 
 function openCloseDialog(ctx) {
@@ -9611,6 +9700,25 @@ async function snoozeAction(ctx) {
     await poll();
     if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + snoozeLocal(Date.parse(ctx.until)) + '. It waits in PR open until then.');
     return true;
+  } catch (x) {
+    if (ctx.live()) ctx.report(failText(x));
+  } finally {
+    if (ctx.button) ctx.button.disabled = false;
+  }
+}
+async function unsnoozeAction(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (!j || !snoozed(j)) return;
+  ctx.report('');
+  if (ctx.button) ctx.button.disabled = true;
+  try {
+    await casBoard((board) => {
+      const message = unsnoozeJob(board, ctx.id, isoNow());
+      if (message === 'unchanged') return BOARD_UNCHANGED;
+      if (message) throw new Error(message);
+    });
+    await poll();
+    if (ctx.live()) ctx.status('Unsnoozed ' + ctx.id + '.');
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {
@@ -10098,6 +10206,8 @@ const JOB_ACTION_RUN = {
   'd-move-host': openMoveHost,
   'd-rerun': rerunAction,
   'd-babysit': babysitAction,
+  'd-snooze': openSnoozeDialog,
+  'd-unsnooze': unsnoozeAction,
   'd-prioritize': prioritizeAction,
   'd-run-batch': (ctx) => prioritizeAction(ctx, 'batch'),
   'd-start-alone': (ctx) => prioritizeAction(ctx, 'alone'),
