@@ -644,6 +644,14 @@ fn early_reason(session: bool, paseo: Option<&Path>) -> Option<&'static str> {
     }
 }
 
+const SCRATCH: &str = ".context/";
+
+/// Whether a porcelain line is untracked scratch under the worktree's .context/ folder.
+fn is_context_scratch(line: &str) -> bool {
+    line.strip_prefix("?? ")
+        .is_some_and(|path| path.strip_prefix('"').unwrap_or(path).starts_with(SCRATCH))
+}
+
 /// What a workspace holds that no remote, other local branch or the branch's creation point keeps.
 fn workspace_leftovers(cwd: &str) -> Vec<String> {
     let guard = git_guard(cwd, Some(git_timeout()));
@@ -674,7 +682,11 @@ fn workspace_leftovers(cwd: &str) -> Vec<String> {
     };
     let mut found: Vec<String> = match git("status", &["--porcelain"]) {
         Err(failed) => vec![failed],
-        Ok(lines) => lines.iter().map(|l| format!("uncommitted: {l}")).collect(),
+        Ok(lines) => lines
+            .iter()
+            .filter(|l| !is_context_scratch(l))
+            .map(|l| format!("uncommitted: {l}"))
+            .collect(),
     };
     match git("branch", &["--show-current"]) {
         Err(failed) => found.push(failed),
