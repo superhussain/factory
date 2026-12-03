@@ -4370,7 +4370,9 @@ async function loadProposals() {
   try {
     const r = await fetch('./api/pipeline/proposals', { cache: 'no-store' });
     if (!r.ok || r.redirected) throw new Error(String(r.status));
-    proposals = (await r.json()).proposals;
+    const list = (await r.json())?.proposals;
+    if (!Array.isArray(list)) throw new Error('no proposals list');
+    proposals = list;
     proposalsFailed = false;
   } catch {
     proposals = [];

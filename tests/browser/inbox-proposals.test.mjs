@@ -87,7 +87,10 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
             : request.respond({
                 status: 200,
                 contentType: "application/json",
-                body: JSON.stringify({ proposals: state.list }),
+                // A list answers as the Worker does; any other value is the whole body.
+                body: JSON.stringify(
+                  Array.isArray(state.list) ? { proposals: state.list } : state.list,
+                ),
               });
         if (path.startsWith("/api/pipeline/proposals/") && request.method() === "POST") {
           const { decision } = JSON.parse(request.postData());
@@ -254,15 +257,25 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
-    await t.test("a failed load says so and shows no proposal rows", async () => {
-      const { page } = await openPage({ list: 503 });
-      await status(page, "Could not load pipeline proposals. They show again on the next refresh.");
-      assert.deepEqual(await rows(page), [
-        ["Needs recovery", "Recover the sample host"],
-        ["Backlog decision", "Cache the sample report"],
-      ]);
-      await page.browserContext().close();
-    });
+    await t.test(
+      "a failed load or a body with no list says so and shows no proposal rows",
+      async () => {
+        // 503, then a 200 whose body has no proposals list.
+        for (const list of [503, {}]) {
+          const { page, errors } = await openPage({ list });
+          await status(
+            page,
+            "Could not load pipeline proposals. They show again on the next refresh.",
+          );
+          assert.deepEqual(await rows(page), [
+            ["Needs recovery", "Recover the sample host"],
+            ["Backlog decision", "Cache the sample report"],
+          ]);
+          assert.deepEqual(errors, []);
+          await page.browserContext().close();
+        }
+      },
+    );
 
     await t.test("Right and Left arrows skip proposal rows", async () => {
       const { page } = await openPage();
