@@ -317,6 +317,7 @@ pub(crate) fn fake_setup_run(f: impl Fn(&[&str], Option<&str>) -> (i32, String) 
 
 mod babysit;
 mod close;
+mod deliver;
 mod frame;
 mod helpers;
 mod launch;
@@ -334,8 +335,8 @@ mod usage;
 mod zone;
 
 use self::{
-    babysit::*, close::*, launch::*, nudge::*, pass::*, passes::*, sync::*, upkeep::*, usage::*,
-    zone::*,
+    babysit::*, close::*, deliver::*, launch::*, nudge::*, pass::*, passes::*, sync::*, upkeep::*,
+    usage::*, zone::*,
 };
 pub(crate) use self::{
     frame::*, helpers::*, launch::RETRO_PROMPT_FILE, setup::*, skills::*, stalls::*,

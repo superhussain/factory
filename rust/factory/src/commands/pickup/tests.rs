@@ -8916,7 +8916,7 @@ mod babysit_test {
                 .is_string());
             assert_eq!(
                 row,
-                json!({"stage": "pr-open", "role": "babysit", "via": "paseo", "session": tag, "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}})
+                json!({"stage": "pr-open", "role": "babysit", "via": "paseo", "session": tag, "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}, "delivery": "sent"})
             );
         }
     }

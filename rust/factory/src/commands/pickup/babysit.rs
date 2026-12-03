@@ -143,25 +143,6 @@ pub(super) fn paseo_send(agent: &str, message: &str) -> bool {
     paseo_capture(&argv, Duration::from_secs(20)).is_ok_and(|o| o.code == 0)
 }
 
-/// The babysit row for a babysit sent to the job's own Paseo agent.
-pub(super) fn sent_row(job: &Value, tag: &str) -> Value {
-    let link = json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]});
-    let prior = job
-        .get("agents")
-        .and_then(Value::as_array)
-        .and_then(|rows| rows.iter().rev().find(|r| r.get("paseo") == Some(&link)));
-    let mut row = json!({"role": "babysit"});
-    for k in ["harness", "model", "effort"] {
-        if let Some(v) = prior.and_then(|p| p.get(k)).filter(|v| v.is_string()) {
-            row[k] = v.clone();
-        }
-    }
-    row["via"] = "paseo".into();
-    row["session"] = tag.into();
-    row["paseo"] = link;
-    row
-}
-
 /// The PASEO_AGENT_ID of the session pickup itself runs in, if any.
 pub(super) fn own_agent() -> Option<String> {
     std::env::var("PASEO_AGENT_ID").ok()
@@ -188,25 +169,6 @@ pub(super) fn babysit_pass(
     dry: bool,
 ) -> Res<()> {
     let mut statuses: Option<Option<Vec<(Value, Value)>>> = None;
-    let mut job_agent = |j: &Value| -> (Option<String>, Option<String>) {
-        let Some(agent) = paseo_agent(j) else {
-            return (None, None);
-        };
-        let same = match (j["paseo"].get("server"), host_paseo_server()) {
-            (None | Some(Value::Null), None) => true,
-            (Some(Value::String(s)), Some(here)) => *s == here,
-            _ => false,
-        };
-        if !same {
-            return (Some(agent), Some("foreign".into()));
-        }
-        let known = statuses.get_or_insert_with(paseo_statuses);
-        let state = match known {
-            None => Some("unanswered".into()),
-            Some(list) => status_of(list, &agent),
-        };
-        (Some(agent), state)
-    };
     let launch = |io: &mut Io, j: &Value, tag: &str, route: &Option<Route>| -> Res<()> {
         let id = get_str(j, "id").unwrap();
         let Some(route) = route else {
@@ -282,7 +244,7 @@ pub(super) fn babysit_pass(
                 } else if let Some(c) = claims::blocking(Some(j), device, "", minutes)? {
                     line = Some(format!("{head}: {}", claimed_by(&c)));
                 } else {
-                    let (agent, state) = job_agent(j);
+                    let (agent, state) = linked_agent(j, &mut statuses);
                     let agent = agent.unwrap_or_default();
                     line = match state.as_deref() {
                         Some("foreign") => Some(format!(
@@ -304,7 +266,7 @@ pub(super) fn babysit_pass(
                 "wait babysit {id} {project_text}: one babysit launch per run"
             ));
         } else if line.is_none() {
-            let (agent, state) = job_agent(j);
+            let (agent, state) = linked_agent(j, &mut statuses);
             let agent = agent.unwrap_or_default();
             let waits = if state.as_deref() == Some("idle") {
                 awaits_permission(&agent)
@@ -339,7 +301,7 @@ pub(super) fn babysit_pass(
                             io,
                             "sent babysit {id} {project_text} to agent {agent} session {tag}"
                         );
-                        record_launch(io, home, id, sent_row(j, &tag));
+                        record_launch(io, home, id, sent_row(j, &tag, "babysit"));
                         return Ok(());
                     }
                     if state.as_deref() == Some("idle") {
