@@ -324,6 +324,7 @@ mod deliver;
 mod frame;
 mod helpers;
 mod launch;
+mod notices;
 mod nudge;
 mod pass;
 mod passes;
@@ -338,8 +339,8 @@ mod usage;
 mod zone;
 
 use self::{
-    babysit::*, close::*, deliver::*, launch::*, nudge::*, pass::*, passes::*, sync::*, upkeep::*,
-    usage::*, zone::*,
+    babysit::*, close::*, deliver::*, launch::*, notices::*, nudge::*, pass::*, passes::*, sync::*,
+    upkeep::*, usage::*, zone::*,
 };
 pub(crate) use self::{
     frame::*, helpers::*, launch::RETRO_PROMPT_FILE, setup::*, skills::*, stalls::*,
