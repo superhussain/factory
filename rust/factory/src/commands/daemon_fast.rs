@@ -83,4 +83,45 @@ mod tests {
         lane.wait();
         assert_eq!(runs.load(Ordering::SeqCst), 3);
     }
+
+    /// A kick after `stop` starts no run.
+    #[test]
+    fn fast_lane_refuses_kicks_after_stop() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let lane = FastLane::new({
+            let runs = runs.clone();
+            move || {
+                runs.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        lane.stop();
+        lane.kick();
+        lane.wait();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    /// A run queued during a run is skipped once the lane stops.
+    #[test]
+    fn fast_lane_skips_queued_runs_after_stop() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let lane = FastLane::new({
+            let (runs, gate) = (runs.clone(), gate.clone());
+            move || {
+                runs.fetch_add(1, Ordering::SeqCst);
+                drop(gate.lock().unwrap());
+            }
+        });
+        lane.kick();
+        while runs.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        lane.kick();
+        lane.stop();
+        drop(held);
+        lane.wait();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
 }
