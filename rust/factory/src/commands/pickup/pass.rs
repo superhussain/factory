@@ -660,27 +660,16 @@ pub(super) fn pickup_pass(
         };
         if let (Some(j), Ok(Some((agent, idle)))) = (j, ready) {
             let (id, tag) = (&entry.id, &entry.session);
-            if paseo_send(
-                &agent,
-                &launch_prompt(&format!("/factory recover {id} --session {tag}")),
-            ) {
-                outln!(
-                    io,
-                    "sent {id} {} to agent {agent} session {tag}",
-                    entry.project
-                );
-                record_launch(io, home, id, sent_row(j, tag, "orchestrator"));
+            if send_recover(io, home, j, &entry.project, &agent, idle, tag) {
                 skip_ids.push(id.clone());
                 continue;
             }
             if idle {
-                errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; the next run retries");
                 release_pickup_claim(home, id, device, tag)?;
                 skip_ids.push(id.clone());
                 claimed.pop();
                 continue;
             }
-            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; launching a new session");
         }
         let (arm, given) = job_given(j, &entry);
         let argv = launcher_argv(&template, &given);

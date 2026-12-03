@@ -99,25 +99,53 @@ pub(super) fn approved_send_pass(
             }
         };
         acted.push(id.to_string());
+        // Pickup mints six lowercase hex; any other tag on the board stays out of the prompt.
+        let tag = get_str(claim.as_ref().unwrap(), "session").unwrap_or_default();
+        if tag.len() != 6 || !tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            outln!(io, "skip {id} {project}: claim session tag is malformed");
+            continue;
+        }
         if dry {
             outln!(io, "would send {id} {project} to agent {agent}");
             continue;
         }
-        let tag = get_str(claim.as_ref().unwrap(), "session").unwrap_or_default();
-        if paseo_send(
-            &agent,
-            &launch_prompt(&format!("/factory recover {id} --session {tag}")),
-        ) {
-            outln!(io, "sent {id} {project} to agent {agent} session {tag}");
-            record_launch(io, home, id, sent_row(j, tag, "orchestrator"));
-        } else if idle {
-            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; the next run retries");
-        } else {
-            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; launching a new session");
+        if !send_recover(io, home, j, project, &agent, idle, tag) && !idle {
             recover_launch(io, home, j, device, paths, tag)?;
         }
     }
     Ok(acted)
+}
+
+/// Send `/factory recover <id> --session <tag>` to the job's agent and record the sent row, or
+/// print why the send failed and what follows. True when it was sent.
+pub(super) fn send_recover(
+    io: &mut Io,
+    home: &Path,
+    j: &Value,
+    project: &str,
+    agent: &str,
+    idle: bool,
+    tag: &str,
+) -> bool {
+    let id = get_str(j, "id").unwrap();
+    if paseo_send(
+        agent,
+        &launch_prompt(&format!("/factory recover {id} --session {tag}")),
+    ) {
+        outln!(io, "sent {id} {project} to agent {agent} session {tag}");
+        record_launch(io, home, id, sent_row(j, tag, "orchestrator"));
+        return true;
+    }
+    let next = if idle {
+        "the next run retries"
+    } else {
+        "launching a new session"
+    };
+    errln!(
+        io,
+        "pickup could not send {id} to agent {agent}: paseo send failed; {next}"
+    );
+    false
 }
 
 /// Launch /factory recover for an approved start under the claim tag it already holds.

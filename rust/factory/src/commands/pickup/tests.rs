@@ -13047,6 +13047,80 @@ mod approved_send_test {
         assert_eq!(code, 0);
         assert!(err.contains("factory stopped by a person"), "{err}");
         assert!(p.sent().is_empty() && fx.launched().is_empty());
+        drop(fx);
+        let mut bad = own_claim();
+        bad["claim"]["session"] = json!("a1b2c3\nrm");
+        let (fx, p) = setup("idle", bad);
+        agent_marker(&fx);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip {APPROVED} alpha: claim session tag is malformed\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+    }
+
+    #[test]
+    fn approved_send_failed() {
+        let failed = |next: &str| {
+            format!("pickup could not send {APPROVED} to agent synthetic-agent: paseo send failed; {next}\n")
+        };
+        for (status, extra) in [
+            ("idle", own_claim()),
+            ("closed", own_claim()),
+            ("idle", json!({})),
+            ("closed", json!({})),
+        ] {
+            let own = extra.get("claim").is_some();
+            let (fx, p) = setup(status, extra);
+            if own {
+                agent_marker(&fx);
+            }
+            *p.send_ok.borrow_mut() = false;
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .map(String::from);
+            assert_eq!(p.sent().len(), 1, "{status} own {own}");
+            if status == "idle" {
+                assert_eq!(
+                    (code, out, err),
+                    out_err(0, "", &failed("the next run retries"))
+                );
+                assert!(fx.launched().is_empty());
+                assert_eq!(tag.is_some(), own, "an unclaimed start's claim is released");
+                continue;
+            }
+            let tag = tag.unwrap();
+            if own {
+                assert_eq!(tag, "a1b2c3");
+            }
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    &failed("launching a new session")
+                )
+            );
+            assert_eq!(p.sent(), sent_recover(&tag));
+            let recover = format!("/factory recover {APPROVED} --session {tag}");
+            let launched = fx.launched();
+            assert_eq!(launched.len(), 1);
+            assert!(
+                launched[0].argv.iter().any(|a| a.contains(&recover)),
+                "{:?}",
+                launched[0].argv
+            );
+            let row = last_row(&fx, APPROVED);
+            assert_eq!(
+                (&row["delivery"], &row["session"]),
+                (&json!("new"), &json!(tag))
+            );
+        }
     }
 }
 
