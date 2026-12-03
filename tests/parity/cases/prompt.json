@@ -4611,6 +4611,80 @@
       "from": "skills/factory/runtime/factory.py::check_note"
     },
     {
+      "id": "prompt/steer-port-unclaimed",
+      "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "build"],
+      "home": "prompt-ports",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "spec",
+                "steer": [
+                  {
+                    "note": "Keep​the header order.",
+                    "at": "2026-01-02T14:00:00Z"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 5,
+      "from": "skills/factory/runtime/factory.py::check_note"
+    },
+    {
       "id": "prompt/view-tag-note",
       "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "spec"],
       "home": "prompt",
