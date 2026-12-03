@@ -324,6 +324,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-title, .inbox-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .inbox-title { margin-top: 4px; }
   .retro-meta, .inbox-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .inbox-flag-target code { white-space: pre-wrap; word-break: break-all; }
   .inbox-proposal-note { margin-top: 6px; font-size: 13px; }
   .inbox-proposal-note summary { cursor: pointer; color: var(--accent); }
   .inbox-proposal-note dl { margin: 6px 0 0; }
@@ -1811,6 +1812,7 @@ function refreshBacklog() {
   tracerSettingRead = loadTracerSetting();
   loadHalt();
   loadProposals();
+  refreshAuditFlags();
   const version = boardReadVersion;
   // The backlog read never holds the board. It re-renders only when the list changed, so a poll still draws once.
   const seen = backlog.map((b) => b.raw).join('\n');
@@ -3758,25 +3760,51 @@ function syncRetrosLink() {
 
 // Red flags: the flagged tool calls of every job, newest first, from the Worker's index.
 const AUDIT_FLAGS_PAGE = 10;
-let auditFlags = null, auditFlagsFailed = false, auditFlagsPage = 0;
+let auditFlags = null, auditFlagsFailed = false, auditFlagsPage = 0, auditFlagsRead = 0;
 
 async function auditFlagsKeyed(rows) {
   for (const row of rows) if (typeof row.backlog === 'string') row.backlogKey = await sha12(row.backlog);
   return rows;
 }
 
+// Every poll rereads the index, so the Inbox lists new high rows; only opening Retros resets its pager.
+// A read answers only while auditFlagsRead still holds its number, so it never undoes a later acknowledge.
+async function refreshAuditFlags() {
+  const read = ++auditFlagsRead;
+  let rows = null, failed = false;
+  try {
+    const r = await fetch('./api/audit-flags', { cache: 'no-store' });
+    if (r.status === 404) { discardBody(r); rows = []; }
+    else if (r.status !== 200) throw new Error(String(r.status));
+    else rows = await auditFlagsKeyed((await r.json()).rows);
+  } catch { failed = true; }
+  if (read !== auditFlagsRead) return;
+  const same = failed === auditFlagsFailed && JSON.stringify(rows) === JSON.stringify(auditFlags);
+  auditFlags = rows;
+  auditFlagsFailed = failed;
+  if (!same) renderAuditFlags();
+  renderInboxPage();
+}
+
 async function loadAuditFlags() {
   auditFlagsPage = 0;
   renderAuditFlags();
-  try {
-    const r = await fetch('./api/audit-flags', { cache: 'no-store' });
-    if (r.status === 404) { discardBody(r); auditFlags = []; }
-    else if (r.status !== 200) throw new Error(String(r.status));
-    else auditFlags = await auditFlagsKeyed((await r.json()).rows);
-    auditFlagsFailed = false;
-  } catch { auditFlags = null; auditFlagsFailed = true; }
-  renderAuditFlags();
+  await refreshAuditFlags();
 }
+
+// Sets or clears one row's acknowledgement and returns the index the Worker sends back, or throws its text.
+async function sendAuditFlagAck(row, ack) {
+  const r = await fetch('./api/audit-flags/ack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ row, ack }),
+  });
+  if (r.status !== 200) throw new Error(await r.text());
+  return auditFlagsKeyed((await r.json()).rows);
+}
+
+// A row's identity across rereads of the index.
+const auditFlagRowKey = (row) => JSON.stringify([row.time, row.job, row.host, row.agent, row.tool, row.target]);
 
 function renderAuditFlags() {
   const all = auditFlags ?? [], open = all.filter((row) => !row.ack), hidden = all.length - open.length;
@@ -3787,7 +3815,7 @@ function renderAuditFlags() {
   const plural = (n, one, many) => n + (n === 1 ? one : many);
   const note = hidden ? ' ' + plural(hidden, ' acknowledged call ', ' acknowledged calls ') + (showAcked ? 'shown.' : 'hidden.') : '';
   $('audit-flags-show-acked').parentElement.parentElement.hidden = !hidden;
-  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. Reload to try again.'
+  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
     : auditFlags === null ? 'Loading red flags\u2026'
     : !all.length ? 'No flagged tool calls yet. Each audit push adds its job\'s flagged calls here.'
     : !open.length ? 'No open flagged calls.' + note
@@ -3885,14 +3913,10 @@ async function auditFlagsAck(row, ack, button) {
   err.hidden = true;
   button.disabled = true;
   try {
-    const r = await fetch('./api/audit-flags/ack', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ row, ack }),
-    });
-    if (r.status !== 200) throw new Error(await r.text());
-    auditFlags = await auditFlagsKeyed((await r.json()).rows);
+    auditFlags = await sendAuditFlagAck(row, ack);
+    auditFlagsRead++;
     renderAuditFlags();
+    renderInboxPage();
     const box = $('audit-flags-show-acked');
     (box.parentElement.parentElement.hidden ? $('audit-flags-wrap') : box).focus();
   } catch (x) {
@@ -4116,6 +4140,7 @@ let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
 const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
 const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
+const flagBusy = new Set();  // auditFlagRowKey values with an Acknowledge in flight
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4123,7 +4148,7 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
-const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
+const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', flag: 'Red flag', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
   if (j.stage === 'needs-human') return [SPEC_GATE_NOTE, 'gate: tracer-scope'].includes(j.note) ? 'spec' : 'human';
@@ -4132,12 +4157,15 @@ function inboxKind(j) {
   return null;
 }
 
-// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Pipeline proposals
-// come oldest first, as the Worker lists them. Backlog keeps file order.
+// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Red flags come newest
+// first and pipeline proposals oldest first, as the Worker lists them. Backlog keeps file order.
+// A red flag shows while it is high and unacknowledged; a job off the board counts as no project.
 function inboxItems() {
   const waiting = jobs.filter((j) => waitsOnYou(j) && isShown(j.project))
     .sort((a, b) => Number(!!b.priority?.at) - Number(!!a.priority?.at) || (Date.parse(a.updated) || 0) - (Date.parse(b.updated) || 0));
   return ['ask', 'pr', 'spec', 'human'].flatMap((kind) => waiting.filter((j) => inboxKind(j) === kind).map((job) => ({ kind, job })))
+    .concat((auditFlags ?? []).filter((row) => row.severity === 'high' && !row.ack && isShown(jobs.find((j) => j.id === row.job)?.project))
+      .map((flag) => ({ kind: 'flag', flag })))
     .concat(proposals.map((proposal) => ({ kind: 'proposal', proposal })))
     .concat(backlogLoaded ? visibleBacklog().map((item) => ({ kind: 'backlog', item })) : []);
 }
@@ -4145,6 +4173,7 @@ function inboxItems() {
 // The hash an inbox row's Open link goes to. A pipeline proposal opens no drawer, so null.
 function inboxHref(it) {
   if (it.proposal) return null;
+  if (it.flag) return '#' + encodeURIComponent(it.flag.job);
   if (it.item) return '#/backlog/' + it.item.key;
   const id = it.job.id;
   if (it.kind === 'spec') return '#' + encodeURIComponent(id) + '/spec';
@@ -4153,7 +4182,7 @@ function inboxHref(it) {
 
 // The index of the inbox row open in the drawer, or -1.
 function inboxOpenIndex(items) {
-  return items.findIndex((it) => !it.proposal && (it.item ? it.item.raw === openBacklogRaw : it.job.id === openId));
+  return items.findIndex((it) => !it.proposal && !it.flag && (it.item ? it.item.raw === openBacklogRaw : it.job.id === openId));
 }
 
 function setIconCount(id, n) {
@@ -4239,18 +4268,26 @@ function renderInboxPage() {
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
       : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
+      : auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
       : items.length ? '' : 'Nothing is waiting on you.');
   const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
   const html = items.map((it, i) => {
-    const { kind, job: j, item, proposal: p } = it;
+    const { kind, job: j, item, proposal: p, flag } = it;
     const href = inboxHref(it);
     const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
     const verdict = item ? backlogTriageSeen.get(item.raw) : null;
     const chip = item ? inboxTriageChip(verdict) : '';
     const why = item ? inboxTriageWhy(ctx, verdict, item.key) : '';
     let title, meta, actions, extra = '';
-    if (p) {
+    if (flag) {
+      const key = auditFlagRowKey(flag), summary = flag.flags.join(', ') + ' call in ' + flag.job;
+      title = flag.flags.join(', ') + ' in ' + flag.job;
+      meta = [projectName({ project: jobs.find((x) => x.id === flag.job)?.project }), flag.agent, flag.tool, hostName(flag.host), flag.time];
+      extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
+      actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
+        (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' + link(href, 'Open job');
+    } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const slug = p.scope.slice('projects/'.length);
       title = p.summary;
@@ -4330,12 +4367,12 @@ function renderInboxPage() {
 
 // Focus the first enabled action of the row for a job id or backlog raw line, else the heading.
 function focusInboxRow(id, raw) {
-  const at = inboxItems().findIndex((it) => !it.proposal && (it.item ? it.item.raw === raw : it.job.id === id));
+  const at = inboxItems().findIndex((it) => !it.proposal && !it.flag && (it.item ? it.item.raw === raw : it.job.id === id));
   ($('inbox-list').children[at]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
 }
 
 // Right and Left step the drawer through the inbox rows; Left on the first row closes it.
-// Pipeline proposal rows open no drawer, so the steps skip them.
+// Pipeline proposal and red flag rows open no drawer of their own, so the steps skip them.
 function handleInboxArrows(e) {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   if (!inboxShown()) return;
@@ -4343,7 +4380,7 @@ function handleInboxArrows(e) {
   if (e.target.closest('input, textarea, select, [contenteditable], #d-resize, video')) return;
   if (document.querySelector('dialog[open]')) return;
   e.preventDefault();
-  const items = inboxItems().filter((it) => !it.proposal);
+  const items = inboxItems().filter((it) => !it.proposal && !it.flag);
   const at = inboxSplit() ? inboxOpenIndex(items) : -1;
   if (e.key === 'ArrowRight') {
     const next = items[at + 1];
@@ -4491,6 +4528,28 @@ async function inboxProposalDecide(id, decision, button) {
   if (refused) loadProposals();
 }
 
+// Acknowledge one red flag row, then say so, or show the Worker's answer and reread the index.
+async function inboxFlagAck(key, button) {
+  const row = auditFlags?.find((r) => auditFlagRowKey(r) === key);
+  if (!row || flagBusy.has(key)) return;
+  flagBusy.add(key);
+  button.disabled = true;
+  inboxReport('');
+  let message, failed = false;
+  try {
+    auditFlags = await sendAuditFlagAck(row, true);
+    auditFlagsRead++;
+    renderAuditFlags();
+    message = 'Acknowledged the ' + row.flags.join(', ') + ' call in ' + row.job + '. Retros lists it under Show acknowledged.';
+  } catch (x) {
+    message = failText(x, 'Could not acknowledge: ');
+    failed = true;
+  }
+  flagBusy.delete(key);
+  inboxReport(message);
+  if (failed) refreshAuditFlags();
+}
+
 $('inbox-list').addEventListener('click', (e) => {
   const answer = e.target.closest('[data-inbox-answer]');
   if (answer) {
@@ -4536,7 +4595,7 @@ $('inbox-list').addEventListener('click', (e) => {
       el.querySelector('input').focus();
     }
   }
-  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide], [data-inbox-proposal]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
+  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide], [data-inbox-proposal], [data-inbox-flag-ack]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
   const approve = e.target.closest('[data-inbox-approve-spec]');
   if (approve) {
     approveSpecAction({ id: approve.dataset.inboxApproveSpec, button: approve, report: inboxReport, live: () => inboxShown() });
@@ -4558,10 +4617,13 @@ $('inbox-list').addEventListener('click', (e) => {
   if (decide) inboxDecide(decide.dataset.raw, decide.dataset.inboxDecide, decide);
   const proposal = e.target.closest('[data-inbox-proposal]');
   if (proposal) inboxProposalDecide(proposal.dataset.id, proposal.dataset.inboxProposal, proposal);
+  const flagAck = e.target.closest('[data-inbox-flag-ack]');
+  if (flagAck) inboxFlagAck(flagAck.dataset.inboxFlagAck, flagAck);
 });
+// Removing a focused, edited textarea fires change after the form has closed, so check it is still open.
 function inboxNeedsInput(e) {
   const form = e.target.closest('.inbox-needs');
-  if (!form) return;
+  if (!form || inboxAnswer?.kind !== 'needs') return;
   if (!storeNeedsDraft(jobs.find((x) => x.id === inboxAnswer.id), inboxAnswer.f, collectNeeds(form))) inboxAnswer.el.querySelector('.inbox-ask-storage').hidden = false;
   inboxNeedsBar();
 }

@@ -263,7 +263,7 @@ test(
         shown = await open("Could not");
         assert.deepEqual(
           [shown.status, shown.hidden],
-          ["Could not load red flags. Reload to try again.", true],
+          ["Could not load red flags. They show again on the next refresh.", true],
         );
         assert.deepEqual(errors, [], "no page errors");
       } finally {

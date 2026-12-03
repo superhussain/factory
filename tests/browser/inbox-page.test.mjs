@@ -437,6 +437,21 @@ test("inbox page", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await it("answer closes while typing", async () => {
+      await reset();
+      const { page, errors } = await openPage("#/inbox");
+      await answerForm(page);
+      await page.focus("#inbox-answer textarea");
+      await page.keyboard.type("soon");
+      await seedBoard(
+        origin,
+        JOBS.map((j) => (j.id === "051-sample-retry" ? { ...j, needs: undefined } : j)),
+      );
+      await gone(page, "Retry the sample upload");
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
     await it("answer save fails", async () => {
       await reset();
       const { page, errors } = await openPage("#/inbox");
