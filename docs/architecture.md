@@ -194,8 +194,8 @@ of strings and whose `time` is a `YYYY-MM-DD HH:MM:SS` UTC time no more than one
 day ahead of the Worker clock, as `{time, job, host, agent, tool, flags, target}`, plus an optional
 `paseo: {server, agent}` kept only when both ids match `[A-Za-z0-9_-]{1,64}`.
 It also keeps `severity` when it is `high` or `low`, and `auto` when it is `denied`
-or `scratch` on a low row. A pushed row with `auto` gets `ack` set to the push time,
-unless the index already held that row with a `severity` and no `ack`, because then
+on a low row. It also accepts `scratch`, which `audit push` no longer sends.
+A pushed row with `auto` gets `ack` set to the push time, unless the index already held that row with a `severity` and no `ack`, because then
 a person cleared it.
 `agent`, `tool` and `target` are cut to 120 code points, and `flags` to its first
 16 names of 32 code points each. The host file keeps the full row. Rows sort by

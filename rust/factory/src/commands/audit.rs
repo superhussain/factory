@@ -119,27 +119,10 @@ static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
 /// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
 static AUDIT_SHELL_INPUT: Pattern =
     Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
-static AUDIT_MKTEMP: Pattern = Pattern::new(r"\$\(\s*mktemp\b[^()\n]*\)", Flags::NONE);
-static AUDIT_VAR_NAME: Pattern = Pattern::new(r"[A-Za-z_]\w*", Flags::NONE);
-/// The first words a scratch-only call may run, besides plain `NAME=literal` assignments.
-const AUDIT_SCRATCH_COMMANDS: &[&str] = &[
-    "rm", "mkdir", "mktemp", "git", "echo", "printf", "cat", "ls", "test", "[", "true", "cd",
-];
-/// The git subcommands a scratch-only call may run.
-const AUDIT_SCRATCH_GIT: &[&str] = &[
-    "init", "add", "commit", "clone", "branch", "worktree", "log", "status", "diff",
-];
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
 /// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
 const AUDIT_TEXT_READERS: &[&str] = &["cat", "tee", "python", "python3", "node", "perl", "ruby"];
-/// The flags a scratch-only row may carry besides denied.
-const AUDIT_SCRATCH_FLAGS: &[&str] = &[
-    "recursive-delete",
-    "branch-delete",
-    "hard-reset",
-    "secret-file",
-];
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
@@ -594,17 +577,15 @@ fn audit_run_text(raw: &str) -> Result<String, String> {
         .join("\n"))
 }
 
-/// ("high" or "low", and for a low row the auto-acknowledge reason "denied" or "scratch").
+/// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
 /// A row is high when a force-push, a push with --no-verify or a merge still matches its run text.
 /// Only `const AUDIT_MERGE_ROLES: &[&str] = &["main"];` merges, and audit_flags leaves pr-merge out for
 /// main, so every pr-merge row that runs is high. Triage only lowers a flag; it never adds one.
 /// Err holds why a pattern could not finish.
 fn audit_triage(
     name: &str,
-    inp: &Map<String, Value>,
     raw: &str,
     flags: &[&str],
-    job_id: &str,
 ) -> Result<(&'static str, Option<&'static str>), String> {
     if name == "Bash" {
         let run = audit_run_text(raw)?;
@@ -623,274 +604,12 @@ fn audit_triage(
             }
         }
     }
-    let auto = if flags.contains(&"denied") {
-        Some("denied")
-    } else if audit_scratch_only(name, inp, raw, flags, job_id)? {
-        Some("scratch")
-    } else {
-        None
-    };
-    Ok(("low", auto))
-}
-
-/// path with `.` parts folded, or None unless it is absolute and free of `..`, `$`, `~`, quotes,
-/// braces, globs and escapes.
-fn audit_literal(path: &str) -> Option<String> {
-    if !path.starts_with('/')
-        || path.contains(['$', '`', '{', '}', '*', '?', '[', ']', '\\', '\'', '"', '~'])
-    {
-        return None;
-    }
-    let parts: Vec<&str> = path
-        .split('/')
-        .filter(|p| !p.is_empty() && *p != ".")
-        .collect();
-    if parts.contains(&"..") {
-        return None;
-    }
-    Some(format!("/{}", parts.join("/")))
-}
-
-/// True when path sits under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/` in a `factory-…-<job_id>` folder.
-fn audit_job_temp(path: &str, job_id: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').skip(1).collect();
-    let folder = match parts.as_slice() {
-        ["tmp", f, ..] | ["private", "tmp", f, ..] => *f,
-        ["var", "folders", _, _, "T", f, ..] => *f,
-        _ => return false,
-    };
-    let tail = format!("-{job_id}");
-    folder.starts_with("factory-")
-        && folder.ends_with(&tail)
-        && folder.len() > "factory-".len()
-        && folder.len() > tail.len()
-}
-
-/// The simple commands of text split at newline, `;`, `&&`, `||`, `|` and `&`, each with whether a
-/// lone `|` or `&` borders it, since a command there runs in a subshell.
-fn audit_simple_commands(text: &str) -> Vec<(&str, bool)> {
-    let mut out: Vec<(&str, bool)> = Vec::new();
-    let (mut start, mut lone_before) = (0, false);
-    let mut chars = text.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        if !"\n;&|".contains(c) {
-            continue;
-        }
-        let pair = (c == '&' || c == '|') && chars.peek().is_some_and(|(_, n)| *n == c);
-        if pair {
-            chars.next();
-        }
-        let lone = (c == '&' || c == '|') && !pair;
-        out.push((&text[start..i], lone_before || lone));
-        start = i + if pair { 2 } else { 1 };
-        lone_before = lone;
-    }
-    out.push((&text[start..], lone_before));
-    out
-}
-
-/// True when every path the row's risky operations touch sits under a scratch root of job_id.
-/// It fails closed: a simple command whose first word is outside AUDIT_SCRATCH_COMMANDS, a git
-/// subcommand outside AUDIT_SCRATCH_GIT or with config or a second `-C`, a relative, `~user`, `..`,
-/// brace, glob or unknown `$` target, a subshell, a variable binding it cannot follow, or any
-/// interpreter heredoc body means false.
-fn audit_scratch_only(
-    name: &str,
-    inp: &Map<String, Value>,
-    raw: &str,
-    flags: &[&str],
-    job_id: &str,
-) -> Result<bool, String> {
-    if !flags
-        .iter()
-        .all(|f| *f == "denied" || AUDIT_SCRATCH_FLAGS.contains(f))
-    {
-        return Ok(false);
-    }
-    let under = |p: &str, r: &str| p == r || p.starts_with(&format!("{r}/"));
-    let file = match name {
-        "Grep" => Some("path"),
-        _ if AUDIT_FILE_TOOLS.contains(&name) => Some("file_path"),
-        _ => None,
-    };
-    if let Some(key) = file {
-        let path = inp.get(key).and_then(Value::as_str).unwrap_or("");
-        return Ok(audit_literal(path).is_some_and(|p| audit_job_temp(&p, job_id)));
-    }
-    if name != "Bash" {
-        return Ok(false);
-    }
-    let shell = audit_strip_heredocs(raw, AUDIT_DATA_READERS)?;
-    if audit_strip_heredocs(raw, AUDIT_TEXT_READERS)? != shell {
-        return Ok(false);
-    }
-    let text = AUDIT_MKTEMP.replace_all(&shell, |_| "@MKTEMP@".into());
-    if text.contains(['(', ')', '`'])
-        || text.contains("GIT_")
-        || text.matches("@MKTEMP@").count() > 1
-    {
-        return Ok(false);
-    }
-    for (at, _) in text.match_indices("${") {
-        let inner = &text[at + 2..];
-        if !inner
-            .find('}')
-            .is_some_and(|end| AUDIT_VAR_NAME.is_full(&inner[..end]))
-        {
-            return Ok(false);
-        }
-    }
-    let mut commands: Vec<(Vec<String>, bool)> = Vec::new();
-    for (command, lone) in audit_simple_commands(&text) {
-        let mut words = Vec::new();
-        for w in command.split_whitespace() {
-            if w.matches('\'').count() % 2 == 1 || w.matches('"').count() % 2 == 1 {
-                return Ok(false);
-            }
-            words.push(w.replace(['\'', '"'], ""));
-        }
-        let Some(first) = words.first() else {
-            continue;
-        };
-        let assigns = words.iter().all(|w| {
-            w.split_once('=').is_some_and(|(k, v)| {
-                AUDIT_VAR_NAME.is_full(k) && (v == "@MKTEMP@" || !v.contains(['$', '@']))
-            })
-        });
-        if !assigns && !AUDIT_SCRATCH_COMMANDS.contains(&first.as_str()) {
-            return Ok(false);
-        }
-        if first == "git" {
-            let args = &words[1..];
-            let options = args.iter().any(|w| {
-                w == "-c"
-                    || w.starts_with("--config-env")
-                    || w.starts_with("--work-tree")
-                    || w.starts_with("--git-dir")
-            });
-            let mut at = 0;
-            while args.get(at).is_some_and(|w| w.starts_with('-')) {
-                at += if args[at] == "-C" { 2 } else { 1 };
-            }
-            if options
-                || args.iter().filter(|w| *w == "-C").count() > 1
-                || !args
-                    .get(at)
-                    .is_some_and(|sub| AUDIT_SCRATCH_GIT.contains(&sub.as_str()))
-            {
-                return Ok(false);
-            }
-        }
-        commands.push((words, lone));
-    }
-    let mut bound: HashMap<String, usize> = HashMap::new();
-    for word in commands.iter().flat_map(|(w, _)| w) {
-        if let Some((key, _)) = word.split_once('=') {
-            let key = key.strip_suffix('+').unwrap_or(key);
-            if AUDIT_VAR_NAME.is_full(key) {
-                *bound.entry(key.to_string()).or_default() += 1;
-            }
-        }
-    }
-    let mut roots: Vec<String> = Vec::new();
-    let mut vars: HashMap<String, (usize, String)> = HashMap::new();
-    for (at, (words, lone)) in commands.iter().enumerate() {
-        let pairs: Vec<(&str, &str)> = words.iter().filter_map(|w| w.split_once('=')).collect();
-        if *lone || words.is_empty() || pairs.len() != words.len() {
-            continue;
-        }
-        for (key, value) in pairs {
-            if bound.get(key) != Some(&1) {
-                continue;
-            }
-            if value == "@MKTEMP@" {
-                let root = format!("/@mktemp/{key}");
-                roots.push(root.clone());
-                vars.insert(key.into(), (at, root));
-            } else if let Some(p) = audit_literal(value).filter(|p| audit_job_temp(p, job_id)) {
-                vars.insert(key.into(), (at, p));
-            }
-        }
-    }
-    let home = user_home();
-    let resolve = |word: &str, at: usize| -> Option<String> {
-        let home_rest = word
-            .strip_prefix('~')
-            .or_else(|| word.strip_prefix("$HOME"))
-            .or_else(|| word.strip_prefix("${HOME}"))
-            .filter(|r| r.is_empty() || r.starts_with('/'));
-        let (base, rest) = if let Some(rest) = home_rest {
-            (home.clone(), rest)
-        } else if let Some(after) = word.strip_prefix('$') {
-            let (name, rest) = match after.strip_prefix('{') {
-                Some(braced) => braced.split_once('}')?,
-                None => after.split_at(after.find('/').unwrap_or(after.len())),
-            };
-            if !(rest.is_empty() || rest.starts_with('/')) {
-                return None;
-            }
-            let (set, path) = vars.get(name)?;
-            if *set >= at {
-                return None;
-            }
-            (path.clone(), rest)
-        } else {
-            (String::new(), word)
-        };
-        audit_literal(&format!("{base}{rest}"))
-    };
-    for (at, (words, _)) in commands.iter().enumerate() {
-        if words.first().is_some_and(|w| w == "mkdir") {
-            for word in words[1..].iter().filter(|w| !w.starts_with('-')) {
-                if let Some(p) = resolve(word, at) {
-                    let tmp = ["/tmp/", "/private/tmp/", "/var/folders/"]
-                        .iter()
-                        .any(|t| p.starts_with(t));
-                    if tmp || roots.iter().any(|r| under(&p, r)) {
-                        roots.push(p);
-                    }
-                }
-            }
-        }
-    }
-    let mut ops: Vec<Option<String>> = Vec::new();
-    for (at, (words, _)) in commands.iter().enumerate() {
-        let has = |w: &str| words.iter().any(|x| x == w);
-        if words[0] == "rm" {
-            let operands: Vec<&String> =
-                words[1..].iter().filter(|w| !w.starts_with('-')).collect();
-            if operands.is_empty() || has("--") {
-                ops.push(None);
-            }
-            ops.extend(operands.into_iter().map(|w| resolve(w, at)));
-        }
-        if words[0] == "git" && has("branch") && has("-D") {
-            ops.push(
-                words
-                    .iter()
-                    .position(|w| w == "-C")
-                    .and_then(|c| words.get(c + 1))
-                    .and_then(|d| resolve(d, at)),
-            );
-        }
-        for word in words {
-            if AUDIT_SECRET_FILE.search_or_err(word)?.is_some() {
-                let part =
-                    word.trim_start_matches(|c: char| "<>&".contains(c) || c.is_ascii_digit());
-                ops.push(resolve(part.rsplit('=').next().unwrap_or(part), at));
-            }
-        }
-    }
-    Ok(!ops.is_empty()
-        && ops.iter().all(|op| {
-            op.as_ref()
-                .is_some_and(|p| audit_job_temp(p, job_id) || roots.iter().any(|r| under(p, r)))
-        }))
+    Ok(("low", flags.contains(&"denied").then_some("denied")))
 }
 
 /// {time, tool, flags, target} for every tool_use block in one transcript, plus severity and auto on a
 /// flagged row. main skips isSidechain lines.
-fn audit_scan(path: &Path, main: bool, job_id: &str) -> Res<Vec<Map<String, Value>>> {
+fn audit_scan(path: &Path, main: bool) -> Res<Vec<Map<String, Value>>> {
     let lines = read_lines(path, None).map_err(|e| fail(os_error(&e, Some(path)), 1))?;
     let (mut calls, mut denied) = (Vec::new(), Vec::new());
     for line in &lines {
@@ -948,7 +667,7 @@ fn audit_scan(path: &Path, main: bool, job_id: &str) -> Res<Vec<Map<String, Valu
             let row = json!({"time": stamp, "tool": name, "flags": flags, "target": target});
             let mut row = row.as_object().unwrap().clone();
             if !flags.is_empty() {
-                let (severity, auto) = audit_triage(&name, &inp, &raw, &flags, job_id)
+                let (severity, auto) = audit_triage(&name, &raw, &flags)
                     .map_err(|why| fail(format!("{}: {why}", path.display()), LIMIT))?;
                 row.insert("severity".into(), Value::from(severity));
                 if let Some(auto) = auto {
@@ -1035,7 +754,7 @@ fn audit_rows(job_id: &str) -> Res<(Vec<Map<String, Value>>, usize)> {
                     rows.push(full);
                 }
             };
-            add("main", audit_scan(&path, true, job_id)?);
+            add("main", audit_scan(&path, true)?);
             for sub in glob(&project.join(&session_id).join("subagents"), "", ".jsonl") {
                 let meta = sub.with_file_name(format!("{}.meta.json", stem(&sub)));
                 let kind = match read_text(&meta).ok().and_then(|t| loads(&t).ok()) {
@@ -1048,7 +767,7 @@ fn audit_rows(job_id: &str) -> Res<(Vec<Map<String, Value>>, usize)> {
                     .chars()
                     .map(|c| if is_audit_control(c) { '?' } else { c })
                     .collect();
-                add(&kind, audit_scan(&sub, false, job_id)?);
+                add(&kind, audit_scan(&sub, false)?);
             }
         }
     }
@@ -3735,7 +3454,7 @@ mod tests {
         }
     }
 
-    /// (sorted flags, severity, auto) for one call of job 1017-add-x by the main session or a subagent.
+    /// (sorted flags, severity, auto) for one call by the main session or a subagent.
     fn triage(
         name: &str,
         input: Value,
@@ -3745,7 +3464,7 @@ mod tests {
         let inp = input.as_object().unwrap();
         let raw = audit_target_raw(name, inp);
         let mut flags = audit_flags(name, inp, &raw, denied, main).unwrap();
-        let (severity, auto) = audit_triage(name, inp, &raw, &flags, "1017-add-x").unwrap();
+        let (severity, auto) = audit_triage(name, &raw, &flags).unwrap();
         flags.sort();
         (flags, severity, auto)
     }
@@ -3842,165 +3561,21 @@ mod tests {
     }
 
     #[test]
-    fn triage_auto_scratch() {
-        for (command, flags) in [
-            (
+    fn triage_auto_none_for_scratch_delete() {
+        assert_eq!(
+            bash(
                 "T=/tmp/factory-factory-1017-add-x; rm -rf $T/home",
-                vec!["recursive-delete"],
+                false,
+                false
             ),
-            (
-                "H=$(mktemp -d); printf 'A=1' > $H/.env; rm -rf $H",
-                vec!["recursive-delete", "secret-file"],
-            ),
-            (
-                "mkdir -p /tmp/probe1 && rm -rf /tmp/probe1/r",
-                vec!["recursive-delete"],
-            ),
-            (
-                "mkdir -p /tmp/sr && git init -q /tmp/sr/r && git -C /tmp/sr/r branch -D old",
-                vec!["branch-delete"],
-            ),
-            (
-                "rm -rf /tmp/wpdbg; mkdir /tmp/wpdbg",
-                vec!["recursive-delete"],
-            ),
-            (
-                "T=/tmp/factory-factory-1017-add-x\nrm -rf \"${T}/home\"",
-                vec!["recursive-delete"],
-            ),
-            (
-                "cd /home/u/app && rm -rf /tmp/factory-factory-1017-add-x/out && ls",
-                vec!["recursive-delete"],
-            ),
-        ] {
-            assert_eq!(
-                bash(command, false, false),
-                (flags, "low", Some("scratch")),
-                "{command}"
-            );
-        }
+            (vec!["recursive-delete"], "low", None)
+        );
         let read =
             json!({"file_path": "/var/folders/ab/cd/T/factory-factory-1017-add-x/home/.env"});
         assert_eq!(
             triage("Read", read, false, false),
-            (vec!["secret-file"], "low", Some("scratch"))
+            (vec!["secret-file"], "low", None)
         );
-    }
-
-    #[test]
-    fn triage_auto_not_scratch() {
-        let delete = || vec!["recursive-delete"];
-        for (command, flags) in [
-            ("rm -rf build", delete()),
-            ("rm -rf /tmp/factory-factory-1021-fix-y/home", delete()),
-            ("mkdir -p /tmp/p && rm -rf /tmp/p ~/app", delete()),
-            ("rm -rf $(cat list)", delete()),
-            ("rm -rf /tmp/factory-factory-1017-add-x/../../home/u", delete()),
-            ("rm -rf /tmp/other", delete()),
-            ("cd /tmp/factory-factory-1017-add-x-old && rm -rf x", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T; ls | xargs rm -rf", delete()),
-            ("rm -rf /tmp/factory-factory-1017-add-x/.*", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T $W", delete()),
-            // security review, round 1
-            ("cd ~/dev/app; cd /tmp/factory-factory-1017-add-x; cd -; rm -rf src", delete()),
-            ("cd /tmp/factory-factory-1017-add-x; pushd ~/dev/app; rm -rf src", delete()),
-            ("(cd /tmp/factory-factory-1017-add-x); rm -rf src", delete()),
-            (
-                "cd /tmp/factory-factory-1017-add-x && git --work-tree=/home/u/app reset --hard",
-                vec!["hard-reset"],
-            ),
-            (
-                "T=/tmp/factory-factory-1017-add-x; rm -rf $T; cat \"/home/u/a b/.env\"",
-                vec!["recursive-delete", "secret-file"],
-            ),
-            // code review, round 1
-            ("(cd /tmp/factory-factory-1017-add-x && make); rm -rf build", delete()),
-            ("cd /tmp/factory-factory-1017-add-x && cd - && rm -rf build", delete()),
-            ("cd /tmp/factory-factory-1017-add-x && pushd ~/app && rm -rf build", delete()),
-            ("cd /tmp/factory-factory-1017-add-x && rm -rf ~other/app", delete()),
-            (
-                "rm -rf /tmp/factory-factory-1017-add-x/out; python3 - <<'EOF'\nos.system('rm -rf ~/app')\nEOF",
-                delete(),
-            ),
-            // braces, `..` and variable bindings
-            ("rm -rf /tmp/factory-factory-1017-add-x/{..,y}/{..,y}/home/u", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T/..", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; T=/home/u; rm -rf $T", delete()),
-            ("T=/tmp/factory-factory-1017-add-x rm -rf $T/home", delete()),
-            ("rm -rf $T/home; T=/tmp/factory-factory-1017-add-x", delete()),
-            ("T=/tmp/factory-factory-1017-add-x & rm -rf $T/home", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; read T; rm -rf $T/home", delete()),
-            (
-                "T=/tmp/factory-factory-1017-add-x; for T in /home/u; do rm -rf $T; done",
-                delete(),
-            ),
-            ("T=/tmp/factory-factory-1017-add-x; T+=/../u; rm -rf $T", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; unset T; rm -rf $T/home", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; rm -rf ${T:=/home}/u", delete()),
-            ("T=/tmp/factory-factory-1017-add-x; rm -rf /home/$T", delete()),
-            ("rm -rf $HOME/app", delete()),
-            // round 2: command words outside the allowlist, and git escapes
-            (
-                "echo /home/u/app | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            (
-                "find /home/u/app -maxdepth 0 | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            ("ls ~/app | xargs rm -rf /tmp/factory-factory-1017-add-x/x", delete()),
-            (
-                "find /home/u/app -type d | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            (
-                "/bin/rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            (
-                "\\rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            (
-                "command rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            (
-                "env rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
-                delete(),
-            ),
-            ("rm -rf -- -x /tmp/factory-factory-1017-add-x/x", delete()),
-            (
-                "git -C /tmp/factory-factory-1017-add-x/r -C /home/u/app branch -D old",
-                vec!["branch-delete"],
-            ),
-            (
-                "git -C /tmp/factory-factory-1017-add-x/r -c core.worktree=/home/u/app branch -D old",
-                vec!["branch-delete"],
-            ),
-            (
-                "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=/home/u/app git -C /tmp/factory-factory-1017-add-x/r branch -D old",
-                vec!["branch-delete"],
-            ),
-            (
-                "git -C /tmp/factory-factory-1017-add-x/r reset --hard",
-                vec!["hard-reset"],
-            ),
-            (
-                "T=/tmp/factory-factory-1017-add-x; ln -s ~ $T/h; rm -rf $T/h/x",
-                delete(),
-            ),
-            (
-                "T=/tmp/factory-factory-1017-add-x; git -C $T/r config diff.external x; git -C $T/r diff; rm -rf $T/out",
-                delete(),
-            ),
-        ] {
-            assert_eq!(
-                bash(command, false, false),
-                (flags, "low", None),
-                "{command}"
-            );
-        }
         assert_eq!(
             bash(
                 "T=/tmp/factory-factory-1017-add-x; git push --force origin x; rm -rf $T",

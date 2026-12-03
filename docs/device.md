@@ -393,14 +393,7 @@ Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `
 | `flags` has `pr-merge` | the `pr-merge` pattern |
 
 - High wins over auto, so a denied force-push still reaches a person. `git commit --no-verify` stays low.
-- Every other row is `low`. Its `auto` is `denied` when `flags` has `denied`, else `scratch` when every path it touches sits under a scratch root, else none.
-- `scratch` needs every flag but `denied` to be `recursive-delete`, `branch-delete`, `hard-reset` or `secret-file`.
-- A scratch root is the job temp folder, a `factory-…-<job-id>` folder right under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/`, a variable set from `$(mktemp …)` in the same call, or a folder the same call made with `mkdir` under `/tmp/`, `/private/tmp/`, `/var/folders/` or another root.
-- A target counts only when it is an absolute path, or starts with `~/` or `$HOME/`, and has no `..`, brace, glob or other `$`. One exception: a leading `$T` or `${T}`, followed by `/` or the end, whose only binding in the call is an earlier plain `T=` set to `$(mktemp …)` or to a path in the job temp folder.
-- Every simple command, split at newline, `;`, `&&`, `||`, `|` and `&`, must be a plain `NAME=literal` or one `T=$(mktemp …)` assignment, or start with `rm`, `mkdir`, `mktemp`, `git`, `echo`, `printf`, `cat`, `ls`, `test`, `[`, `true` or `cd`. So `xargs rm`, `/bin/rm`, `\rm`, `command rm` and `env rm` are not scratch.
-- `git` must name `init`, `add`, `commit`, `clone`, `branch`, `worktree`, `log`, `status` or `diff`, with at most one `-C` and no `-c`, `--config-env`, `--work-tree` or `--git-dir`. Any `GIT_` text means not scratch. `reset` and `config` are not in the list, so a `hard-reset` row or a call that sets git config is never scratch.
-- Every `rm` operand must pass the target rule. `cd` is allowed but not tracked, so a relative target still fails.
-- The check fails closed. A relative target, a `~user` path, a subshell or `$(`, a backtick, a second binding such as `T+=` or `${T:=…}`, an odd quote, or any `python`, `node`, `perl` or `ruby` heredoc body means not scratch.
+- Every other row is `low`. Its `auto` is `denied` when `flags` has `denied`, else none. A delete in a scratch folder stays low with no `auto`, so a person acknowledges it.
 
 Flags print in this order, joined by `,`; a call with none prints `-`. Flags
 match the raw target in memory. The printed target has the home path folded to
