@@ -295,7 +295,7 @@ pub(super) fn waits_on_you(j: &Value) -> bool {
     if stage.is_some_and(|s| TERMINAL.contains(&s)) {
         return false;
     }
-    if draft_pr(j) {
+    if draft_pr(j) || snoozed(j) {
         return false;
     }
     stage == Some("needs-human")
