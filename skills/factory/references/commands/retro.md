@@ -48,8 +48,12 @@ stage-note edits that retro admit saves as restorable pipeline versions.
    stage_notes.<stage>: <summary>` line means it waits as a Pipeline proposal row in the
    dashboard Inbox, `already proposed edits[i]: <id>` means it was already open, and
    `skipped edits[i]: proposal not saved: <status> <text>` means the Worker refused it. A
+   file edit to a project off the allowlist goes the same way as
+   `factory.retro-file-proposal/1`, and its line names the file:
+   `proposed edits[i] to a person: <slug>/<name>: <summary>`. A
    `skipped edits[i].finding` line means the edit's `finding` number was not a reply finding.
-   A person undoes an edit or an approved proposal with Restore to draft in Settings, Pipeline.
+   A person undoes an edit or an approved proposal with Restore to draft in Settings, Pipeline,
+   or in Settings, Projects for a file.
    A `trial <id> opened` line means that saved stage-note edit is on trial: alternate jobs
    keep the old note until `trial settle` decides. A `skipped edits[i]: a trial is open for
    <scope> stage_notes.<stage>` line means that stage already has an open trial, and

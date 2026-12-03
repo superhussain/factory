@@ -319,23 +319,36 @@ Retro edits never change the Babysit note.
 Retro never writes `global` or a project off the autonomy allowlist. `retro admit` posts
 a stage-note edit to one of those scopes to `POST /api/pipeline/proposals` as
 `{"schema": "factory.retro-proposal/1", "run", "index", "scope", "stage", "note", "summary", "finding"}`.
+A file edit to a project off the allowlist goes to the same route as
+`{"schema": "factory.retro-file-proposal/1", "run", "index", "file", "find", "replace", "summary", "finding"}`.
 `finding` is the title of the reply finding the edit's optional `finding` number names, when
 that finding passed admission, else `null`. The Worker keeps the proposal in R2
-`pipeline-proposals.json` and writes no pipeline key. The dashboard Inbox shows it as a
-Pipeline proposal row with Approve and Deny.
+`pipeline-proposals.json` and writes no pipeline or project key. A file proposal is
+stored with `kind: "file"`; a record without `kind` is a stage note. The dashboard Inbox
+shows each as a Pipeline proposal row with Approve and Deny.
 
 | Route | Who | Effect |
 | --- | --- | --- |
-| `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal with `base_note`, the stored note now; the same id, or the same scope, stage and note, answers `added: false`; at most 20 open |
-| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each with `current`, the stored note now |
-| `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
+| `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal; a stage note keeps `base_note`, the stored note now; the same id, the same scope, stage and note, or the same file, find and replace answers `added: false`; at most 20 open from each host |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record comes as stored |
+| `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note, or the file with `find` spliced to `replace`, as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
 
 - **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
+  or `proposed edits[i] to a person: <slug>/<name>: <summary>` for a file,
   `already proposed edits[i]: <id>`, or `skipped edits[i]: proposal not saved: <status> <text>`.
   An older Worker answers 404 and the edit is skipped.
+- **File checks.** A file proposal passes the same splice and text checks as
+  `PUT /api/project-retro/<slug>/<name>`, on the stored text when posted and again on
+  approve. It needs no allowlist and no daily cap; a person's save never counts toward it.
+- **Cap.** Each bound host may hold 20 open proposals. The next answers 429
+  `retro proposal cap: 20 open from host <host>; a person decides some first`.
 - **Approve.** A note changed since the proposal answers 409; deny it and let the next retro
-  propose again. A retry after a save answers `saved: false` and drops the proposal.
-- **Undo.** Restore to draft in Settings, Pipeline, as for a retro edit.
+  propose again. A file whose `find` no longer matches once answers 409
+  `<slug>/<name> changed after retro proposed this; deny it and let the next retro propose again`.
+  A retry after a stage-note save answers `saved: false` and drops the proposal. A save that
+  throws after its write landed keeps the proposal dropped.
+- **Undo.** Restore to draft in Settings, Pipeline, as for a retro edit, or in Settings,
+  Projects for a file.
 
 ## Retro edit trials
 
@@ -433,8 +446,10 @@ when it writes the board.
 ## Retro file edits
 
 A retro reply may also carry file edits, each `{"file", "find", "replace", "summary"}`.
-`retro aggregate` records each allowlisted project's `project.md`, `notes.md`,
+`retro aggregate` records each registered project's `project.md`, `notes.md`,
 `decisions.md` and `runbook.md` under `documents`, with the current version and text.
+An edit to a project off the allowlist becomes an Inbox proposal instead; see
+[Retro pipeline proposals](#retro-pipeline-proposals).
 `retro admit` checks each edit, then sends it to `PUT /api/project-retro/<slug>/<name>`
 as `{"schema": "factory.retro-doc-edit/1", "run", "base_version", "find", "replace",
 "summary"}`. The Worker splices `find` at its one match in the stored text and saves

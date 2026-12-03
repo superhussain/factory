@@ -4176,7 +4176,7 @@ function snoozeStamp(ms) {
 let proposals = [];
 let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
-const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
+const proposalOpen = new Set();  // proposal ids whose Show the note or Show the change is open, kept across redraws
 const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
 const flagBusy = new Set();  // auditFlagRowKey values with an Acknowledge in flight
 
@@ -4328,13 +4328,22 @@ function renderInboxPage() {
         (retroJobStatus(flag.job).href ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
-      const slug = p.scope.slice('projects/'.length);
+      const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';
       title = p.summary;
-      meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage]
-        .concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
-      extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
-        '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '><summary>Show the note</summary><dl>' +
-        '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      if (p.kind === 'file') {
+        const [slug, name] = p.file.split('/');
+        meta = [projectName({ project: slug }), 'File: ' + name];
+        extra = '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
+          details + '<summary>Show the change</summary><dl>' +
+          '<dt>Find</dt><dd>' + esc(p.find) + '</dd><dt>Replace with</dt><dd>' + esc(p.replace || '(empty)') + '</dd></dl></details>';
+      } else {
+        const slug = p.scope.slice('projects/'.length);
+        meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage];
+        extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
+          details + '<summary>Show the note</summary><dl>' +
+          '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      }
+      meta = meta.concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
       actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
         '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
     } else if (item) {
@@ -4551,9 +4560,10 @@ async function inboxProposalDecide(id, decision, button) {
     });
     if (r.status === 200 && !r.redirected) {
       const a = await r.json();
+      const file = proposals.find((p) => p.id === id)?.kind === 'file';
       proposals = proposals.filter((p) => p.id !== id);
-      message = decision === 'deny' ? 'Denied. The pipeline did not change.'
-        : (a.saved ? 'Saved ' : 'Already saved as ') + a.scope + ' pipeline version ' + a.version + '.';
+      message = decision === 'deny' ? (file ? 'Denied. The file did not change.' : 'Denied. The pipeline did not change.')
+        : (a.saved ? 'Saved ' : 'Already saved as ') + (file ? a.file + ' version ' : a.scope + ' pipeline version ') + a.version + '.';
     } else {
       message = await r.text();
       refused = true;
