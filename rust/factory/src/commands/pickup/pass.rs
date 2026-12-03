@@ -320,6 +320,18 @@ pub(super) fn pickup_pass(
         &mut settings,
         dry,
     )?;
+    let mut statuses = None;
+    let sent = approved_send_pass(
+        io,
+        home,
+        &data,
+        device,
+        minutes,
+        &paths,
+        &mut settings,
+        dry,
+        &mut statuses,
+    )?;
     if !dry && taken >= limit {
         return Ok(());
     }
@@ -327,7 +339,7 @@ pub(super) fn pickup_pass(
         .iter()
         .filter(|j| {
             (get_str(j, "stage") == Some(IDEA) || approved_start(j) || moved_here(j, device))
-                && safe_id(j).is_some()
+                && safe_id(j).is_some_and(|id| !sent.iter().any(|s| s == id))
         })
         .collect();
     jobs.sort_by_key(|j| !prioritized(j));
@@ -536,6 +548,12 @@ pub(super) fn pickup_pass(
                         Some(slot) => slot.1 += 1,
                         None => would.push((slug.clone(), 1)),
                     }
+                    if let (true, Ok(Some((agent, _)))) =
+                        (starts.contains(&id), ready_agent(j, &mut statuses))
+                    {
+                        outln!(io, "would send {id} {slug} to agent {agent}");
+                        continue;
+                    }
                     let entry = Entry {
                         id: id.clone(),
                         project: slug.clone(),
@@ -564,7 +582,7 @@ pub(super) fn pickup_pass(
     let Some(route) = route.clone() else {
         return Ok(());
     };
-    let skip_ids: Vec<String> = holds.keys().cloned().collect();
+    let mut skip_ids: Vec<String> = holds.keys().cloned().chain(sent).collect();
     let mut launches = taken;
     while launches < limit {
         let mut picked = Vec::new();
@@ -589,6 +607,33 @@ pub(super) fn pickup_pass(
         let j = jobs_of(&data)
             .iter()
             .find(|x| get_str(x, "id") == Some(entry.id.as_str()));
+        let ready = match j {
+            Some(j) if starts.contains(&entry.id) => ready_agent(j, &mut statuses),
+            _ => Ok(None),
+        };
+        if let (Some(j), Ok(Some((agent, idle)))) = (j, ready) {
+            let (id, tag) = (&entry.id, &entry.session);
+            if paseo_send(
+                &agent,
+                &launch_prompt(&format!("/factory recover {id} --session {tag}")),
+            ) {
+                outln!(
+                    io,
+                    "sent {id} {} to agent {agent} session {tag}",
+                    entry.project
+                );
+                record_launch(io, home, id, sent_row(j, tag, "orchestrator"));
+                skip_ids.push(id.clone());
+                continue;
+            }
+            if idle {
+                errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; the next run retries");
+                release_pickup_claim(home, id, device, tag)?;
+                skip_ids.push(id.clone());
+                continue;
+            }
+            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; launching a new session");
+        }
         let (arm, given) = job_given(j, &entry);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &given.provider, &given.model);

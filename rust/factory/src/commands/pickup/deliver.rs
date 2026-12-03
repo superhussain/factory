@@ -25,6 +25,167 @@ pub(super) fn linked_agent(
     (Some(agent), state)
 }
 
+/// The linked agent that may take a send and whether it is idle (else closed), None when the job
+/// has no linked agent here, or the skip reason when its agent can't take one.
+pub(super) fn ready_agent(
+    j: &Value,
+    statuses: &mut Option<Option<Vec<(Value, Value)>>>,
+) -> Result<Option<(String, bool)>, String> {
+    let (Some(agent), state) = linked_agent(j, statuses) else {
+        return Ok(None);
+    };
+    match state.as_deref() {
+        None | Some("foreign") => Ok(None),
+        Some("unanswered") => Err("paseo ls failed".into()),
+        Some("closed") => Ok(Some((agent, false))),
+        Some("idle") => match awaits_permission(&agent) {
+            Some(false) => Ok(Some((agent, true))),
+            Some(true) => Err(format!("agent {agent} waits at a permission dialog")),
+            None => Err(format!("agent {agent} permission state unknown")),
+        },
+        Some(other) => Err(format!("agent {agent} is {other}")),
+    }
+}
+
+/// Send each approved start whose linked agent holds its claim to that agent, and print a skip
+/// line for each whose linked agent can't take a send. Returns those ids; pickup_pass leaves
+/// them out.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn approved_send_pass(
+    io: &mut Io,
+    home: &Path,
+    data: &Value,
+    device: &str,
+    minutes: u32,
+    paths: &[(String, String)],
+    settings: &mut Cache,
+    dry: bool,
+    statuses: &mut Option<Option<Vec<(Value, Value)>>>,
+) -> Res<Vec<String>> {
+    let all = jobs_of(data);
+    let mut acted = Vec::new();
+    for j in all.iter().filter(|j| approved_start(j)) {
+        let (Some(id), Some(project), Some(agent)) = (
+            safe_id(j),
+            get_str(j, "project").filter(|p| !p.is_empty()),
+            paseo_agent(j),
+        ) else {
+            continue;
+        };
+        if gated(j)
+            || paused(j)
+            || closing(j)
+            || tracer_building(j)
+            || waiting_until(j).is_some()
+            || waiting_on(j, all).is_some()
+            || pickup_reason(io, home, project, paths, settings, device, dry)?.is_some()
+        {
+            continue;
+        }
+        let claim = claims::blocking(Some(j), device, "", minutes)?;
+        let own = claim.as_ref().is_some_and(|c| {
+            get_str(c, "device") == Some(device) && paseo_claimed(home, id, &agent)
+        });
+        if claim.is_some() && !own {
+            continue;
+        }
+        let (agent, idle) = match ready_agent(j, statuses) {
+            Ok(Some(ready)) if own => ready,
+            Ok(_) => continue,
+            Err(why) => {
+                outln!(io, "skip {id} {project}: {why}");
+                acted.push(id.to_string());
+                continue;
+            }
+        };
+        acted.push(id.to_string());
+        if dry {
+            outln!(io, "would send {id} {project} to agent {agent}");
+            continue;
+        }
+        let tag = get_str(claim.as_ref().unwrap(), "session").unwrap_or_default();
+        if paseo_send(
+            &agent,
+            &launch_prompt(&format!("/factory recover {id} --session {tag}")),
+        ) {
+            outln!(io, "sent {id} {project} to agent {agent} session {tag}");
+            record_launch(io, home, id, sent_row(j, tag, "orchestrator"));
+        } else if idle {
+            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; the next run retries");
+        } else {
+            errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; launching a new session");
+            recover_launch(io, home, j, device, paths, tag)?;
+        }
+    }
+    Ok(acted)
+}
+
+/// Launch /factory recover for an approved start under the claim tag it already holds.
+fn recover_launch(
+    io: &mut Io,
+    home: &Path,
+    j: &Value,
+    device: &str,
+    paths: &[(String, String)],
+    tag: &str,
+) -> Res<()> {
+    let id = get_str(j, "id").unwrap();
+    let Some(route) = pick_route(home)? else {
+        outln!(io, "{}", no_route_line(home)?);
+        return Ok(());
+    };
+    let project = get_str(j, "project").unwrap();
+    let entry = Entry {
+        id: id.into(),
+        project: project.into(),
+        repo_path: lookup(paths, project).unwrap().into(),
+        session: tag.into(),
+    };
+    let given = Given::new(
+        &entry,
+        route_values(&route),
+        launch_prompt(&format!("/factory recover {id} --session {tag}")),
+    );
+    let argv = launcher_argv(&route_launcher(home, &route)?, &given);
+    let env = launch_env(&given, &route.provider, &route.model);
+    let (ok, detail, log_path, wks) = launch_job(
+        home,
+        &entry,
+        &route.name,
+        &argv,
+        &env,
+        paseo_agent(j).as_deref(),
+    )?;
+    if ok {
+        outln!(
+            io,
+            "launched {id} {project} on {} session {tag}{}",
+            route.name,
+            in_workspace_tail(&wks)
+        );
+        record_launch(
+            io,
+            home,
+            id,
+            delivered(launch_row(&given, &argv, tag), &wks),
+        );
+        return Ok(());
+    }
+    let mut release = || release_pickup_claim(home, id, device, tag);
+    launch_failed(
+        io,
+        home,
+        &route.name,
+        id,
+        &detail.unwrap_or_default(),
+        &log_path,
+        &mut release,
+        false,
+        false,
+        None,
+    )
+}
+
 /// The JSON rows a paseo listing prints, or None when paseo can't answer.
 fn paseo_rows(args: &[&str]) -> Option<Vec<Value>> {
     let exe = paseo_bin()?;
