@@ -27,6 +27,7 @@ use tungstenite::{HandshakeError, Message, WebSocket};
 
 use crate::cli::Call;
 use crate::commands::daemon_catch_up;
+use crate::commands::daemon_fast::FastLane;
 use crate::commands::job_sync;
 use crate::commands::mirror::{self, Mirror};
 use crate::shared::conf::read_conf;
@@ -240,12 +241,21 @@ fn run(home: &Path) -> Res<()> {
         Box::new(move |msg| log_line(&poller_home, msg)),
     );
     let mut heart = crate::commands::heartbeat::Heart::default();
+    let fast = {
+        let (exe, home) = (exe.clone(), home.clone());
+        FastLane::new(move || {
+            log_line(&home, "pickup actions (changed board.json)");
+            let (code, _, _) = run_pickup(&exe, &home, signal_stop, true);
+            log_line(&home, &format!("pickup actions exited {code}"));
+        })
+    };
     serve(
         &url,
         &headers,
         &LIVE,
         &home.join(".env"),
         Some(board),
+        Some(fast.clone()),
         signal_stop,
         &|msg| {
             log_line(&home, msg);
@@ -264,7 +274,7 @@ fn run(home: &Path) -> Res<()> {
             }
             let _ = std::fs::write(lock_dir(&home).join(LAST_PASS_FILE), now() + "\n");
             heart.before_pass(&home, &|msg| log_line(&home, msg));
-            let (code, stopped, launched) = run_pickup(&exe, &home, signal_stop);
+            let (code, stopped, launched) = run_pickup(&exe, &home, signal_stop, false);
             log_line(&home, &format!("pickup exited {code}"));
             if !terminal {
                 eprintln!("{} pickup exited {code}", now());
@@ -284,6 +294,7 @@ fn run(home: &Path) -> Res<()> {
             }
         },
     );
+    fast.wait();
     mirror::unlisten(&home);
     if let Some(syncer) = syncer {
         let _ = syncer.join();
@@ -623,6 +634,7 @@ fn read_loop(
     stop: Stop,
     tx: Sender<Event>,
     board: Option<Arc<Mirror>>,
+    fast: Option<FastLane>,
 ) {
     let mut retry = board.as_ref().and_then(|b| {
         b.connected();
@@ -707,6 +719,11 @@ fn read_loop(
                 b.closed();
             }
         }
+        if let (Some(fast), Event::Changed(key)) = (&fast, &event) {
+            if key == "board.json" {
+                fast.kick();
+            }
+        }
         if tx.send(event).is_err() || closed {
             return;
         }
@@ -728,6 +745,7 @@ fn serve(
     t: &Timing,
     env_file: &Path,
     board: Option<Arc<Mirror>>,
+    fast: Option<FastLane>,
     stop: Stop,
     log: &dyn Fn(&str),
     agents: &dyn Fn() -> Option<Vec<String>>,
@@ -774,8 +792,8 @@ fn serve(
         let opened = t.clock.now();
         let (tx, rx) = mpsc::channel();
         let timing = *t;
-        let reader_board = board.clone();
-        std::thread::spawn(move || read_loop(socket, &timing, stop, tx, reader_board));
+        let (reader_board, reader_fast) = (board.clone(), fast.clone());
+        std::thread::spawn(move || read_loop(socket, &timing, stop, tx, reader_board, reader_fast));
         let mut pending = Some((opened, "connect".to_string()));
         let reason = loop {
             if let Some(signal) = stop() {
@@ -923,16 +941,17 @@ fn log_line(home: &Path, msg: &str) {
     }
 }
 
-/// Runs `exe --home <home> pickup` with its output appended to the day log, and returns (exit
+/// Runs `exe --home <home> pickup`, with `--actions` when actions, with its output appended to the day log, and returns (exit
 /// code, whether a stop signal came while it ran, how many jobs it launched). On a stop signal it
 /// logs `daemon: stopped (<signal>)`, gives the child CHILD_GRACE to finish, then kills it.
-fn run_pickup(exe: &Path, home: &Path, stop: Stop) -> (i32, bool, usize) {
+fn run_pickup(exe: &Path, home: &Path, stop: Stop, actions: bool) -> (i32, bool, usize) {
     let child = day_log(home).and_then(|(log, path)| {
         let start = log.metadata()?.len();
         let child = Command::new(exe)
             .arg("--home")
             .arg(home)
             .arg("pickup")
+            .args(actions.then_some("--actions"))
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log)
@@ -973,7 +992,7 @@ fn run_pickup(exe: &Path, home: &Path, stop: Stop) -> (i32, bool, usize) {
     }
 }
 
-fn lock_dir(home: &Path) -> std::path::PathBuf {
+pub(crate) fn lock_dir(home: &Path) -> std::path::PathBuf {
     home.join("logs").join("daemon")
 }
 
@@ -1229,12 +1248,14 @@ mod tests {
     /// Runs `serve` on its own thread with t on a fake clock until `passes` passes have started.
     /// Returns the driver, and the thread, which returns the passes' reasons. The passes counted
     /// from 1 in `launching` report a launch.
+    #[allow(clippy::too_many_arguments)]
     fn drive(
         home: &Path,
         origin: &str,
         passes: usize,
         t: Timing,
         board: Option<Arc<Mirror>>,
+        fast: Option<FastLane>,
         agents: impl Fn() -> Option<Vec<String>> + Send + 'static,
         launching: &'static [usize],
     ) -> (Driver, std::thread::JoinHandle<Vec<String>>) {
@@ -1250,6 +1271,7 @@ mod tests {
                 &t,
                 &home.join(".env"),
                 board,
+                fast,
                 no_stop,
                 &|msg| {
                     log_line(&home, msg);
@@ -1355,6 +1377,7 @@ mod tests {
             t,
             &home.join(".env"),
             None,
+            None,
             no_stop,
             &|msg| log_line(home, msg),
             agents,
@@ -1391,7 +1414,7 @@ mod tests {
             3..=6 => Some(vec!["a1".into(), "a2".into(), "a3".into()]),
             _ => Some(vec!["a2".into(), "a3".into()]),
         };
-        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, agents, &[]);
+        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, None, agents, &[]);
         let start = *d.clock.lock().unwrap();
         let _socket = sockets.recv().unwrap();
         d.advance_until("pickup pass (connect)");
@@ -1417,7 +1440,7 @@ mod tests {
             counted.fetch_add(1, Ordering::SeqCst);
             Some(Vec::new())
         };
-        let (d, serving) = drive(&home, &origin, 3, t, None, agents, &[1]);
+        let (d, serving) = drive(&home, &origin, 3, t, None, None, agents, &[1]);
         let _socket = sockets.recv().unwrap();
         d.advance_until("pickup pass (connect)");
         d.advance_until("pickup pass (room left)");
@@ -1484,7 +1507,7 @@ mod tests {
             fallback: Duration::from_millis(300),
             ..DRIVEN
         };
-        let (d, serving) = drive(&home, origin, 2, t, None, || None, &[]);
+        let (d, serving) = drive(&home, origin, 2, t, None, None, || None, &[]);
         let start = *d.clock.lock().unwrap();
         d.advance_until("pickup pass (fallback)");
         d.advance_until("pickup pass (fallback)");
@@ -1535,7 +1558,7 @@ mod tests {
             fallback: Duration::from_millis(1500),
             ..DRIVEN
         };
-        let (d, serving) = drive(&home, &origin, 3, t, None, || None, &[1]);
+        let (d, serving) = drive(&home, &origin, 3, t, None, None, || None, &[1]);
         let start = *d.clock.lock().unwrap();
         let _socket = sockets.recv().unwrap();
         d.advance_until("pickup pass (connect)");
@@ -1637,7 +1660,7 @@ mod tests {
     fn burst_runs_one_pass() {
         let (origin, _, sockets) = held();
         let home = home("burst", &origin);
-        let (d, serving) = drive(&home, &origin, 3, DRIVEN, None, || None, &[]);
+        let (d, serving) = drive(&home, &origin, 3, DRIVEN, None, None, || None, &[]);
         let mut socket = sockets.recv().unwrap();
         d.advance_until("pickup pass (connect)");
         for _ in 0..5 {
@@ -1656,13 +1679,58 @@ mod tests {
         );
     }
 
+    /// A board.json frame starts the fast lane at once while a pass still runs; a backlog.md frame
+    /// starts none.
+    #[test]
+    fn fast_lane_runs_while_a_pass_runs() {
+        let (origin, _, sockets) = held();
+        let home = home("fast", &origin);
+        let (ran, runs) = mpsc::channel();
+        let fast = FastLane::new({
+            let home = home.clone();
+            move || {
+                log_line(&home, "pickup actions (changed board.json)");
+                ran.send(()).unwrap();
+                log_line(&home, "pickup actions exited 0");
+            }
+        });
+        let headers = access_headers(&home, &origin).unwrap();
+        let mut seen = Vec::new();
+        serve(
+            &host_url(&origin),
+            &headers,
+            &DRIVEN,
+            &home.join(".env"),
+            None,
+            Some(fast.clone()),
+            no_stop,
+            &|msg| log_line(&home, msg),
+            &|| None,
+            &mut |reason| {
+                seen.push(reason.to_string());
+                let mut socket = sockets.recv().unwrap();
+                send(&mut socket, BACKLOG);
+                send(&mut socket, BOARD);
+                runs.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+                ControlFlow::Break(())
+            },
+        );
+        fast.wait();
+        assert_eq!(seen, ["connect"]);
+        let log = log_text(&home);
+        let at = |line: &str| log.find(line).unwrap_or_else(|| panic!("{line}: {log}"));
+        assert!(at(" pickup pass (connect)\n") < at(" pickup actions (changed board.json)\n"));
+        assert!(!log.contains("pickup pass (changed"), "{log}");
+    }
+
     /// A rows frame is a board write, so it starts a pass like a changed frame; an unknown frame
     /// is logged by length only.
     #[test]
     fn rows_frame_runs_a_pass() {
         let (origin, _, sockets) = held();
         let home = home("rows", &origin);
-        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, || None, &[]);
+        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, None, || None, &[]);
         let mut socket = sockets.recv().unwrap();
         send(&mut socket, OTHER);
         d.wait_for(&format!("frame ignored ({} bytes)", OTHER.len()));
@@ -1691,7 +1759,16 @@ mod tests {
         let (origin, _, sockets) = held();
         let home = home("mirror", &api_origin);
         let board = Mirror::new(&home);
-        let (d, serving) = drive(&home, &origin, 3, DRIVEN, Some(board.clone()), || None, &[]);
+        let (d, serving) = drive(
+            &home,
+            &origin,
+            3,
+            DRIVEN,
+            Some(board.clone()),
+            None,
+            || None,
+            &[],
+        );
         let mut socket = sockets.recv().unwrap();
         d.wait_for("mirror: fetched the board (1 jobs)");
         d.advance_until("pickup pass (connect)");
@@ -1737,7 +1814,7 @@ mod tests {
     fn close_reconnects_with_a_connect_pass() {
         let (origin, seen, sockets) = held();
         let home = home("close", &origin);
-        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, || None, &[]);
+        let (d, serving) = drive(&home, &origin, 2, DRIVEN, None, None, || None, &[]);
         let mut first = sockets.recv().unwrap();
         d.advance_until("pickup pass (connect)");
         first.close(None).unwrap();
@@ -1769,7 +1846,7 @@ mod tests {
             silence: TEST.silence,
             ..DRIVEN
         };
-        let (d, serving) = drive(&home, &origin, 2, t, None, || None, &[]);
+        let (d, serving) = drive(&home, &origin, 2, t, None, None, || None, &[]);
         let mut socket = sockets.recv().unwrap();
         socket
             .get_ref()
@@ -1933,8 +2010,13 @@ mod tests {
         let exe = home.join("fake-factory");
         std::fs::write(&exe, "#!/bin/sh\necho \"args: $*\"\nexit 7\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(run_pickup(&exe, &home, no_stop), (7, false, 0));
+        assert_eq!(run_pickup(&exe, &home, no_stop, false), (7, false, 0));
         assert!(log_text(&home).contains(&format!("args: --home {} pickup\n", home.display())));
+        assert_eq!(run_pickup(&exe, &home, no_stop, true), (7, false, 0));
+        assert!(log_text(&home).contains(&format!(
+            "args: --home {} pickup --actions\n",
+            home.display()
+        )));
         let dir = home.join("logs").join("daemon");
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -1949,8 +2031,8 @@ mod tests {
             "#!/bin/sh\necho 'launched 1 alpha on primary session abc'\necho 'skip 2 alpha: paused'\n",
         )
         .unwrap();
-        assert_eq!(run_pickup(&exe, &home, no_stop), (0, false, 1));
-        assert_eq!(run_pickup(&exe, &home, no_stop), (0, false, 1));
+        assert_eq!(run_pickup(&exe, &home, no_stop, false), (0, false, 1));
+        assert_eq!(run_pickup(&exe, &home, no_stop, false), (0, false, 1));
     }
 
     /// A bare connection, as another test makes when it probes a port it freed, does not use up
@@ -2037,7 +2119,7 @@ mod tests {
         let socket = connect(&host_url(&origin), &[], &t, Path::new(".env")).unwrap();
         let mut server = sockets.recv().unwrap();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || read_loop(socket, &t, no_stop, tx, None));
+        std::thread::spawn(move || read_loop(socket, &t, no_stop, tx, None, None));
         send(&mut server, OTHER);
         assert!(matches!(rx.recv(), Ok(Event::Ignored(_))));
         *clock.lock().unwrap() += t.silence - Duration::from_millis(1);
@@ -2113,6 +2195,7 @@ mod tests {
             &headers,
             &TEST,
             &home.join(".env"),
+            None,
             None,
             no_stop,
             &|msg| log_line(&home, msg),

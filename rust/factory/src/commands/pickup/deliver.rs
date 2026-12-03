@@ -401,3 +401,22 @@ pub(super) fn sent_row(job: &Value, tag: &str, role: &str) -> Value {
     row["delivery"] = "sent".into();
     row
 }
+
+/// `<home>/logs/daemon/actions.lock`, held until the file drops, so a pass and an `--actions` run
+/// never act on the board at once. Blocks while the other holds it.
+pub(super) fn actions_lock(home: &Path) -> Res<fs::File> {
+    let dir = daemon::lock_dir(home);
+    let path = dir.join("actions.lock");
+    let file = fs::create_dir_all(&dir)
+        .and_then(|_| {
+            fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+        })
+        .map_err(|e| fail(os_error(&e, Some(&path)), 1))?;
+    file.lock()
+        .map_err(|e| fail(os_error(&e, Some(&path)), 1))?;
+    Ok(file)
+}

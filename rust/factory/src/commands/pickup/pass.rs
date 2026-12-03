@@ -223,6 +223,7 @@ pub(super) fn pickup_pass(
     device: &str,
     minutes: u32,
     dry: bool,
+    actions: bool,
     limit: usize,
     cap: Option<usize>,
     data: Option<Value>,
@@ -236,47 +237,57 @@ pub(super) fn pickup_pass(
         Some(data) => data,
         None => read_board(home)?,
     };
-    let stalls = read_stalls(home)?;
+    let stalls = if actions { None } else { read_stalls(home)? };
     let mut settings: HashMap<String, Settings> = HashMap::new();
     let adapter = stalls.as_ref().map(|s| s.0.clone());
-    move_stop_pass(
-        io,
-        home,
-        &mut data,
-        device,
-        &paths,
-        &mut settings,
-        dry,
-        adapter.as_deref(),
-    )?;
-    session_stop_pass(io, home, &mut data, device, dry)?;
-    let handled = pr_sync_pass(
-        io,
-        home,
-        &mut data,
-        device,
-        minutes,
-        &paths,
-        &mut settings,
-        dry,
-    )?;
-    needs_human_recheck_pass(io, home, &mut data, device, dry, &handled)?;
-    autonomy_hold_pass(io, home, &mut data, dry)?;
-    close_pass(io, home, &mut data, device, minutes, dry)?;
-    close_cleanup_pass(io, home, &mut data, device, &paths, &mut settings, dry)?;
+    if !actions {
+        move_stop_pass(
+            io,
+            home,
+            &mut data,
+            device,
+            &paths,
+            &mut settings,
+            dry,
+            adapter.as_deref(),
+        )?;
+        session_stop_pass(io, home, &mut data, device, dry)?;
+        let handled = pr_sync_pass(
+            io,
+            home,
+            &mut data,
+            device,
+            minutes,
+            &paths,
+            &mut settings,
+            dry,
+        )?;
+        needs_human_recheck_pass(io, home, &mut data, device, dry, &handled)?;
+        autonomy_hold_pass(io, home, &mut data, dry)?;
+        close_pass(io, home, &mut data, device, minutes, dry)?;
+        close_cleanup_pass(io, home, &mut data, device, &paths, &mut settings, dry)?;
+    }
+    // A --actions run took the lock before its board read.
+    let _lock = if dry || actions {
+        None
+    } else {
+        Some(actions_lock(home)?)
+    };
     priority_nudge_pass(io, home, &mut data, device, dry)?;
-    idle_watch_pass(io, home, &mut data, device, dry)?;
-    token_cap_pass(io, home, &mut data, device, dry)?;
-    auto_babysit_pass(
-        io,
-        home,
-        &mut data,
-        device,
-        minutes,
-        &paths,
-        &mut settings,
-        dry,
-    )?;
+    if !actions {
+        idle_watch_pass(io, home, &mut data, device, dry)?;
+        token_cap_pass(io, home, &mut data, device, dry)?;
+        auto_babysit_pass(
+            io,
+            home,
+            &mut data,
+            device,
+            minutes,
+            &paths,
+            &mut settings,
+            dry,
+        )?;
+    }
     babysit_pass(
         io,
         home,
@@ -300,16 +311,18 @@ pub(super) fn pickup_pass(
         )?,
         None => 0,
     };
-    deny_notes_pass(
-        io,
-        home,
-        &mut data,
-        device,
-        minutes,
-        &paths,
-        &mut settings,
-        dry,
-    )?;
+    if !actions {
+        deny_notes_pass(
+            io,
+            home,
+            &mut data,
+            device,
+            minutes,
+            &paths,
+            &mut settings,
+            dry,
+        )?;
+    }
     resolve_pass(
         io,
         home,
@@ -337,6 +350,7 @@ pub(super) fn pickup_pass(
         .filter(|j| {
             (get_str(j, "stage") == Some(IDEA) || approved_start(j) || moved_here(j, device))
                 && safe_id(j).is_some_and(|id| !sent.iter().any(|s| s == id))
+                && (!actions || action_row(j, device))
         })
         .collect();
     jobs.sort_by_key(|j| !prioritized(j));
@@ -410,19 +424,19 @@ pub(super) fn pickup_pass(
     holds.extend(backpressure_holds(home, &jobs, &waiting, &runnable)?);
     holds.extend(daily_cap_holds(io, home, device, &jobs, &runnable, dry)?);
     let skip = |j: &Value| base[&id_of(j)].is_some() || holds.contains_key(&id_of(j));
-    let actions: Vec<&Value> = jobs
+    let rows: Vec<&Value> = jobs
         .iter()
         .copied()
         .filter(|j| action_row(j, device))
         .collect();
     if !dry {
-        for j in &actions {
+        for j in &rows {
             if let Some(line) = base[&id_of(j)].as_ref().or(holds.get(&id_of(j))) {
                 outln!(io, "{line}");
             }
         }
     }
-    let actions: Vec<&Value> = actions.into_iter().filter(|j| !skip(j)).collect();
+    let rows: Vec<&Value> = rows.into_iter().filter(|j| !skip(j)).collect();
 
     let mut eligible: Vec<String> = Vec::new();
     for j in &jobs {
@@ -443,15 +457,7 @@ pub(super) fn pickup_pass(
     }
     let limit_reached = |_: &str| "launch limit reached".to_string();
     if !dry && taken >= limit {
-        wait_lines(
-            io,
-            &actions,
-            &[],
-            &eligible,
-            &settings,
-            device,
-            &limit_reached,
-        );
+        wait_lines(io, &rows, &[], &eligible, &settings, device, &limit_reached);
         return Ok(());
     }
 
@@ -569,10 +575,14 @@ pub(super) fn pickup_pass(
     }
     let Some(route) = route.clone() else {
         let no_route = |_: &str| "no route".to_string();
-        wait_lines(io, &actions, &[], &eligible, &settings, device, &no_route);
+        wait_lines(io, &rows, &[], &eligible, &settings, device, &no_route);
         return Ok(());
     };
     let mut skip_ids: Vec<String> = holds.keys().cloned().chain(sent).collect();
+    if actions {
+        let others = jobs_of(&data).iter().filter(|j| !action_row(j, device));
+        skip_ids.extend(others.filter_map(safe_id).map(String::from));
+    }
     // Ids this loop acted on, and the project of each claim it made.
     let (mut done, mut claimed) = (Vec::<String>::new(), Vec::<String>::new());
     let mut launches = taken;
@@ -611,7 +621,7 @@ pub(super) fn pickup_pass(
                     "not picked this run".to_string()
                 }
             };
-            wait_lines(io, &actions, &done, &eligible, &settings, device, &cap_full);
+            wait_lines(io, &rows, &done, &eligible, &settings, device, &cap_full);
             return Ok(());
         };
         done.push(entry.id.clone());
@@ -657,7 +667,7 @@ pub(super) fn pickup_pass(
     }
     wait_lines(
         io,
-        &actions,
+        &rows,
         &done,
         &eligible,
         &settings,

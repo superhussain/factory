@@ -13927,3 +13927,139 @@ mod action_lines_test {
         fx.job(id)["claim"]["session"].as_str().unwrap().to_string()
     }
 }
+
+mod actions_test {
+    use super::*;
+
+    fn launched_start(out: &str) -> bool {
+        launched_only(out, APPROVED)
+    }
+
+    #[test]
+    fn actions_skips_upkeep() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([approved(json!({"paseo": null}))]));
+        fx.set_fakes(|f| {
+            f.report_status = Some(Rc::new(|_, _, _, _| panic!("report_status ran")));
+            f.backlog_triage_pass = Some(Rc::new(|_| panic!("backlog triage ran")));
+            f.tracer_follow_pass = Some(Rc::new(|_| panic!("tracer follow ran")));
+            f.tracer_build_pass = Some(Rc::new(|_, _| panic!("tracer build ran")));
+            f.orphan_pickup_scan = Some(Rc::new(|_| panic!("orphan scan ran")));
+            f.outcomes_pickup_record = Some(Rc::new(|_| panic!("outcomes record ran")));
+            f.retro_push = Some(Rc::new(|| panic!("retro push ran")));
+            f.audit_push = Some(Rc::new(|_| panic!("audit push ran")));
+            f.retro_catchup_due = Some(Rc::new(|_, _| panic!("retro catch-up ran")));
+            f.auto_babysit_pass = Some(Rc::new(|_, _| panic!("auto-babysit ran")));
+        });
+        let (code, out, err) = fx.pickup(&["--actions", "--triage-now"]);
+        assert_eq!(code, 2, "{out}{err}");
+        let (code, out, err) = fx.pickup(&["--actions"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_start(&out), "{out}");
+        assert!(!fx.home.join("backlog-triage-sweep.json").exists());
+    }
+
+    #[test]
+    fn actions_launches_approved_start() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([
+            idea("010-alpha", "alpha", json!({})),
+            approved(json!({"paseo": null}))
+        ]));
+        let (code, out, err) = fx.pickup(&["--actions", "--limit", "2", "--max-inflight", "2"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_start(&out), "{out}");
+        assert_eq!(fx.launched().len(), 1);
+        assert!(fx.job("010-alpha").get("claim").is_none());
+        fx.jobs(json!([
+            idea("010-alpha", "alpha", json!({})),
+            approved(json!({"paseo": null}))
+        ]));
+        let (code, out, _) = fx.pickup(&["--dry-run", "--actions", "--limit", "2"]);
+        assert_eq!(code, 0);
+        assert!(!out.contains("010-alpha"), "{out}");
+        assert!(
+            out.starts_with(&format!("would launch {APPROVED} alpha on primary")),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn actions_launches_babysit() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(false))));
+        fx.jobs(json!([babysat("042-sample-export", "alpha", json!({}))]));
+        let (code, out, err) = fx.pickup(&["--actions"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        let tag = fx.job("042-sample-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            out,
+            format!("launched babysit 042-sample-export alpha on primary session {tag}\n")
+        );
+    }
+
+    #[test]
+    fn actions_flags_and_halt() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([approved(json!({"paseo": null}))]));
+        for args in [
+            &["--actions", "--triage-now"][..],
+            &["--triage-now", "--actions"],
+        ] {
+            assert_eq!(
+                fx.pickup(args),
+                out_err(
+                    2,
+                    "",
+                    &format!("{USAGE_PICKUP}; --actions cannot run with --triage-now\n")
+                ),
+                "{args:?}"
+            );
+        }
+        assert_eq!(
+            fx.pickup(&["--actions", "--actions"]),
+            out_err(2, "", &format!("{USAGE_PICKUP}\n"))
+        );
+        fx.state.borrow_mut().halt = Some(json!({"halted": true, "reason": "Synthetic stop", "by_kind": "person", "at": "2026-11-22T10:00:00Z"}).to_string());
+        assert_eq!(
+            fx.pickup(&["--actions"]),
+            out_err(
+                0,
+                "",
+                "pickup launches nothing; factory stopped by a person at 2026-11-22T10:00:00Z: Synthetic stop\n"
+            )
+        );
+        assert!(fx.launched().is_empty());
+        assert!(fx.puts().is_empty());
+    }
+
+    #[test]
+    fn actions_lock_waits() {
+        for args in [&["--actions"][..], &[]] {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([approved(json!({"paseo": null}))]));
+            let (taken, held) = std::sync::mpsc::channel();
+            let home = fx.home.clone();
+            let holder = std::thread::spawn(move || {
+                let _lock = actions_lock(&home).unwrap();
+                taken.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(500));
+            });
+            held.recv().unwrap();
+            let start = Instant::now();
+            let (code, out, err) = fx.pickup(args);
+            assert!(start.elapsed() >= Duration::from_millis(500), "{args:?}");
+            assert_eq!((code, err.as_str()), (0, ""), "{args:?}");
+            assert!(launched_start(&out), "{args:?} {out}");
+            holder.join().unwrap();
+        }
+    }
+}
