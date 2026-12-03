@@ -424,6 +424,19 @@ mod tests {
         assert_eq!(git(Path::new("/"), &["rev-parse", "--no-such-flag"]), "");
     }
 
+    #[test]
+    fn touches_files_skips_tree_diffs() {
+        assert!(touches_files(&["diff", "--name-only", "a^1", "a"]));
+        assert!(!touches_files(&[
+            "diff-tree",
+            "-r",
+            "-M",
+            "--name-only",
+            "a^1",
+            "a"
+        ]));
+    }
+
     /// git with a fixed identity and no hooks, panicking on failure.
     fn sh_git(cwd: &Path, args: &[&str]) {
         let out = Command::new("git")
