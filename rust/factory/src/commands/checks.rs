@@ -695,15 +695,14 @@ fn checks_loop(
                 pr,
                 &["--json", "mergeStateStatus", "--jq", ".mergeStateStatus"],
             )?;
+            let n = pr.rsplit('/').next().unwrap();
             if strip(&state) == "DIRTY" {
-                let n = pr.rsplit('/').next().unwrap();
                 return Err(fail(
                     format!("PR #{n} conflicts with {base}, so GitHub ran no checks: merge {base} into the branch and push"),
                     6,
                 ));
             }
             if !ci_none {
-                let n = pr.rsplit('/').next().unwrap();
                 return Err(fail(
                     format!("PR #{n} reported no checks after {CHECKS_REGISTER} seconds, and the project file does not set ci: none. Start the repo's CI on the PR, or add ci: none to the project frontmatter if the repo has no CI."),
                     9,
