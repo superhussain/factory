@@ -688,6 +688,18 @@ fn checks_loop(
             return Err(fail("gh api graphql never gave a usable check list", 5));
         }
         if checks.is_empty() && problem.is_none() && waited >= CHECKS_REGISTER as f64 {
+            let state = gh_pr_view(
+                h,
+                pr,
+                &["--json", "mergeStateStatus", "--jq", ".mergeStateStatus"],
+            )?;
+            if strip(&state) == "DIRTY" {
+                let n = pr.rsplit('/').next().unwrap();
+                return Err(fail(
+                    format!("PR #{n} conflicts with {base}, so GitHub ran no checks: merge {base} into the branch and push"),
+                    6,
+                ));
+            }
             writeln!(out, "no checks reported").ok();
             return Ok(sha);
         }
