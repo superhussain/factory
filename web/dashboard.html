@@ -4506,7 +4506,7 @@ $('inbox-list').addEventListener('click', (e) => {
       el.id = 'inbox-answer';
       el.className = 'inbox-answer';
       el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
-        '<p class="muted">In Other, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
+        '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
         '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
       el.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
       el.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
