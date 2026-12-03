@@ -188,13 +188,13 @@ const MAX_RETRO_BYTES: u64 = 131072;
 const RETRO_EDIT_SCHEMA: &str = "factory.retro-edit/1";
 const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
 const RETRO_DOC_EDIT_SCHEMA: &str = "factory.retro-doc-edit/1";
+const RETRO_PROPOSAL_SCHEMA: &str = "factory.retro-proposal/1";
 const RETRO_EDIT_CHANGE: usize = 600;
 const MAX_RETRO_EDITS: usize = 2;
 const MAX_LESSON_CARDS: usize = 1;
 const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
-const RETRO_EDIT_SCOPE: &str = "retro edits only allowlisted project scopes; global is person-only";
 const RETRO_DOC_EDIT_SCOPE: &str = "retro edits only allowlisted projects";
 const RETRO_TOKENS: &[(&str, &str)] = &[
     ("cache_read", "cache_read_input_tokens"),
@@ -2142,8 +2142,16 @@ fn over_cap_label(field: &str, cap: usize, len: usize) -> Option<String> {
 /// edit moves agg's version and note on, so a later edit to the same scope builds on it.
 /// A saved stage-note edit opens a trial, and no stage-note edit is sent while its stage has an
 /// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
-/// skipped as over the cap, with one line and one row for all of them.
-fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<Vec<Value>> {
+/// skipped as over the cap, with one line and one row for all of them. A stage-note edit to
+/// global or an unlisted project goes to the Worker as a proposal a person approves. titles holds
+/// each reply finding's title when it passed admission, which an edit's `finding` number names.
+fn apply_edits(
+    home: &Path,
+    run: &str,
+    edits: &[Value],
+    titles: &[Option<String>],
+    agg: &mut Value,
+) -> Res<Vec<Value>> {
     let over = over_cap_label("edits", MAX_RETRO_EDITS, edits.len());
     let edits = &edits[..edits.len().min(MAX_RETRO_EDITS)];
     let over_row = || {
@@ -2175,6 +2183,25 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
             row["result"] = json!(format!("skipped: {reason}"));
             row
         };
+        let mut e = e.clone();
+        let link = e
+            .as_object_mut()
+            .and_then(|m| m.shift_remove("finding"))
+            .unwrap_or(Value::Null);
+        let e = &e;
+        let number = link
+            .as_i64()
+            .filter(|n| is_int(&link) && (1..=titles.len() as i64).contains(n));
+        if !link.is_null() && number.is_none() {
+            let problem = format!(
+                "edits[{i}].finding: must be a finding number from 1 to {}",
+                titles.len()
+            );
+            println!("skipped {problem}");
+            results.push(json!({"scope": format!("edits[{i}]"), "stage": "", "result": format!("skipped: {problem}"), "summary": ""}));
+            continue;
+        }
+        let finding = number.and_then(|n| titles[n as usize - 1].as_deref());
         if let Some((field, problem)) = check_edit(e, agg) {
             let at = field.map_or(format!("edits[{i}]"), |f| format!("edits[{i}].{f}"));
             println!("skipped {at}: {problem}");
@@ -2186,21 +2213,48 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
             Some(f) => json!({"scope": f, "stage": "", "summary": e["summary"]}),
             None => json!({"scope": e["scope"], "stage": e["stage"], "summary": e["summary"]}),
         };
-        let (listed, rule) = match file {
+        let listed = match file {
             Some(f) => {
                 let slash = f
                     .find('/')
                     .ok_or_else(|| fail(format!("{f} has no /"), 1))?;
-                (allowed(&f[..slash]), RETRO_DOC_EDIT_SCOPE)
+                allowed(&f[..slash])
             }
             None => {
                 let scope = e["scope"].as_str().unwrap();
                 let slug: String = scope.chars().skip("projects/".len()).collect();
-                (scope != "global" && allowed(&slug), RETRO_EDIT_SCOPE)
+                scope != "global" && allowed(&slug)
             }
         };
+        if !listed && file.is_some() {
+            results.push(skip(row, RETRO_DOC_EDIT_SCOPE.to_string()));
+            continue;
+        }
         if !listed {
-            results.push(skip(row, rule.to_string()));
+            let r = propose_edit(home, run, i, e, finding)?;
+            let text = r.text()?;
+            if r.status != 200 {
+                let reason =
+                    strip(&format!("{} {}", r.status, printable_line(&text, 200))).to_string();
+                results.push(skip(row, format!("proposal not saved: {reason}")));
+                continue;
+            }
+            let answer = json_of(&text)?;
+            let id = py_str(&answer["id"]);
+            let mut row = row;
+            row["result"] = if answer["added"] == json!(true) {
+                println!(
+                    "proposed edits[{i}] to a person: {} stage_notes.{}: {}",
+                    py_str(&e["scope"]),
+                    py_str(&e["stage"]),
+                    py_str(&e["summary"])
+                );
+                json!(format!("proposed to a person: {id}"))
+            } else {
+                println!("already proposed edits[{i}]: {id}");
+                json!(format!("already proposed: {id}"))
+            };
+            results.push(row);
             continue;
         }
         if file.is_none() {
@@ -2318,6 +2372,27 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
     }
     results.extend(over_row());
     Ok(results)
+}
+
+/// POSTs one checked stage-note edit to a person-only scope as a pipeline proposal. An older
+/// Worker answers 404, and the edit is skipped as before.
+fn propose_edit(
+    home: &Path,
+    run: &str,
+    i: usize,
+    e: &Value,
+    finding: Option<&str>,
+) -> Res<Response> {
+    let body = json!({"schema": RETRO_PROPOSAL_SCHEMA, "run": run, "index": i, "scope": e["scope"],
+                      "stage": e["stage"], "note": e["note"], "summary": e["summary"], "finding": finding});
+    api(
+        home,
+        "POST",
+        "/api/pipeline/proposals",
+        Some(dumps(&body, DEFAULT).as_bytes()),
+        &[200, 400, 403, 404, 409, 412, 413, 429, 503],
+        &[("Content-Type", "application/json")],
+    )
 }
 
 /// The rank order of checked findings: score count x cost first, then title.
@@ -2940,7 +3015,16 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         println!("skipped suggestions[{i}]: finding fixed by {}", py_str(job));
     }
     if truthy(doc.get("edits")) {
-        let results = apply_edits(home, run, doc["edits"].as_array().unwrap(), &mut agg)?;
+        let titles: Vec<Option<String>> = (0..total)
+            .map(|i| {
+                passed
+                    .iter()
+                    .find(|(j, _)| *j == i)
+                    .map(|(_, f)| py_str(&f["title"]))
+            })
+            .collect();
+        let edits = doc["edits"].as_array().unwrap();
+        let results = apply_edits(home, run, edits, &titles, &mut agg)?;
         write(render_findings(
             &agg, run, &kept, &rejected, &results, &fixed, &bad_cards,
         ))?;
