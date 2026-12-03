@@ -707,17 +707,15 @@ test("inbox page", { timeout: 180000 }, async (t) => {
         await phone.page.screenshot({ path: `${SHOTS}/after-inbox-split-mobile.png` });
         await phone.page.browserContext().close();
       }
-      const focusesOpenRowLink = async () =>
-        assert.ok(
-          await page.evaluate(() => {
-            const a = document.activeElement;
-            return (
-              a.matches("a.btn") &&
-              a.getAttribute("href") === location.hash &&
-              a.closest('[aria-current="true"]')?.parentElement.id === "inbox-list"
-            );
-          }),
-        );
+      const focusesOpenRowLink = () =>
+        page.waitForFunction(() => {
+          const a = document.activeElement;
+          return (
+            a.matches("a.btn") &&
+            a.getAttribute("href") === location.hash &&
+            a.closest('[aria-current="true"]')?.parentElement.id === "inbox-list"
+          );
+        }, wait);
       await page.keyboard.press("ArrowRight");
       await page.waitForFunction(
         () =>

@@ -904,6 +904,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
         <button class="btn" id="d-move-host" role="menuitem" tabindex="-1" hidden>Move to another host</button>
         <button class="btn" id="d-rerun" role="menuitem" tabindex="-1" hidden>Rerun stage</button>
         <button class="btn" id="d-babysit" role="menuitem" tabindex="-1" title="Work this PR as the Babysit note asks, or hand it back" hidden>Babysit PR</button>
+        <button class="btn" id="d-snooze" role="menuitem" tabindex="-1" title="Hide this PR from Needs you until a time you pick" hidden>Snooze…</button>
+        <button class="btn" id="d-unsnooze" role="menuitem" tabindex="-1" title="Put this PR back in Needs you now" hidden>Unsnooze</button>
         <button class="btn" id="d-prioritize" role="menuitem" tabindex="-1" hidden>Prioritize</button>
         <button class="btn" id="d-run-batch" role="menuitem" tabindex="-1" title="Pickup starts this idea next and batches the project's other held ideas behind it" hidden>Run batch now</button>
         <button class="btn" id="d-start-alone" role="menuitem" tabindex="-1" title="Pickup starts this idea next by itself, with no riders" hidden>Start alone</button>
@@ -1473,6 +1475,15 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <p class="sr-only" id="steer-status" role="status"></p>
     <p class="err" id="steer-err" role="alert" hidden></p>
     <div class="actions"><button class="btn" type="button" id="steer-cancel">Cancel</button><button class="btn primary" type="submit" id="steer-save">Add note</button></div>
+  </form>
+</dialog>
+<dialog id="snooze-dlg" aria-labelledby="snooze-h">
+  <form id="snooze-form" novalidate>
+    <h2 id="snooze-h" tabindex="-1">Snooze PR</h2>
+    <div id="snooze-fields"></div>
+    <p class="muted" id="snooze-status" role="status"></p>
+    <p class="err" id="snooze-err" role="alert" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="snooze-cancel">Cancel</button><button class="btn primary" type="submit" id="snooze-save">Snooze PR</button></div>
   </form>
 </dialog>
 <dialog id="job-picker" aria-labelledby="job-picker-heading">
@@ -4134,11 +4145,38 @@ let inboxStepHref = '';
 let inboxAnswer = null;
 // The Snooze form's options, in days.
 const SNOOZE_OPTIONS = [{ label: '1 day', days: 1 }, { label: '1 week', days: 7 }, { label: '1 month', days: 30 }];
+const SNOOZE_BAD_TEXT = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+// The Snooze question the inbox form and the snooze dialog both ask.
+function snoozeQuestion(j) {
+  return {
+    kind: 'question', index: 0, header: 'Snooze', pick: 'one',
+    prompt: 'Hide PR #' + prLink(j).n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
+    options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
+  };
+}
+function snoozeFieldsHtml(j) {
+  return needsFieldsets({ parts: [snoozeQuestion(j)] }, [{ picked: [], other: '' }], '', null) +
+    '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>';
+}
+function labelSnoozeOther(root) {
+  root.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
+  root.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
+}
+// Non-blank Other text wins over a picked option. ms is null when nothing is chosen or the text is bad.
+function snoozeChoice(form, nowMs) {
+  const [{ picked, other }] = collectNeeds(form);
+  const chosen = picked.length > 0 || other.trim() !== '';
+  const ms = other.trim() ? snoozeUntil(other, nowMs) : picked.length ? nowMs + SNOOZE_OPTIONS[picked[0]].days * 86400000 : null;
+  return { chosen, ms };
+}
+function snoozeStamp(ms) {
+  return new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+}
 // Retro's stage-note edits waiting on a person, from GET /api/pipeline/proposals.
 let proposals = [];
 let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
-const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
+const proposalOpen = new Set();  // proposal ids whose Show the note or Show the change is open, kept across redraws
 const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
 const flagBusy = new Set();  // auditFlagRowKey values with an Acknowledge in flight
 
@@ -4286,16 +4324,26 @@ function renderInboxPage() {
       meta = [projectName({ project: jobs.find((x) => x.id === flag.job)?.project }), flag.agent, flag.tool, hostName(flag.host), flag.time];
       extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
-        (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' + link(href, 'Open job');
+        (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
+        (retroJobStatus(flag.job).href ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
-      const slug = p.scope.slice('projects/'.length);
+      const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';
       title = p.summary;
-      meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage]
-        .concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
-      extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
-        '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '><summary>Show the note</summary><dl>' +
-        '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      if (p.kind === 'file') {
+        const [slug, name] = p.file.split('/');
+        meta = [projectName({ project: slug }), 'File: ' + name];
+        extra = '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
+          details + '<summary>Show the change</summary><dl>' +
+          '<dt>Find</dt><dd>' + esc(p.find) + '</dd><dt>Replace with</dt><dd>' + esc(p.replace || '(empty)') + '</dd></dl></details>';
+      } else {
+        const slug = p.scope.slice('projects/'.length);
+        meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage];
+        extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
+          details + '<summary>Show the note</summary><dl>' +
+          '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      }
+      meta = meta.concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
       actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
         '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
     } else if (item) {
@@ -4512,9 +4560,10 @@ async function inboxProposalDecide(id, decision, button) {
     });
     if (r.status === 200 && !r.redirected) {
       const a = await r.json();
+      const file = proposals.find((p) => p.id === id)?.kind === 'file';
       proposals = proposals.filter((p) => p.id !== id);
-      message = decision === 'deny' ? 'Denied. The pipeline did not change.'
-        : (a.saved ? 'Saved ' : 'Already saved as ') + a.scope + ' pipeline version ' + a.version + '.';
+      message = decision === 'deny' ? (file ? 'Denied. The file did not change.' : 'Denied. The pipeline did not change.')
+        : (a.saved ? 'Saved ' : 'Already saved as ') + (file ? a.file + ' version ' : a.scope + ' pipeline version ') + a.version + '.';
     } else {
       message = await r.text();
       refused = true;
@@ -4575,20 +4624,13 @@ $('inbox-list').addEventListener('click', (e) => {
       renderInboxPage();
       $('inbox-list').querySelector('[data-inbox-snooze="' + CSS.escape(id) + '"]')?.focus();
     } else {
-      const n = prLink(jobs.find((x) => x.id === id)).n;
-      const question = {
-        kind: 'question', index: 0, header: 'Snooze', pick: 'one',
-        prompt: 'Hide PR #' + n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
-        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
-      };
+      const j = jobs.find((x) => x.id === id);
       const el = document.createElement('div');
       el.id = 'inbox-answer';
       el.className = 'inbox-answer';
-      el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
-        '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
-        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
-      el.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
-      el.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
+      el.innerHTML = '<form class="inbox-snooze" novalidate>' + snoozeFieldsHtml(j) +
+        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(prLink(j).n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
+      labelSnoozeOther(el);
       inboxAnswer = { kind: 'snooze', id, el, f: null, answersFile: null, saving: false };
       inboxSnoozeBar();
       renderInboxPage();
@@ -4629,26 +4671,22 @@ function inboxNeedsInput(e) {
 }
 function inboxSnoozeBar() {
   const form = inboxAnswer.el.querySelector('.inbox-snooze');
-  const [{ picked, other }] = collectNeeds(form);
-  const chosen = picked.length > 0 || other.trim() !== '';
+  const { chosen } = snoozeChoice(form, Date.now());
   form.querySelector('[type=submit]').disabled = inboxAnswer.saving || !chosen;
   form.querySelector('.inbox-snooze-status').textContent = inboxAnswer.saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
 }
-// Non-blank Other text wins over a picked option.
 async function submitInboxSnooze() {
   const a = inboxAnswer;
   const form = a.el.querySelector('.inbox-snooze');
-  const [{ picked, other }] = collectNeeds(form);
-  const now = Date.now();
-  const ms = other.trim() ? snoozeUntil(other, now) : now + SNOOZE_OPTIONS[picked[0]].days * 86400000;
+  const { ms } = snoozeChoice(form, Date.now());
   if (ms === null) {
-    form.querySelector('.inbox-snooze-status').textContent = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+    form.querySelector('.inbox-snooze-status').textContent = SNOOZE_BAD_TEXT;
     return;
   }
   a.saving = true;
   inboxSnoozeBar();
   inboxFocusRow = [...$('inbox-list').children].indexOf(a.el.closest('li'));
-  await snoozeAction({ id: a.id, until: new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'), report: inboxReport, live: () => inboxShown() });
+  await snoozeAction({ id: a.id, until: snoozeStamp(ms), report: inboxReport, live: () => inboxShown() });
   a.saving = false;
   if (inboxAnswer !== a) return;
   inboxSnoozeBar();
@@ -8560,7 +8598,7 @@ async function openIdeaEditor(ctx) {
   }
 }
 
-const JOB_ACTIONS = ['d-approve-spec', 'd-rework', 'd-approve-as-is', 'd-steer', 'd-edit-idea', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-babysit', 'd-prioritize', 'd-run-batch', 'd-start-alone', 'd-unbatch', 'd-remove-priority', 'd-pause', 'd-resume', 'd-copy-link', 'd-follow-up', 'd-close-job'];
+const JOB_ACTIONS = ['d-approve-spec', 'd-rework', 'd-approve-as-is', 'd-steer', 'd-edit-idea', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-babysit', 'd-snooze', 'd-unsnooze', 'd-prioritize', 'd-run-batch', 'd-start-alone', 'd-unbatch', 'd-remove-priority', 'd-pause', 'd-resume', 'd-copy-link', 'd-follow-up', 'd-close-job'];
 
 // The actions a board job offers, in menu order. The drawer menu and the card menu both use it.
 function jobActionsFor(j) {
@@ -8576,6 +8614,8 @@ function jobActionsFor(j) {
     'd-move-host': !rider && !!j.project && MOVE_STAGES.includes(j.stage),
     'd-rerun': canRerun(j),
     'd-babysit': canBabysit(j),
+    'd-snooze': canSnooze(j),
+    'd-unsnooze': snoozed(j),
     'd-prioritize': !rider && !!j.project && PRIORITY_STAGES.includes(j.stage) && !j.priority && !batchHeld(j),
     'd-run-batch': !!j.project && batchRunnable(j) && !jobs.some((x) => batchStarter(x, j.project)),
     'd-start-alone': !!j.project && batchHeld(j),
@@ -8593,7 +8633,7 @@ function jobActionsFor(j) {
 // A runner's context. The drawer writes into its own lines and drops results once another job opens.
 function drawerAction(id) {
   const version = drawerVersion;
-  const err = $({ 'd-edit-idea': 'd-edit-idea-err', 'd-prioritize': 'd-prioritize-err', 'd-run-batch': 'd-prioritize-err', 'd-start-alone': 'd-prioritize-err', 'd-unbatch': 'd-prioritize-err', 'd-remove-priority': 'd-prioritize-err', 'd-approve-spec': 'd-approve-spec-err', 'd-rework': 'd-resolve-err', 'd-approve-as-is': 'd-resolve-err', 'd-babysit': 'd-babysit-err', 'd-pause': 'd-pause-err', 'd-resume': 'd-pause-err', 'd-rerun': 'd-rerun-err' }[id]);
+  const err = $({ 'd-edit-idea': 'd-edit-idea-err', 'd-prioritize': 'd-prioritize-err', 'd-run-batch': 'd-prioritize-err', 'd-start-alone': 'd-prioritize-err', 'd-unbatch': 'd-prioritize-err', 'd-remove-priority': 'd-prioritize-err', 'd-approve-spec': 'd-approve-spec-err', 'd-rework': 'd-resolve-err', 'd-approve-as-is': 'd-resolve-err', 'd-babysit': 'd-babysit-err', 'd-snooze': 'd-babysit-err', 'd-unsnooze': 'd-babysit-err', 'd-pause': 'd-pause-err', 'd-resume': 'd-pause-err', 'd-rerun': 'd-rerun-err' }[id]);
   return {
     id: openId,
     card: false,
@@ -8608,9 +8648,9 @@ function drawerAction(id) {
   };
 }
 
-// A card has no drawer, so its results go to the board toast.
+// A card has no drawer, so its results go to the board toast. A card the action moved in or out of Needs you is still its opener.
 function cardAction(id, inNeeds) {
-  return { id, card: true, button: null, opener: () => cardTrigger(id, inNeeds), live: () => true, report: showBoardStatus, status: showBoardStatus };
+  return { id, card: true, button: null, opener: () => cardTrigger(id, inNeeds) ?? cardTrigger(id, !inNeeds), live: () => true, report: showBoardStatus, status: showBoardStatus };
 }
 
 // A dialog hands focus back to what opened it, if that is still there to take it.
@@ -8961,6 +9001,17 @@ function snoozeJob(board, id, until, now) {
   return '';
 }
 
+// Puts the PR back in needs you. Returns an error message, 'unchanged', or '' once the board is changed.
+function unsnoozeJob(board, id, now) {
+  const j = board.jobs.find((x) => x.id === id);
+  if (!j) return 'This job is no longer on the board.';
+  if (!j.snooze) return 'unchanged';
+  delete j.snooze;
+  j.updated = now;
+  board.updated = now;
+  return '';
+}
+
 // A rider that is not stacked can leave its batch while it and its lead are at spec.
 function canUnbatch(j, rows = jobs) {
   const lead = leadOf(j);
@@ -9294,6 +9345,71 @@ $('steer-form').addEventListener('submit', async (e) => {
   if (document.activeElement === document.body) focusOpener(opener);
 });
 
+let snoozeDialog = null;
+
+// The drawer and card menus' Snooze form, the same question the inbox asks.
+function openSnoozeDialog(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (snoozeDialog || !j || !canSnooze(j)) return;
+  snoozeDialog = { id: j.id, opener: ctx.opener, status: ctx.status, live: ctx.live, saving: false };
+  $('snooze-h').textContent = $('snooze-save').textContent = 'Snooze PR #' + prLink(j).n;
+  $('snooze-fields').innerHTML = snoozeFieldsHtml(j);
+  labelSnoozeOther($('snooze-fields'));
+  $('snooze-err').textContent = '';
+  $('snooze-err').hidden = true;
+  snoozeDialogBar();
+  $('snooze-dlg').showModal();
+  $('snooze-fields').querySelector('input').focus();
+}
+
+function snoozeDialogBar() {
+  const { saving } = snoozeDialog;
+  const { chosen } = snoozeChoice($('snooze-form'), Date.now());
+  $('snooze-save').disabled = saving || !chosen;
+  $('snooze-cancel').disabled = saving;
+  $('snooze-fields').querySelector('fieldset').disabled = saving;
+  $('snooze-status').textContent = saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
+  if (saving) keepDialogFocus('snooze-dlg');
+}
+
+function dismissSnoozeDialog() {
+  if (!snoozeDialog || snoozeDialog.saving) return;
+  const opener = snoozeDialog.opener;
+  snoozeDialog = null;
+  $('snooze-dlg').close();
+  focusOpener(opener);
+}
+
+function showSnoozeErr(text) {
+  $('snooze-err').textContent = text;
+  $('snooze-err').hidden = !text;
+}
+
+$('snooze-cancel').addEventListener('click', dismissSnoozeDialog);
+$('snooze-dlg').addEventListener('cancel', (e) => { e.preventDefault(); dismissSnoozeDialog(); });
+for (const type of ['input', 'change']) $('snooze-form').addEventListener(type, () => { if (snoozeDialog) { showSnoozeErr(''); snoozeDialogBar(); } });
+$('snooze-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const d = snoozeDialog;
+  if (!d || $('snooze-save').disabled) return;
+  const { ms } = snoozeChoice($('snooze-form'), Date.now());
+  if (ms === null) return showSnoozeErr(SNOOZE_BAD_TEXT);
+  const j = jobs.find((x) => x.id === d.id);
+  if (!j || !canSnooze(j)) return showSnoozeErr('This PR can no longer be snoozed.');
+  let text = '';
+  d.saving = true;
+  snoozeDialogBar();
+  const ok = await snoozeAction({ id: d.id, until: snoozeStamp(ms), report: (t) => { text = t; }, live: () => true });
+  d.saving = false;
+  if (!ok) {
+    snoozeDialogBar();
+    showSnoozeErr(text);
+    return;
+  }
+  dismissSnoozeDialog();
+  if (d.live()) d.status(text);
+});
+
 let closeDialog = null;
 
 function openCloseDialog(ctx) {
@@ -9594,6 +9710,26 @@ async function snoozeAction(ctx) {
     });
     await poll();
     if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + snoozeLocal(Date.parse(ctx.until)) + '. It waits in PR open until then.');
+    return true;
+  } catch (x) {
+    if (ctx.live()) ctx.report(failText(x));
+  } finally {
+    if (ctx.button) ctx.button.disabled = false;
+  }
+}
+async function unsnoozeAction(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (!j || !snoozed(j)) return;
+  ctx.report('');
+  if (ctx.button) ctx.button.disabled = true;
+  try {
+    await casBoard((board) => {
+      const message = unsnoozeJob(board, ctx.id, isoNow());
+      if (message === 'unchanged') return BOARD_UNCHANGED;
+      if (message) throw new Error(message);
+    });
+    await poll();
+    if (ctx.live()) ctx.status('Unsnoozed ' + ctx.id + '.');
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {
@@ -10081,6 +10217,8 @@ const JOB_ACTION_RUN = {
   'd-move-host': openMoveHost,
   'd-rerun': rerunAction,
   'd-babysit': babysitAction,
+  'd-snooze': openSnoozeDialog,
+  'd-unsnooze': unsnoozeAction,
   'd-prioritize': prioritizeAction,
   'd-run-batch': (ctx) => prioritizeAction(ctx, 'batch'),
   'd-start-alone': (ctx) => prioritizeAction(ctx, 'alone'),

@@ -50,10 +50,11 @@ Route `#/inbox`, key `I`.
 - Within a rank, prioritized jobs come first, then the oldest.
 - `051-sample-retry` shows under Question. You can answer "Pick a retry limit" in its row.
 - A Pipeline proposal row is a retro stage-note edit to all projects or an unlisted project. Show the note compares Now and Proposed. Approve saves it as the next pipeline version; Deny drops it.
-- A Red flag row is an unacknowledged high-severity flagged call. Acknowledge clears it here and on Retros; Open job opens the job.
+- A file Pipeline proposal is a retro edit to an unlisted project's `project.md`, `notes.md`, `decisions.md` or `runbook.md`. Its meta names the project and file. Show the change lists Find and Replace with. Approve saves the next version of that file, which Restore undoes in Settings, Projects; Deny leaves the file unchanged.
+- A Red flag row is an unacknowledged high-severity flagged call. Acknowledge clears it here and on Retros. Open job opens the job. A job that has left the board shows Archived instead.
 - Left and Right arrows move between rows, skipping Pipeline proposal and Red flag rows.
 - Escalated PR rows offer "Babysit PR #<n>".
-- Review-only PR rows also offer "Snooze…". Pick 1 day, 1 week, 1 month or type a time, and the PR waits in PR open with a "Snoozed until" chip until then.
+- Review-only PR rows also offer "Snooze…". Pick 1 day, 1 week, 1 month or type a time, and the PR waits in PR open with a "Snoozed until" chip until then. The drawer and card menus offer Snooze… too, and Unsnooze on a snoozed PR.
 - `W` opens the next job waiting on you, oldest update first. There is no button for it. Use the key.
 
 ## Notifications

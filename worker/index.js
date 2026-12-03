@@ -1352,7 +1352,17 @@ async function pipelineRetroPut(request, env, principal, scope) {
 }
 
 const PROPOSAL_KEYS = ["schema", "run", "index", "scope", "stage", "note", "summary", "finding"];
-const PROPOSALS_MAX = 20;
+const FILE_PROPOSAL_KEYS = [
+  "schema",
+  "run",
+  "index",
+  "file",
+  "find",
+  "replace",
+  "summary",
+  "finding",
+];
+const PROPOSALS_PER_HOST = 20;
 const PROPOSAL_PERSON = "pipeline proposals are read and decided only by a signed-in person";
 
 // Reads pipeline-proposals.json, lets mutate change its proposals list in place, and writes it
@@ -1373,6 +1383,47 @@ async function proposalsWrite(env, mutate) {
   return reply("the proposal list kept changing; try again", 503);
 }
 
+// The finding error in a proposal body, or null.
+function proposalFindingError(finding) {
+  if (
+    finding !== null &&
+    (typeof finding !== "string" ||
+      [...finding].length < 1 ||
+      [...finding].length > 80 ||
+      finding.includes("\n") ||
+      finding.includes("\r") ||
+      checkOperatorText(finding, "finding"))
+  )
+    return "finding: must be null or one line of 1 to 80 characters";
+  return null;
+}
+
+// Appends record unless an open proposal has its id or passes same, within the per-host cap.
+async function proposalAdd(env, host, record, same) {
+  const stop = await proposalsWrite(env, (proposals) => {
+    const open = proposals.find((p) => p.id === record.id || same(p));
+    if (open) return reply(JSON.stringify({ id: open.id, added: false }), 200, "application/json");
+    if (proposals.filter((p) => p.host === host.id).length >= PROPOSALS_PER_HOST)
+      return reply(
+        `retro proposal cap: ${PROPOSALS_PER_HOST} open from host ${host.id}; a person decides some first`,
+        429,
+      );
+    proposals.push(record);
+  });
+  return stop ?? reply(JSON.stringify({ id: record.id, added: true }), 200, "application/json");
+}
+
+// Whether a put to key that threw still landed: its etag moved off current's. A failed head
+// counts as not landed.
+async function proposalWriteLanded(env, key, current) {
+  try {
+    const head = await env.BUCKET.head(key);
+    return Boolean(head) && head.httpEtag !== current?.httpEtag;
+  } catch {
+    return false;
+  }
+}
+
 // retro admit's stage-note edit to a person-only scope: a bound host queues it while autonomy
 // runs. It never writes a pipeline key; a person approves or denies it on the dashboard.
 async function pipelineProposalPost(request, env, principal) {
@@ -1382,6 +1433,7 @@ async function pipelineProposalPost(request, env, principal) {
     return reply("autonomy is paused; no retro proposal", 409);
   const body = await readJson(request);
   if (body instanceof Response) return body;
+  if (body?.schema === "factory.retro-file-proposal/1") return fileProposalPost(env, host, body);
   if (
     typeof body !== "object" ||
     body === null ||
@@ -1414,47 +1466,83 @@ async function pipelineProposalPost(request, env, principal) {
   const base = doc.stage_notes?.[body.stage] ?? "";
   if (typeof body.note === "string" && changedChars(base, body.note) > RETRO_EDIT_CHANGE)
     return reply(`retro edit changes more than ${RETRO_EDIT_CHANGE} characters`, 413);
-  const error = checkOperatorText(body.note, "note") ?? checkSummary(body.summary);
+  const error =
+    checkOperatorText(body.note, "note") ??
+    checkSummary(body.summary) ??
+    proposalFindingError(body.finding);
   if (error) return reply(error, 400);
-  const finding = body.finding;
-  if (
-    finding !== null &&
-    (typeof finding !== "string" ||
-      [...finding].length < 1 ||
-      [...finding].length > 80 ||
-      finding.includes("\n") ||
-      finding.includes("\r") ||
-      checkOperatorText(finding, "finding"))
-  )
-    return reply("finding: must be null or one line of 1 to 80 characters", 400);
-  const id = `${body.run}-${body.index}`;
-  let added = false;
-  const stop = await proposalsWrite(env, (proposals) => {
-    const open = proposals.find(
-      (p) =>
-        p.id === id || (p.scope === body.scope && p.stage === body.stage && p.note === body.note),
-    );
-    if (open) return reply(JSON.stringify({ id: open.id, added: false }), 200, "application/json");
-    if (proposals.length >= PROPOSALS_MAX)
-      return reply(`retro proposal cap: ${PROPOSALS_MAX} open; a person decides some first`, 429);
-    proposals.push({
-      id,
+  return proposalAdd(
+    env,
+    host,
+    {
+      id: `${body.run}-${body.index}`,
       scope: body.scope,
       stage: body.stage,
       note: body.note,
       base_note: base,
       summary: body.summary,
-      finding,
+      finding: body.finding,
       run: body.run,
       host: host.id,
       proposed_at: new Date().toISOString().slice(0, 19) + "Z",
-    });
-    added = true;
-  });
-  return stop ?? reply(JSON.stringify({ id, added }), 200, "application/json");
+    },
+    (p) => p.scope === body.scope && p.stage === body.stage && p.note === body.note,
+  );
 }
 
-// Every open proposal, oldest first, each with `current`, the stage note stored now.
+// retro admit's file edit to a project off the autonomy allowlist: checked like a retro write,
+// queued for a person, and never written to a project key.
+async function fileProposalPost(env, host, body) {
+  if (
+    Object.keys(body).length !== FILE_PROPOSAL_KEYS.length ||
+    !FILE_PROPOSAL_KEYS.every((key) => key in body)
+  )
+    return reply(`body: needs keys ${FILE_PROPOSAL_KEYS.join(", ")}`, 400);
+  const run = retroRunError(body.run);
+  if (run) return reply(run, 400);
+  if (body.index !== 0 && body.index !== 1) return reply("index: must be 0 or 1", 400);
+  const file = typeof body.file === "string" && body.file.match(/^([\w-]+)\/([\w.-]+)$/);
+  if (!file || !PROJECT_FILE_NAMES.includes(file[2]))
+    return reply(`file: must be <slug>/ and one of ${PROJECT_FILE_NAMES.join(", ")}`, 400);
+  const [, slug, name] = file;
+  if (!(await env.BUCKET.head(`projects/${slug}.md`))) return notFound();
+  if (typeof body.find !== "string" || [...body.find].length < 1 || [...body.find].length > 600)
+    return reply("find: must be 1 to 600 characters", 400);
+  if (typeof body.replace !== "string" || [...body.replace].length > 600)
+    return reply("replace: must be at most 600 characters", 400);
+  const current = await env.BUCKET.get(projectFileKey(slug, name));
+  const splice = retroDocSplice(name, current ? await current.text() : "", body.find, body.replace);
+  if (splice instanceof Response) return splice;
+  const error =
+    retroDocTextError(name, splice.next, splice.start, body.replace) ??
+    checkSummary(body.summary) ??
+    proposalFindingError(body.finding);
+  if (error) return reply(error, 400);
+  return proposalAdd(
+    env,
+    host,
+    {
+      id: `${body.run}-${body.index}`,
+      kind: "file",
+      file: body.file,
+      find: body.find,
+      replace: body.replace,
+      summary: body.summary,
+      finding: body.finding,
+      run: body.run,
+      host: host.id,
+      proposed_at: new Date().toISOString().slice(0, 19) + "Z",
+    },
+    (p) =>
+      p.kind === "file" &&
+      p.file === body.file &&
+      p.find === body.find &&
+      p.replace === body.replace,
+  );
+}
+
+// Every open proposal, oldest first. A stage-note proposal carries `current`, the stage note
+// stored now; a file proposal is as stored.
 async function pipelineProposalsGet(env, principal) {
   if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
   const obj = await env.BUCKET.get(PROPOSALS_KEY);
@@ -1462,6 +1550,7 @@ async function pipelineProposalsGet(env, principal) {
   proposals.sort((a, b) => a.proposed_at.localeCompare(b.proposed_at));
   const notes = {};
   for (const p of proposals) {
+    if (p.kind === "file") continue;
     if (!(p.scope in notes)) {
       const stored = await env.BUCKET.get(pipelineKey(p.scope));
       try {
@@ -1475,8 +1564,8 @@ async function pipelineProposalsGet(env, principal) {
   return reply(JSON.stringify({ proposals }), 200, "application/json");
 }
 
-// A person's approve saves the proposed note as the next pipeline version under their email,
-// then drops the proposal. Deny drops it and touches no pipeline key.
+// A person's approve saves the proposed note or file edit as the next version under their
+// email, then drops the proposal. Deny drops it and touches no pipeline or project key.
 async function pipelineProposalDecide(request, env, principal, id) {
   if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
   const body = await readJson(request);
@@ -1501,6 +1590,54 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const obj = await env.BUCKET.get(PROPOSALS_KEY);
   const p = obj && JSON.parse(await obj.text()).proposals.find((q) => q.id === id);
   if (!p) return missing;
+  const restore = () =>
+    proposalsWrite(env, (proposals) => {
+      if (!proposals.some((q) => q.id === id)) proposals.push(p);
+    });
+  if (p.kind === "file") {
+    const [slug, name] = p.file.split("/");
+    if (!(await env.BUCKET.head(`projects/${slug}.md`))) return notFound();
+    const key = projectFileKey(slug, name);
+    const current = await env.BUCKET.get(key);
+    const splice = retroDocSplice(name, current ? await current.text() : "", p.find, p.replace);
+    if (splice?.status === 409)
+      return reply(
+        `${p.file} changed after retro proposed this; deny it and let the next retro propose again`,
+        409,
+      );
+    if (splice instanceof Response) return splice;
+    const error = retroDocTextError(name, splice.next, splice.start, p.replace);
+    if (error) return reply(error, 400);
+    const dropped = await drop();
+    if (dropped) return dropped;
+    const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
+    let saved;
+    try {
+      saved = await storeVersion(
+        env,
+        key,
+        (n) => projectHistoryKey(slug, name, n),
+        new TextEncoder().encode(splice.next),
+        current,
+        cond,
+        "text/markdown; charset=utf-8",
+        { saved_by: principal.email, summary: p.summary, run: p.run },
+        "project",
+      );
+    } catch (e) {
+      if (!(await proposalWriteLanded(env, key, current))) await restore();
+      throw e;
+    }
+    if (!saved) {
+      await restore();
+      return reply("precondition failed", 412);
+    }
+    return reply(
+      JSON.stringify({ file: p.file, version: saved.version, saved: true }),
+      200,
+      "application/json",
+    );
+  }
   const slug = p.scope.match(/^projects\/([\w-]+)$/)?.[1];
   if (slug !== undefined && !(await env.BUCKET.head(`projects/${slug}.md`))) return notFound();
   const current = await env.BUCKET.get(pipelineKey(p.scope));
@@ -1532,10 +1669,6 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const dropped = await drop();
   if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
-  const restore = () =>
-    proposalsWrite(env, (proposals) => {
-      if (!proposals.some((q) => q.id === id)) proposals.push(p);
-    });
   let saved;
   try {
     saved = await pipelineStore(
@@ -1547,7 +1680,7 @@ async function pipelineProposalDecide(request, env, principal, id) {
       { saved_by: principal.email, summary: p.summary, run: p.run },
     );
   } catch (e) {
-    await restore();
+    if (!(await proposalWriteLanded(env, pipelineKey(p.scope), current))) await restore();
     throw e;
   }
   if (saved.status !== 200) {
@@ -1564,6 +1697,33 @@ async function pipelineHistoryVersion(env, scope, version) {
   return current && pipelineVersion(current) === version
     ? pipelineReply(current, version)
     : notFound();
+}
+
+// One find-and-replace in a project file's text: {start, next}, or the Response that refuses it.
+function retroDocSplice(name, text, find, replace) {
+  const start = text.indexOf(find);
+  if (start < 0 || text.indexOf(find, start + 1) >= 0)
+    return reply("find: must match the stored text exactly once", 409);
+  // A plain splice at the one match, never String.replace, so $& in replace stays literal.
+  const next = text.slice(0, start) + replace + text.slice(start + find.length);
+  if (changedChars(text, next) > RETRO_EDIT_CHANGE)
+    return reply(`retro edit changes more than ${RETRO_EDIT_CHANGE} characters`, 413);
+  if (
+    name === "project.md" &&
+    JSON.stringify(frontmatter(text)) !== JSON.stringify(frontmatter(next))
+  )
+    return reply("retro edits never change project frontmatter", 403);
+  return { start, next };
+}
+
+// The text error in a spliced project file, or null.
+function retroDocTextError(name, next, start, replace) {
+  const span = spliceLines(next, start, start + replace.length);
+  return (
+    (name === "project.md" ? validateProjectDocument(next) : validateProjectMarkdown(next)) ??
+    checkOperatorText(next, "project document", "document") ??
+    (name === "notes.md" ? checkNoteSplice(span.lines, span.joined, replace, "replace") : null)
+  );
 }
 
 // retro admit's file write: a bound host splices one find-and-replace into a project file or
@@ -1583,40 +1743,23 @@ async function projectRetroPut(request, env, principal, slug, name) {
   const key = projectFileKey(slug, name);
   const current = await env.BUCKET.get(key);
   if (body.base_version !== storedVersion(current)) return reply("precondition failed", 412);
-  const text = current ? await current.text() : "";
-  const start = text.indexOf(body.find);
-  if (start < 0 || text.indexOf(body.find, start + 1) >= 0)
-    return reply("find: must match the stored text exactly once", 409);
-  // A plain splice at the one match, never String.replace, so $& in replace stays literal.
-  const next = text.slice(0, start) + body.replace + text.slice(start + body.find.length);
-  if (changedChars(text, next) > RETRO_EDIT_CHANGE)
-    return reply(`retro edit changes more than ${RETRO_EDIT_CHANGE} characters`, 413);
-  if (
-    name === "project.md" &&
-    JSON.stringify(frontmatter(text)) !== JSON.stringify(frontmatter(next))
-  )
-    return reply("retro edits never change project frontmatter", 403);
+  const splice = retroDocSplice(name, current ? await current.text() : "", body.find, body.replace);
+  if (splice instanceof Response) return splice;
   const since = Date.now() - DAY_MS;
   const recent = (await listVersions(env, `project-history/${slug}/${name}/`, key)).filter(
     (v) => v.saved_by === "retro" && Date.parse(v.saved_at) > since,
   );
   if (recent.length >= RETRO_EDITS_PER_DAY)
     return reply(`retro edit cap: ${RETRO_EDITS_PER_DAY} per file per day`, 429);
-  const span = spliceLines(next, start, start + body.replace.length);
   const error =
-    (name === "project.md" ? validateProjectDocument(next) : validateProjectMarkdown(next)) ??
-    checkOperatorText(next, "project document", "document") ??
-    (name === "notes.md"
-      ? checkNoteSplice(span.lines, span.joined, body.replace, "replace")
-      : null) ??
-    checkSummary(body.summary);
+    retroDocTextError(name, splice.next, splice.start, body.replace) ?? checkSummary(body.summary);
   if (error) return reply(error, 400);
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
   const saved = await storeVersion(
     env,
     key,
     (n) => projectHistoryKey(slug, name, n),
-    new TextEncoder().encode(next),
+    new TextEncoder().encode(splice.next),
     current,
     cond,
     "text/markdown; charset=utf-8",
