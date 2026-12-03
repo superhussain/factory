@@ -1,5 +1,5 @@
 earned autonomy for jobs merged in the last 90 days
-thresholds: 20 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.75, CHANGES at most 10%
+thresholds: 20 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.8, CHANGES at most 11%
 project  class     jobs  held  reworked  reverted  unscanned  rounds  changes  recommend
 alpha    internal    20    20         0         0          0     1.0       0%  automerge
 alpha: recommend merge auto
