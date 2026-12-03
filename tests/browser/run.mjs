@@ -172,6 +172,7 @@ const CAPTURE_JOBS = [
         model: "model-a",
         effort: "high",
         paseo: { server: "srv-a", agent: "agent-orch" },
+        delivery: "new",
       },
       {
         at: "2026-01-02T12:05:00Z",
