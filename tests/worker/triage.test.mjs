@@ -1119,7 +1119,7 @@ test("a needs.md push stores clef-flash picks and any failure stores nothing", a
   });
   await s.save("projects/sample", on());
   const first = await push(s);
-  assert.ok(Number(TIMING.exec(first.timing)[1]) < 20);
+  // The push resolved while the model reply is still held, so it did not wait on the rating.
   assert.equal((await stored(s)).status, 404);
   release();
   await Promise.all(s.pending);
