@@ -150,13 +150,14 @@ pub(super) fn retro_pickup_catchup(io: &mut Io, home: &Path, dry: bool) {
         )?;
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &route.provider, &route.model);
-        let (ok, detail, log_path) = launch_idea(home, &entry, &route.name, &argv, &env)?;
+        let (ok, detail, log_path, wks) = launch_job(home, &entry, &route.name, &argv, &env, None)?;
         if ok {
             outln!(
                 io,
-                "launched retro catch-up {job_id} on {} session {}",
+                "launched retro catch-up {job_id} on {} session {}{}",
                 route.name,
-                entry.session
+                entry.session,
+                in_workspace_tail(&wks)
             );
         } else {
             errln!(

@@ -138,6 +138,7 @@ struct Fakes {
     paseo_statuses: Option<Rc<dyn Fn() -> Option<Vec<(Value, Value)>>>>,
     paseo_send: Option<Rc<dyn Fn(&str, &str) -> bool>>,
     awaits_permission: Option<Rc<dyn Fn(&str) -> Option<bool>>>,
+    job_workspace: Option<Rc<dyn Fn(&str, Option<&str>) -> Option<String>>>,
     usage_totals: Option<Rc<dyn Fn(&Path, &str, &str) -> Result<Value, String>>>,
     auto_babysit_pass: Option<Rc<dyn Fn(&mut Io, &Path) -> Res<()>>>,
     auto_babysit_limit: Option<usize>,
@@ -318,6 +319,7 @@ pub(crate) fn fake_setup_run(f: impl Fn(&[&str], Option<&str>) -> (i32, String) 
 
 mod babysit;
 mod close;
+mod deliver;
 mod frame;
 mod helpers;
 mod launch;
@@ -335,8 +337,8 @@ mod usage;
 mod zone;
 
 use self::{
-    babysit::*, close::*, launch::*, nudge::*, pass::*, passes::*, sync::*, upkeep::*, usage::*,
-    zone::*,
+    babysit::*, close::*, deliver::*, launch::*, nudge::*, pass::*, passes::*, sync::*, upkeep::*,
+    usage::*, zone::*,
 };
 pub(crate) use self::{
     frame::*, helpers::*, launch::RETRO_PROMPT_FILE, setup::*, skills::*, stalls::*,

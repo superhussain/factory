@@ -382,6 +382,7 @@ impl Fx {
                 checkout_problem: Some(Rc::new(|_, _, _| Ok(None))),
                 orphan_pickup_scan: Some(Rc::new(|_| {})),
                 outcomes_pickup_record: Some(Rc::new(|_| {})),
+                job_workspace: Some(Rc::new(|_, _| None)),
                 pr_states: Some(Rc::new(|_, numbers, _| {
                     Ok(numbers
                         .iter()
@@ -892,7 +893,10 @@ mod pickup_test {
         assert_eq!(err, "");
         assert!(!out.contains("001-sample"));
         assert!(lines(&out).contains(&"skip 002-sample alpha: building in Tracer"));
-        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "skip 002-sample alpha: building in Tracer\n", "")
+        );
         assert!(fx.launched().is_empty());
         assert!(fx.puts().is_empty());
     }
@@ -8415,7 +8419,8 @@ mod deny_notes_test {
             fx.jobs(json!([job]));
             assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip deny notes 007-csv-export alpha: deny notes {reason}\nhost {DEVICE}: would launch 0\n"), ""), "{reason}");
             fx.clear_calls();
-            fx.assert_silent(fx.pickup(&[]));
+            assert_eq!(fx.pickup(&[]), out_err(0, &format!("skip deny notes 007-csv-export alpha: deny notes {reason}\n"), ""), "{reason}");
+            assert!(fx.puts().is_empty() && fx.launched().is_empty());
             assert_eq!(fx.calls(), [("GET".to_string(), "/api/board".to_string())]);
         }
     }
@@ -8449,7 +8454,7 @@ mod deny_notes_test {
         let (code, out, err) = fx.pickup(&["--limit", "1"]);
         assert_eq!((code, err.as_str()), (0, ""));
         let tag = |id: &str| fx.job(id)["claim"]["session"].as_str().unwrap().to_string();
-        assert_eq!(out, format!("launched deny notes 007-csv-export alpha on primary session {}\nlaunched 009-alpha alpha on primary session {}\n", tag("007-csv-export"), tag("009-alpha")));
+        assert_eq!(out, format!("launched deny notes 007-csv-export alpha on primary session {}\nwait deny notes 008-csv-export alpha: one deny-notes launch per run\nlaunched 009-alpha alpha on primary session {}\n", tag("007-csv-export"), tag("009-alpha")));
         assert!(fx.job("008-csv-export").get("claim").is_none());
         assert_eq!(fx.launched().len(), 2);
     }
@@ -8643,7 +8648,16 @@ mod resolve_test {
             fx.jobs(json!([job]));
             assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip resolve 064-sample-human alpha: {reason}\nhost {DEVICE}: would launch 0\n"), ""), "{reason}");
             fx.clear_calls();
-            fx.assert_silent(fx.pickup(&[]));
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    &format!("skip resolve 064-sample-human alpha: {reason}\n"),
+                    ""
+                ),
+                "{reason}"
+            );
+            assert!(fx.puts().is_empty() && fx.launched().is_empty());
             assert_eq!(fx.calls(), [("GET".to_string(), "/api/board".to_string())]);
         }
     }
@@ -8789,7 +8803,7 @@ mod babysit_test {
             .as_str()
             .unwrap()
             .to_string();
-        assert_eq!(out, format!("launched babysit 042-sample-export alpha on primary session {first}\nlaunched 009-alpha alpha on primary session {second}\n"));
+        assert_eq!(out, format!("launched babysit 042-sample-export alpha on primary session {first}\nwait babysit 043-sample-export alpha: one babysit launch per run\nlaunched 009-alpha alpha on primary session {second}\n"));
         assert_eq!(job["claim"]["device"], DEVICE);
         assert_eq!(
             (&job["stage"], &job["babysit"]),
@@ -8945,7 +8959,7 @@ mod babysit_test {
                 .is_string());
             assert_eq!(
                 row,
-                json!({"stage": "pr-open", "role": "babysit", "via": "paseo", "session": tag, "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}})
+                json!({"stage": "pr-open", "role": "babysit", "via": "paseo", "session": tag, "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}, "delivery": "sent"})
             );
         }
     }
@@ -8994,7 +9008,7 @@ mod babysit_test {
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.contains(line), "{out}");
-        assert_eq!(fx.pickup(&[]).1, "");
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(fx.job("042-sample-export").get("claim").is_none());
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
@@ -9026,8 +9040,9 @@ mod babysit_test {
         );
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
-        assert!(out.contains("skip babysit 042-sample-export alpha: agent synthetic-agent lives on server other-server\n"));
-        assert_eq!(fx.pickup(&[]).1, "");
+        let line = "skip babysit 042-sample-export alpha: agent synthetic-agent lives on server other-server\n";
+        assert!(out.contains(line));
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
 
@@ -9037,8 +9052,9 @@ mod babysit_test {
         let p = linked(&fx, None, true, "synthetic-server");
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
-        assert!(out.contains("skip babysit 042-sample-export alpha: paseo ls failed\n"));
-        assert_eq!(fx.pickup(&[]).1, "");
+        let line = "skip babysit 042-sample-export alpha: paseo ls failed\n";
+        assert!(out.contains(line));
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
 
@@ -10211,7 +10227,7 @@ mod agent_pickup_test {
         assert_eq!(
             rows(&fx, "016-doc-lint"),
             [
-                json!({"stage": "idea", "role": "orchestrator", "harness": "provider-a", "via": "launcher", "model": "model-a", "effort": "high", "session": tag})
+                json!({"stage": "idea", "role": "orchestrator", "harness": "provider-a", "via": "launcher", "model": "model-a", "effort": "high", "session": tag, "delivery": "new"})
             ]
         );
     }
@@ -10270,7 +10286,7 @@ mod agent_pickup_test {
         assert_eq!(
             rows(&tk, "501-retry-uploads"),
             [
-                json!({"stage": "build", "role": "orchestrator", "harness": "provider-b", "via": "launcher", "model": "model-b", "session": tag})
+                json!({"stage": "build", "role": "orchestrator", "harness": "provider-b", "via": "launcher", "model": "model-b", "session": tag, "delivery": "new"})
             ]
         );
     }
@@ -12891,5 +12907,606 @@ mod board_jobs_test {
                 "auto-babysit 042-sample-export: PR head is not a string\n"
             )
         );
+    }
+}
+
+const APPROVED: &str = "120-sample-digest";
+
+/// An approved start linked to the synthetic Paseo agent.
+pub(super) fn approved(extra: Value) -> Value {
+    with(
+        json!({"id": APPROVED, "stage": "build", "project": "alpha", "note": "spec approved on the dashboard",
+        "updated": stamp(0), "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}}),
+        extra,
+    )
+}
+
+/// A live claim by session a1b2c3 on this host.
+pub(super) fn own_claim() -> Value {
+    json!({"claim": {"device": DEVICE, "session": "a1b2c3", "since": stamp(-5), "seen": stamp(-5)}})
+}
+
+/// The marker that says the synthetic agent took the approved start's claim on this host.
+pub(super) fn agent_marker(fx: &Fx) {
+    let dir = fx.home.join("paseo-claims").join(APPROVED);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("synthetic-agent"), "{}").unwrap();
+}
+
+pub(super) fn sent_recover(tag: &str) -> Vec<(String, String)> {
+    vec![(
+        "synthetic-agent".into(),
+        format!("/factory recover {APPROVED} --session {tag}\n\n{UNATTENDED}"),
+    )]
+}
+
+pub(super) fn last_row(fx: &Fx, id: &str) -> Value {
+    fx.job(id)["agents"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone()
+}
+
+mod approved_send_test {
+    use super::*;
+
+    fn setup(status: &str, extra: Value) -> (Fx, Paseo) {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([approved(extra)]));
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", status)]));
+        (fx, p)
+    }
+
+    #[test]
+    fn approved_send_own_claim() {
+        for status in ["idle", "closed"] {
+            let (fx, p) = setup(status, own_claim());
+            agent_marker(&fx);
+            assert_eq!(
+                fx.pickup(&["--dry-run"]),
+                out_err(
+                    0,
+                    &format!("would send {APPROVED} alpha to agent synthetic-agent\nhost {DEVICE}: would launch 0\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    &format!("sent {APPROVED} alpha to agent synthetic-agent session a1b2c3\n"),
+                    ""
+                )
+            );
+            assert_eq!(p.sent(), sent_recover("a1b2c3"));
+            assert!(fx.launched().is_empty());
+            assert_eq!(fx.job(APPROVED)["claim"]["session"], "a1b2c3");
+            let row = last_row(&fx, APPROVED);
+            assert_eq!(
+                (&row["role"], &row["delivery"], &row["session"]),
+                (&json!("orchestrator"), &json!("sent"), &json!("a1b2c3"))
+            );
+        }
+    }
+
+    #[test]
+    fn approved_send_unclaimed() {
+        for status in ["idle", "closed"] {
+            let (fx, p) = setup(status, json!({}));
+            let (code, out, err) = fx.pickup(&[]);
+            let job = fx.job(APPROVED);
+            let tag = job["claim"]["session"].as_str().unwrap().to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("sent {APPROVED} alpha to agent synthetic-agent session {tag}\n"),
+                    ""
+                )
+            );
+            assert_eq!(job["claim"]["device"], DEVICE);
+            assert_eq!(p.sent(), sent_recover(&tag));
+            assert!(fx.launched().is_empty());
+            assert_eq!(last_row(&fx, APPROVED)["delivery"], "sent");
+        }
+        {
+            let (fx, p) = setup("idle", json!({}));
+            fx.state.borrow_mut().hosts = Some(json!([host(DEVICE, json!(0))]));
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    &format!("wait {APPROVED} alpha: host {DEVICE} paused (max in flight 0)\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty() && fx.job(APPROVED).get("claim").is_none());
+        }
+        let (fx, p) = setup("running", json!({}));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip {APPROVED} alpha: agent synthetic-agent is running\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+        assert!(fx.job(APPROVED).get("claim").is_none());
+    }
+
+    #[test]
+    fn approved_send_guards() {
+        let waits =
+            format!("skip {APPROVED} alpha: agent synthetic-agent waits at a permission dialog\n");
+        for extra in [json!({}), own_claim()] {
+            let (fx, p) = setup("idle", extra);
+            agent_marker(&fx);
+            fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
+            assert_eq!(fx.pickup(&[]), out_err(0, &waits, ""));
+            assert!(p.sent().is_empty() && fx.launched().is_empty());
+        }
+        {
+            let (fx, p) = setup(
+                "idle",
+                json!({"paseo": {"server": "other-server", "agent": "synthetic-agent"}}),
+            );
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
+        }
+        let (fx, p) = setup("idle", own_claim());
+        agent_marker(&fx);
+        fx.state.borrow_mut().halt = Some(json!({"halted": true, "reason": "Synthetic stop", "by_kind": "person", "at": "2026-11-22T10:00:00Z"}).to_string());
+        let (code, _, err) = fx.pickup(&[]);
+        assert_eq!(code, 0);
+        assert!(err.contains("factory stopped by a person"), "{err}");
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+        drop(fx);
+        let mut bad = own_claim();
+        bad["claim"]["session"] = json!("a1b2c3\nrm");
+        let (fx, p) = setup("idle", bad);
+        agent_marker(&fx);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip {APPROVED} alpha: claim session tag is malformed\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+    }
+
+    #[test]
+    fn approved_send_failed() {
+        let failed = |next: &str| {
+            format!("pickup could not send {APPROVED} to agent synthetic-agent: paseo send failed; {next}\n")
+        };
+        for (status, extra) in [
+            ("idle", own_claim()),
+            ("closed", own_claim()),
+            ("idle", json!({})),
+            ("closed", json!({})),
+        ] {
+            let own = extra.get("claim").is_some();
+            let (fx, p) = setup(status, extra);
+            if own {
+                agent_marker(&fx);
+            }
+            *p.send_ok.borrow_mut() = false;
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .map(String::from);
+            assert_eq!(p.sent().len(), 1, "{status} own {own}");
+            if status == "idle" {
+                assert_eq!(
+                    (code, out, err),
+                    out_err(0, "", &failed("the next run retries"))
+                );
+                assert!(fx.launched().is_empty());
+                assert_eq!(tag.is_some(), own, "an unclaimed start's claim is released");
+                continue;
+            }
+            let tag = tag.unwrap();
+            if own {
+                assert_eq!(tag, "a1b2c3");
+            }
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    &failed("launching a new session")
+                )
+            );
+            assert_eq!(p.sent(), sent_recover(&tag));
+            let recover = format!("/factory recover {APPROVED} --session {tag}");
+            let launched = fx.launched();
+            assert_eq!(launched.len(), 1);
+            assert!(
+                launched[0].argv.iter().any(|a| a.contains(&recover)),
+                "{:?}",
+                launched[0].argv
+            );
+            let row = last_row(&fx, APPROVED);
+            assert_eq!(
+                (&row["delivery"], &row["session"]),
+                (&json!("new"), &json!(tag))
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+mod job_workspace_test {
+    use super::*;
+
+    const WKS: &str = "wks_synthetic";
+
+    /// Launchers that run a fake `paseo run --new-workspace worktree ...`.
+    fn paseo_launchers(fx: &Fx) {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = fx.root.join("paseo");
+        fs::write(&exe, FAKE).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let argv = json!([
+            exe,
+            "run",
+            "--new-workspace",
+            "worktree",
+            "--worktree-slug",
+            "factory-{id}",
+            "--cwd",
+            "{repo_path}",
+            "--title",
+            "{id}",
+            "{prompt}"
+        ]);
+        fx.write_launchers(json!({"primary": argv, "fallback": argv}));
+    }
+
+    /// Fakes job_workspace with wks and returns the (job id, linked agent) pairs it was asked for.
+    fn workspace(fx: &Fx, wks: Option<&'static str>) -> Rc<RefCell<Vec<(String, Option<String>)>>> {
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        fx.set_fakes(|f| {
+            f.job_workspace = Some(Rc::new(move |id, linked| {
+                seen.borrow_mut()
+                    .push((id.to_string(), linked.map(String::from)));
+                wks.map(String::from)
+            }))
+        });
+        asked
+    }
+
+    fn setup() -> (Fx, Rc<RefCell<Vec<(String, Option<String>)>>>) {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(false))));
+        paseo_launchers(&fx);
+        let asked = workspace(&fx, Some(WKS));
+        (fx, asked)
+    }
+
+    /// The one launch ran in the reused workspace, with no flag that makes a new one.
+    fn reused(fx: &Fx, title: &str) {
+        let records = fx.launched();
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].argv[..5],
+            ["run", "--workspace", WKS, "--title", title]
+        );
+        assert_eq!(records[0].argv.len(), 6);
+    }
+
+    fn tag_of(fx: &Fx, id: &str) -> String {
+        fx.job(id)["claim"]["session"].as_str().unwrap().to_string()
+    }
+
+    fn row_in_workspace(fx: &Fx, id: &str) {
+        let row = last_row(fx, id);
+        assert_eq!(
+            (&row["delivery"], &row["workspace"]),
+            (&json!("workspace"), &json!(WKS))
+        );
+    }
+
+    #[test]
+    fn job_workspace_idea() {
+        let (fx, asked) = setup();
+        fx.jobs(json!([idea("009-alpha", "alpha", json!({}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, "009-alpha");
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched 009-alpha alpha on primary session {tag} in workspace {WKS}\n"),
+                ""
+            )
+        );
+        reused(&fx, "009-alpha");
+        assert_eq!(*asked.borrow(), [("009-alpha".to_string(), None)]);
+        row_in_workspace(&fx, "009-alpha");
+    }
+
+    #[test]
+    fn job_workspace_approved_start() {
+        let (fx, asked) = setup();
+        Paseo::install(&fx, agents(&[]));
+        fx.jobs(json!([approved(json!({}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, APPROVED);
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched {APPROVED} alpha on primary session {tag} in workspace {WKS}\n"),
+                ""
+            )
+        );
+        reused(&fx, APPROVED);
+        assert_eq!(fx.launched()[0].argv[5], sent_recover(&tag)[0].1);
+        assert_eq!(
+            *asked.borrow(),
+            [(APPROVED.to_string(), Some("synthetic-agent".to_string()))]
+        );
+        row_in_workspace(&fx, APPROVED);
+    }
+
+    #[test]
+    fn job_workspace_takeover() {
+        let tk = Tk::new();
+        paseo_launchers(&tk);
+        let asked = workspace(&tk, Some(WKS));
+        tk.set_adapter(vec![tk.stall(json!({}))], 0, 0);
+        tk.set_stalls(json!({}));
+        tk.jobs(json!([tk.stall_job(json!({}))]));
+        let (code, out, err) = tk.pickup(&[]);
+        let tag = tag_of(&tk, "010-run");
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(
+            out.contains(&format!("took over 010-run alpha from agent-1 on fallback session {tag} in workspace {WKS}\n")),
+            "{out}"
+        );
+        reused(&tk, "010-run");
+        assert_eq!(
+            *asked.borrow(),
+            [("010-run".to_string(), Some("agent-1".to_string()))]
+        );
+        row_in_workspace(&tk, "010-run");
+    }
+
+    #[test]
+    fn job_workspace_babysit() {
+        let (fx, asked) = setup();
+        fx.jobs(json!([babysat("042-sample-export", "alpha", json!({}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, "042-sample-export");
+        assert_eq!(
+            (code, out, err),
+            out_err(0, &format!("launched babysit 042-sample-export alpha on primary session {tag} in workspace {WKS}\n"), "")
+        );
+        reused(&fx, "babysit 042-sample-export");
+        assert_eq!(*asked.borrow(), [("042-sample-export".to_string(), None)]);
+        row_in_workspace(&fx, "042-sample-export");
+    }
+
+    #[test]
+    fn job_workspace_resolve() {
+        let (fx, asked) = setup();
+        fx.jobs(json!([resolving(
+            "064-sample-human",
+            "alpha",
+            json!({"action": "approve"}),
+            json!({})
+        )]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, "064-sample-human");
+        assert_eq!(
+            (code, out, err),
+            out_err(0, &format!("launched resolve 064-sample-human alpha on primary session {tag} in workspace {WKS}\n"), "")
+        );
+        reused(&fx, "064-sample-human");
+        assert_eq!(*asked.borrow(), [("064-sample-human".to_string(), None)]);
+    }
+
+    #[test]
+    fn job_workspace_deny_notes() {
+        let (fx, asked) = setup();
+        fx.jobs(json!([denied("007-csv-export", "alpha", json!({}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, "007-csv-export");
+        assert_eq!(
+            (code, out, err),
+            out_err(0, &format!("launched deny notes 007-csv-export alpha on primary session {tag} in workspace {WKS}\n"), "")
+        );
+        reused(&fx, "007-csv-export");
+        assert_eq!(*asked.borrow(), [("007-csv-export".to_string(), None)]);
+    }
+
+    #[test]
+    fn job_workspace_retro_catchup() {
+        let (fx, asked) = setup();
+        fs::write(fx.home.join(RETRO_PROMPT_FILE), "Run the weekday retro.\n").unwrap();
+        fs::create_dir_all(fx.repo_a.join("rust")).unwrap();
+        fs::write(fx.repo_a.join("rust/Cargo.toml"), "").unwrap();
+        fs::create_dir_all(fx.repo_a.join("skills/factory")).unwrap();
+        fs::write(fx.repo_a.join("skills/factory/SKILL.md"), "").unwrap();
+        fx.set_fakes(|f| f.retro_catchup_due = Some(Rc::new(|_, _| true)));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(
+            matches(&format!("launched retro catch-up (retro-[0-9]{{8}}) on primary session [0-9a-f]{{6}} in workspace {WKS}\n"), &out),
+            "{out}"
+        );
+        let id = out.split_whitespace().nth(3).unwrap().to_string();
+        reused(&fx, &id);
+        assert_eq!(*asked.borrow(), [(id, None)]);
+    }
+
+    #[test]
+    fn job_workspace_none_creates() {
+        let (fx, asked) = setup();
+        workspace(&fx, None);
+        fx.jobs(json!([idea("009-alpha", "alpha", json!({}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = tag_of(&fx, "009-alpha");
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched 009-alpha alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        let repo = fx.repo_a.display().to_string();
+        assert_eq!(
+            fx.launched()[0].argv[..9],
+            [
+                "run",
+                "--new-workspace",
+                "worktree",
+                "--worktree-slug",
+                "factory-009-alpha",
+                "--cwd",
+                &repo,
+                "--title",
+                "009-alpha"
+            ]
+        );
+        let row = last_row(&fx, "009-alpha");
+        assert_eq!(
+            (&row["delivery"], row.get("workspace")),
+            (&json!("new"), None)
+        );
+        assert!(asked.borrow().is_empty());
+        drop(fx);
+        let fx = Fx::new();
+        alpha_on(&fx);
+        let asked = workspace(&fx, Some(WKS));
+        fx.jobs(json!([idea("009-alpha", "alpha", json!({}))]));
+        let (_, out, _) = fx.pickup(&[]);
+        assert!(!out.contains("in workspace"), "{out}");
+        assert_eq!(fx.launched()[0].argv[0], "009-alpha");
+        assert_eq!(last_row(&fx, "009-alpha")["delivery"], "new");
+        assert!(
+            asked.borrow().is_empty(),
+            "a non-paseo launcher skips the lookup"
+        );
+    }
+}
+
+mod action_lines_test {
+    use super::*;
+
+    #[test]
+    fn action_lines_claim_held() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([approved(own_claim())]));
+        agent_marker(&fx);
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session a1b2c3\n"),
+                ""
+            )
+        );
+        assert_eq!(p.sent(), sent_recover("a1b2c3"));
+    }
+
+    #[test]
+    fn action_lines_cap_full() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.state.borrow_mut().hosts = Some(json!([host(DEVICE, json!(1))]));
+        let prioritized = json!({"priority": {"at": "2026-01-02T12:00:00Z"}});
+        fx.jobs(json!([
+            {"id": "100-busy", "stage": "build", "project": "alpha", "updated": stamp(0),
+             "claim": {"device": DEVICE, "session": "b1b1b1", "since": stamp(-5), "seen": stamp(-5)}},
+            approved(json!({"paseo": null})),
+            idea("009-alpha", "alpha", prioritized.clone()),
+            idea("011-alpha", "alpha", with(prioritized, json!({"paused": {"at": "2026-01-02T12:00:00Z"}}))),
+            idea("010-alpha", "alpha", json!({}))
+        ]));
+        let cap = format!("host {DEVICE} in-flight cap full (1/1)");
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip 011-alpha alpha: paused\nwait 009-alpha alpha: {cap}\nwait {APPROVED} alpha: {cap}\n"),
+                ""
+            )
+        );
+        assert!(fx.launched().is_empty());
+        assert!(fx.puts().is_empty());
+    }
+
+    #[test]
+    fn action_lines_one_launch_per_run() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(false))));
+        fx.jobs(json!([
+            babysat("042-sample-export", "alpha", json!({})),
+            babysat("043-sample-export", "alpha", json!({})),
+            babysat(
+                "044-sample-export",
+                "alpha",
+                json!({"paused": {"at": "2026-01-02T12:00:00Z"}})
+            ),
+            resolving(
+                "064-sample-human",
+                "alpha",
+                json!({"action": "approve"}),
+                json!({})
+            ),
+            resolving(
+                "065-sample-human",
+                "alpha",
+                json!({"action": "approve"}),
+                json!({})
+            )
+        ]));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        let (babysit, resolve) = (
+            tag_of(&fx, "042-sample-export"),
+            tag_of(&fx, "064-sample-human"),
+        );
+        assert_eq!(
+            lines(&out),
+            [
+                format!("launched babysit 042-sample-export alpha on primary session {babysit}"),
+                "wait babysit 043-sample-export alpha: one babysit launch per run".into(),
+                "skip babysit 044-sample-export alpha: paused".into(),
+                format!("launched resolve 064-sample-human alpha on primary session {resolve}"),
+                "wait resolve 065-sample-human alpha: one resolve launch per run".into(),
+            ]
+        );
+    }
+
+    fn tag_of(fx: &Fx, id: &str) -> String {
+        fx.job(id)["claim"]["session"].as_str().unwrap().to_string()
     }
 }
