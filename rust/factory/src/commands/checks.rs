@@ -601,10 +601,12 @@ fn pr_behind(h: &mut dyn Host, pr: &str) -> Res<(u64, String, String)> {
 }
 
 /// The `while True` of checks: read the head's checks every 10 seconds until they settle or timeout passes.
+/// A head with no checks after 120 seconds passes only when ci_none; otherwise it exits 9.
 fn checks_loop(
     h: &mut dyn Host,
     pr: &str,
     timeout: u64,
+    ci_none: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<String> {
@@ -700,6 +702,13 @@ fn checks_loop(
                     6,
                 ));
             }
+            if !ci_none {
+                let n = pr.rsplit('/').next().unwrap();
+                return Err(fail(
+                    format!("PR #{n} reported no checks after {CHECKS_REGISTER} seconds, and the project file does not set ci: none. Start the repo's CI on the PR, or add ci: none to the project frontmatter if the repo has no CI."),
+                    9,
+                ));
+            }
             writeln!(out, "no checks reported").ok();
             return Ok(sha);
         }
@@ -760,6 +769,7 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
     };
     let pr = board_pr(&home, &slug, &job_id, false)?;
     merge_hold(&home, &slug, &job_id, &pr)?;
+    let ci_none = fm_get(&project_meta(&home, &slug)?, "ci") == Some("none");
     let mut host = Cached::new(&home, CHECKS_INTERVAL);
     let state = gh_pr_view(&mut host, &pr, &["--json", "state", "--jq", ".state"])?;
     let state = strip(&state);
@@ -780,6 +790,7 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
         &mut host,
         &pr,
         timeout,
+        ci_none,
         &mut io::stdout(),
         &mut io::stderr(),
     )?;
