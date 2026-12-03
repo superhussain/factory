@@ -186,6 +186,36 @@ fn recover_launch(
     )
 }
 
+/// True when a person's board action put this job in pickup's queue.
+pub(super) fn action_row(j: &Value, device: &str) -> bool {
+    approved_start(j) || moved_here(j, device) || prioritized(j)
+}
+
+/// Print `wait <id> <project>: <reason>` for each of rows not in done: its project's pickup
+/// setting when the project is not eligible here, else reason(project).
+pub(super) fn wait_lines(
+    io: &mut Io,
+    rows: &[&Value],
+    done: &[String],
+    eligible: &[String],
+    settings: &Cache,
+    device: &str,
+    reason: &dyn Fn(&str) -> String,
+) {
+    for j in rows {
+        let (id, slug) = (text_of(j.get("id")), text_of(j.get("project")));
+        if done.contains(&id) {
+            continue;
+        }
+        let why = if eligible.contains(&slug) {
+            reason(&slug)
+        } else {
+            settings_reason(&settings[&slug], device).unwrap_or_default()
+        };
+        outln!(io, "wait {id} {slug}: {why}");
+    }
+}
+
 /// The JSON rows a paseo listing prints, or None when paseo can't answer.
 fn paseo_rows(args: &[&str]) -> Option<Vec<Value>> {
     let exe = paseo_bin()?;

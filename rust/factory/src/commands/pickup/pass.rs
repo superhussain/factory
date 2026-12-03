@@ -332,9 +332,6 @@ pub(super) fn pickup_pass(
         dry,
         &mut statuses,
     )?;
-    if !dry && taken >= limit {
-        return Ok(());
-    }
     let mut jobs: Vec<&Value> = jobs_of(&data)
         .iter()
         .filter(|j| {
@@ -430,6 +427,19 @@ pub(super) fn pickup_pass(
     holds.extend(backpressure_holds(home, &jobs, &waiting, &runnable)?);
     holds.extend(daily_cap_holds(io, home, device, &jobs, &runnable, dry)?);
     let skip = |j: &Value| base[&id_of(j)].is_some() || holds.contains_key(&id_of(j));
+    let actions: Vec<&Value> = jobs
+        .iter()
+        .copied()
+        .filter(|j| action_row(j, device))
+        .collect();
+    if !dry {
+        for j in &actions {
+            if let Some(line) = base[&id_of(j)].as_ref().or(holds.get(&id_of(j))) {
+                outln!(io, "{line}");
+            }
+        }
+    }
+    let actions: Vec<&Value> = actions.into_iter().filter(|j| !skip(j)).collect();
 
     let mut eligible: Vec<String> = Vec::new();
     for j in &jobs {
@@ -447,6 +457,19 @@ pub(super) fn pickup_pass(
         if settings[&slug].lists(device) {
             eligible.push(slug);
         }
+    }
+    let limit_reached = |_: &str| "launch limit reached".to_string();
+    if !dry && taken >= limit {
+        wait_lines(
+            io,
+            &actions,
+            &[],
+            &eligible,
+            &settings,
+            device,
+            &limit_reached,
+        );
+        return Ok(());
     }
 
     let host_cap = if eligible.is_empty() {
@@ -580,9 +603,13 @@ pub(super) fn pickup_pass(
         return Ok(());
     }
     let Some(route) = route.clone() else {
+        let no_route = |_: &str| "no route".to_string();
+        wait_lines(io, &actions, &[], &eligible, &settings, device, &no_route);
         return Ok(());
     };
     let mut skip_ids: Vec<String> = holds.keys().cloned().chain(sent).collect();
+    // Ids this loop acted on, and the project of each claim it made.
+    let (mut done, mut claimed) = (Vec::<String>::new(), Vec::<String>::new());
     let mut launches = taken;
     while launches < limit {
         let mut picked = Vec::new();
@@ -602,8 +629,28 @@ pub(super) fn pickup_pass(
             }
         }
         let Some(entry) = picked.into_iter().next() else {
+            let cap_full = |slug: &str| {
+                let count = if by_host {
+                    inflight_count(&data, None, minutes, Some(device)) + claimed.len()
+                } else {
+                    inflight_count(&data, Some(slug), minutes, None)
+                        + claimed.iter().filter(|s| *s == slug).count()
+                };
+                if by_host && cap == 0 {
+                    format!("host {device} paused (max in flight 0)")
+                } else if count >= cap && by_host {
+                    format!("host {device} in-flight cap full ({count}/{cap})")
+                } else if count >= cap {
+                    format!("in-flight cap full ({count}/{cap})")
+                } else {
+                    "not picked this run".to_string()
+                }
+            };
+            wait_lines(io, &actions, &done, &eligible, &settings, device, &cap_full);
             return Ok(());
         };
+        done.push(entry.id.clone());
+        claimed.push(entry.project.clone());
         let j = jobs_of(&data)
             .iter()
             .find(|x| get_str(x, "id") == Some(entry.id.as_str()));
@@ -630,6 +677,7 @@ pub(super) fn pickup_pass(
                 errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; the next run retries");
                 release_pickup_claim(home, id, device, tag)?;
                 skip_ids.push(id.clone());
+                claimed.pop();
                 continue;
             }
             errln!(io, "pickup could not send {id} to agent {agent}: paseo send failed; launching a new session");
@@ -685,6 +733,15 @@ pub(super) fn pickup_pass(
             Some(&mut backoff),
         );
     }
+    wait_lines(
+        io,
+        &actions,
+        &done,
+        &eligible,
+        &settings,
+        device,
+        &limit_reached,
+    );
     Ok(())
 }
 

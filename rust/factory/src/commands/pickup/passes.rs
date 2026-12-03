@@ -53,9 +53,6 @@ pub(super) fn one_launch_pass(
             ready = true;
             let route = pick_route(home)?;
             let Some(route) = route else {
-                if !dry {
-                    return Ok(());
-                }
                 outln!(io, "{}", no_route_line(home)?);
                 continue;
             };
@@ -71,7 +68,7 @@ pub(super) fn one_launch_pass(
                 continue;
             }
             let Some(tag) = (pass.claim)(id)? else {
-                return Ok(());
+                continue;
             };
             let given = values(j, &tag, &route);
             let argv = launcher_argv(&template, &given);
@@ -106,11 +103,9 @@ pub(super) fn one_launch_pass(
                     None,
                 )?;
             }
-            return Ok(());
+            continue;
         }
-        if dry {
-            outln!(io, "{}", line.unwrap());
-        }
+        outln!(io, "{}", line.unwrap());
     }
     Ok(())
 }

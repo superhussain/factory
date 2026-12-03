@@ -893,7 +893,10 @@ mod pickup_test {
         assert_eq!(err, "");
         assert!(!out.contains("001-sample"));
         assert!(lines(&out).contains(&"skip 002-sample alpha: building in Tracer"));
-        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "skip 002-sample alpha: building in Tracer\n", "")
+        );
         assert!(fx.launched().is_empty());
         assert!(fx.puts().is_empty());
     }
@@ -8386,7 +8389,8 @@ mod deny_notes_test {
             fx.jobs(json!([job]));
             assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip deny notes 007-csv-export alpha: deny notes {reason}\nhost {DEVICE}: would launch 0\n"), ""), "{reason}");
             fx.clear_calls();
-            fx.assert_silent(fx.pickup(&[]));
+            assert_eq!(fx.pickup(&[]), out_err(0, &format!("skip deny notes 007-csv-export alpha: deny notes {reason}\n"), ""), "{reason}");
+            assert!(fx.puts().is_empty() && fx.launched().is_empty());
             assert_eq!(fx.calls(), [("GET".to_string(), "/api/board".to_string())]);
         }
     }
@@ -8420,7 +8424,7 @@ mod deny_notes_test {
         let (code, out, err) = fx.pickup(&["--limit", "1"]);
         assert_eq!((code, err.as_str()), (0, ""));
         let tag = |id: &str| fx.job(id)["claim"]["session"].as_str().unwrap().to_string();
-        assert_eq!(out, format!("launched deny notes 007-csv-export alpha on primary session {}\nlaunched 009-alpha alpha on primary session {}\n", tag("007-csv-export"), tag("009-alpha")));
+        assert_eq!(out, format!("launched deny notes 007-csv-export alpha on primary session {}\nwait deny notes 008-csv-export alpha: one deny-notes launch per run\nlaunched 009-alpha alpha on primary session {}\n", tag("007-csv-export"), tag("009-alpha")));
         assert!(fx.job("008-csv-export").get("claim").is_none());
         assert_eq!(fx.launched().len(), 2);
     }
@@ -8614,7 +8618,16 @@ mod resolve_test {
             fx.jobs(json!([job]));
             assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip resolve 064-sample-human alpha: {reason}\nhost {DEVICE}: would launch 0\n"), ""), "{reason}");
             fx.clear_calls();
-            fx.assert_silent(fx.pickup(&[]));
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    &format!("skip resolve 064-sample-human alpha: {reason}\n"),
+                    ""
+                ),
+                "{reason}"
+            );
+            assert!(fx.puts().is_empty() && fx.launched().is_empty());
             assert_eq!(fx.calls(), [("GET".to_string(), "/api/board".to_string())]);
         }
     }
@@ -8760,7 +8773,7 @@ mod babysit_test {
             .as_str()
             .unwrap()
             .to_string();
-        assert_eq!(out, format!("launched babysit 042-sample-export alpha on primary session {first}\nlaunched 009-alpha alpha on primary session {second}\n"));
+        assert_eq!(out, format!("launched babysit 042-sample-export alpha on primary session {first}\nwait babysit 043-sample-export alpha: one babysit launch per run\nlaunched 009-alpha alpha on primary session {second}\n"));
         assert_eq!(job["claim"]["device"], DEVICE);
         assert_eq!(
             (&job["stage"], &job["babysit"]),
@@ -8965,7 +8978,7 @@ mod babysit_test {
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.contains(line), "{out}");
-        assert_eq!(fx.pickup(&[]).1, "");
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(fx.job("042-sample-export").get("claim").is_none());
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
@@ -8997,8 +9010,9 @@ mod babysit_test {
         );
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
-        assert!(out.contains("skip babysit 042-sample-export alpha: agent synthetic-agent lives on server other-server\n"));
-        assert_eq!(fx.pickup(&[]).1, "");
+        let line = "skip babysit 042-sample-export alpha: agent synthetic-agent lives on server other-server\n";
+        assert!(out.contains(line));
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
 
@@ -9008,8 +9022,9 @@ mod babysit_test {
         let p = linked(&fx, None, true, "synthetic-server");
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
-        assert!(out.contains("skip babysit 042-sample-export alpha: paseo ls failed\n"));
-        assert_eq!(fx.pickup(&[]).1, "");
+        let line = "skip babysit 042-sample-export alpha: paseo ls failed\n";
+        assert!(out.contains(line));
+        assert_eq!(fx.pickup(&[]).1, line);
         assert!(p.sent().is_empty() && fx.launched().is_empty());
     }
 
@@ -10182,7 +10197,7 @@ mod agent_pickup_test {
         assert_eq!(
             rows(&fx, "016-doc-lint"),
             [
-                json!({"stage": "idea", "role": "orchestrator", "harness": "provider-a", "via": "launcher", "model": "model-a", "effort": "high", "session": tag})
+                json!({"stage": "idea", "role": "orchestrator", "harness": "provider-a", "via": "launcher", "model": "model-a", "effort": "high", "session": tag, "delivery": "new"})
             ]
         );
     }
@@ -10241,7 +10256,7 @@ mod agent_pickup_test {
         assert_eq!(
             rows(&tk, "501-retry-uploads"),
             [
-                json!({"stage": "build", "role": "orchestrator", "harness": "provider-b", "via": "launcher", "model": "model-b", "session": tag})
+                json!({"stage": "build", "role": "orchestrator", "harness": "provider-b", "via": "launcher", "model": "model-b", "session": tag, "delivery": "new"})
             ]
         );
     }

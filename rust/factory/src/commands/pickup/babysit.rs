@@ -299,7 +299,7 @@ pub(super) fn babysit_pass(
                     ));
                 } else {
                     let Some(tag) = claim_babysit(home, id, device, minutes, paths)? else {
-                        return Ok(());
+                        continue;
                     };
                     if paseo_send(
                         &agent,
@@ -310,18 +310,17 @@ pub(super) fn babysit_pass(
                             "sent babysit {id} {project_text} to agent {agent} session {tag}"
                         );
                         record_launch(io, home, id, sent_row(j, &tag, "babysit"));
-                        return Ok(());
+                        continue;
                     }
                     if state.as_deref() == Some("idle") {
                         errln!(io, "pickup could not send babysit {id} to agent {agent}: paseo send failed; the next run retries");
                         release_pickup_claim(home, id, device, &tag)?;
-                        return Ok(());
+                        continue;
                     }
                     errln!(io, "pickup could not send babysit {id} to agent {agent}: paseo send failed; launching a new session");
-                    return launch(io, j, &tag, &route);
+                    launch(io, j, &tag, &route)?;
+                    continue;
                 }
-            } else if route.is_none() && !dry {
-                return Ok(());
             } else if route.is_none() {
                 line = Some(no_route_line(home)?);
             } else if dry {
@@ -346,14 +345,13 @@ pub(super) fn babysit_pass(
                 ));
             } else {
                 let Some(tag) = claim_babysit(home, id, device, minutes, paths)? else {
-                    return Ok(());
+                    continue;
                 };
-                return launch(io, j, &tag, &route);
+                launch(io, j, &tag, &route)?;
+                continue;
             }
         }
-        if dry {
-            outln!(io, "{}", line.unwrap());
-        }
+        outln!(io, "{}", line.unwrap());
     }
     Ok(())
 }
