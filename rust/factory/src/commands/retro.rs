@@ -192,6 +192,7 @@ static RETRO_SESSION_REF: Pattern = Pattern::new(
 );
 static RETRO_SESSION: Pattern = Pattern::new(r"[0-9a-f-]{8,36}", Flags::ASCII);
 static RETRO_FLAG_NAME: Pattern = Pattern::new(r"[A-Za-z0-9_.:-]{1,40}", Flags::ASCII);
+static RETRO_THEME: Pattern = Pattern::new(r"[a-z0-9][a-z0-9-]{1,39}", Flags::ASCII);
 const MAX_RETRO_BYTES: u64 = 131072;
 const RETRO_EDIT_SCHEMA: &str = "factory.retro-edit/1";
 const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
@@ -201,6 +202,7 @@ const MAX_RETRO_EDITS: usize = 2;
 const MAX_LESSON_CARDS: usize = 1;
 const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
+const RETRO_FIXES_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
 const RETRO_EDIT_SCOPE: &str = "retro edits only allowlisted project scopes; global is person-only";
 const RETRO_DOC_EDIT_SCOPE: &str = "retro edits only allowlisted projects";
@@ -1593,6 +1595,47 @@ fn pickup_config(slug: &str, get: &mut Get) -> Res<Vec<String>> {
         .collect())
 }
 
+/// The fixed rows of the uploaded retro runs: the newest merge per theme, newest first, at most
+/// RETRO_FIXES_MAX. No runs gives none.
+fn fixes(get: &mut Get) -> Res<Vec<Value>> {
+    let r = get("/api/retros", &[200, 404])?;
+    if r.status != 200 {
+        return Ok(Vec::new());
+    }
+    let runs = json_of(&r.text()?)?;
+    let mut newest: HashMap<String, (i128, Value)> = HashMap::new();
+    let rows = runs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|run| run.get("fixed").and_then(Value::as_array))
+        .flatten();
+    for row in rows {
+        let fields = ["theme", "title", "project", "job", "merged"];
+        if !fields
+            .iter()
+            .all(|k| row.get(*k).is_some_and(Value::is_string))
+        {
+            continue;
+        }
+        let Some(at) = when(row.get("merged")) else {
+            continue;
+        };
+        let theme = py_str(&row["theme"]);
+        if newest.get(&theme).is_none_or(|(t, _)| at > *t) {
+            let kept = fields.iter().map(|k| (k.to_string(), row[*k].clone()));
+            newest.insert(theme, (at, Value::Object(kept.collect())));
+        }
+    }
+    let mut out: Vec<(i128, Value)> = newest.into_values().collect();
+    out.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1["theme"].as_str().cmp(&b.1["theme"].as_str()))
+    });
+    out.truncate(RETRO_FIXES_MAX);
+    Ok(out.into_iter().map(|(_, row)| row).collect())
+}
+
 /// Pull every host's digest for the last days into <home>/retro/<run>/ for the retro agent.
 fn aggregate(days: i64) -> Res<()> {
     let home = factory_home()?;
@@ -1867,6 +1910,7 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
     merged.sort_by(|a, b| b["merged"].as_str().cmp(&a["merged"].as_str()));
     merged.truncate(RETRO_MERGED_MAX);
     agg["merged"] = json!(merged);
+    agg["fixes"] = json!(fixes(get)?);
     let r = get("/api/audit-flags", &[200, 404])?;
     let index = if r.status == 200 {
         json_of(&r.text()?)?
@@ -2449,11 +2493,27 @@ fn cell(text: &str) -> String {
 
 type Rejected<'a> = (usize, Option<&'a str>, String);
 type Fixed<'a> = (usize, &'a Value, Value, Value);
+type Stuck<'a> = (usize, &'a Value, Value, Value, usize);
 
-/// findings.md: the reply's findings ranked by count x cost, built from checked fields only.
-/// rejected holds (index, field, problem) for dropped findings, listed without their text.
-/// edits holds apply_edits rows. fixed holds (index, finding, job id, merged) for findings a
-/// merged job fixed.
+/// The stuck row for finding f, matched by identity.
+fn stuck_of<'s, 'a>(stuck: &'s [Stuck<'a>], f: &Value) -> Option<&'s Stuck<'a>> {
+    stuck.iter().find(|s| std::ptr::eq(s.1, f))
+}
+
+/// The rank order with stuck findings: those first, then by_score.
+fn stuck_first<'s>(stuck: &'s [Stuck]) -> impl Fn(&&Value, &&Value) -> std::cmp::Ordering + 's {
+    move |a, b| {
+        let held = |f: &Value| stuck_of(stuck, f).is_some();
+        held(b).cmp(&held(a)).then_with(|| by_score(a, b))
+    }
+}
+
+/// findings.md: the reply's findings ranked did not stick first, then by count x cost, built from
+/// checked fields only. rejected holds (index, field, problem) for dropped findings, listed without
+/// their text. edits holds apply_edits rows. fixed holds (index, finding, job id, merged) for findings
+/// a merged job fixed; stuck holds (index, finding, job id, merged, sessions after) for findings that
+/// came back after their fix merged.
+#[allow(clippy::too_many_arguments)]
 fn render_findings(
     agg: &Value,
     run: &str,
@@ -2461,10 +2521,11 @@ fn render_findings(
     rejected: &[Rejected],
     edits: &[Value],
     fixed: &[Fixed],
+    stuck: &[Stuck],
     cards: &[(usize, String)],
 ) -> String {
     let mut ranked = findings.to_vec();
-    ranked.sort_by(by_score);
+    ranked.sort_by(stuck_first(stuck));
     let hosts: BTreeSet<&String> = agg["hosts"]
         .as_object()
         .into_iter()
@@ -2484,6 +2545,9 @@ fn render_findings(
     if !fixed.is_empty() {
         window += &format!(" · {} fixed", fixed.len());
     }
+    if !stuck.is_empty() {
+        window += &format!(" · {} did not stick", stuck.len());
+    }
     let mut lines = vec![
         format!("# Retro {run}"),
         String::new(),
@@ -2494,10 +2558,14 @@ fn render_findings(
     ];
     for (n, f) in ranked.iter().enumerate() {
         let (count, cost) = (int_of(f.get("count")), int_of(f.get("cost")));
+        let mut title = py_str(&f["title"]);
+        if stuck_of(stuck, f).is_some() {
+            title += " (did not stick)";
+        }
         lines.push(format!(
             "| {} | {} | {} | {} | {} | {} | {} |",
             n + 1,
-            cell(&py_str(&f["title"])),
+            cell(&title),
             py_str(&f["category"]),
             commas(count),
             commas(cost),
@@ -2526,7 +2594,17 @@ fn render_findings(
             String::new(),
             format!("Sessions: {}", sessions.join(", ")),
         ]);
-        if let Some(job) = f.get("fixed_by") {
+        if let Some((_, _, job, at, after)) = stuck_of(stuck, f) {
+            lines.extend([
+                String::new(),
+                format!(
+                    "Did not stick: `{}` merged {}, and {after} of {} cited sessions started after it. Fix it with a runtime command, hook or check, not another instruction or stage note.",
+                    py_str(job),
+                    py_str(at),
+                    sessions.len()
+                ),
+            ]);
+        } else if let Some(job) = f.get("fixed_by") {
             lines.extend([
                 String::new(),
                 format!(
@@ -2588,15 +2666,16 @@ fn render_findings(
             String::new(),
             "## Fixed findings".into(),
             String::new(),
-            "A merged job fixed these before every session they cite started.".into(),
+            "A merged job fixed these before every session they cite started. Retro remembers each one by its theme; a finding with no theme is not remembered.".into(),
             String::new(),
-            "| Finding | Title | Fixed by | Merged |".into(),
-            "| --- | --- | --- | --- |".into(),
+            "| Finding | Title | Theme | Fixed by | Merged |".into(),
+            "| --- | --- | --- | --- | --- |".into(),
         ]);
         for (i, f, job, at) in fixed {
             lines.push(format!(
-                "| {i} | {} | {} | {} |",
+                "| {i} | {} | {} | {} | {} |",
                 cell(&py_str(&f["title"])),
+                cell(&f.get("theme").map_or("none".into(), py_str)),
                 cell(&py_str(job)),
                 cell(&py_str(at))
             ));
@@ -2651,7 +2730,7 @@ fn check_finding(f: &Value, projects: &Value, merged: &Value) -> Violation {
         "fix",
         "project",
     ];
-    if let Some(err) = check_keys(f, &required, &["fixed_by"]) {
+    if let Some(err) = check_keys(f, &required, &["fixed_by", "theme"]) {
         return Some((None, err));
     }
     let whole =
@@ -2694,6 +2773,12 @@ fn check_finding(f: &Value, projects: &Value, merged: &Value) -> Violation {
                 .is_some_and(|id| !ids.contains(&id))
                 .then(|| "must be a job id from merged in aggregate.json".into()),
         ),
+        (
+            "theme",
+            f.get("theme")
+                .is_some_and(|t| !t.as_str().is_some_and(|t| RETRO_THEME.is_full(t)))
+                .then(|| "must be 2 to 40 lowercase letters, digits or hyphens, starting with a letter or digit".into()),
+        ),
     ];
     checks
         .into_iter()
@@ -2718,16 +2803,59 @@ fn session_starts(folder: &Path) -> Res<Map<String, Value>> {
     Ok(starts)
 }
 
-/// (id, merged) of the job in f's fixed_by when every session f cites has a known start before its merge.
-fn fixed(f: &Value, merged: &Value, starts: &Map<String, Value>) -> Option<(Value, Value)> {
-    let job = f.get("fixed_by")?;
-    let m = merged.as_array()?.iter().find(|m| &m["id"] == job)?;
-    let at = when(m.get("merged"))?;
-    let sessions = f["sessions"].as_array()?;
-    let before = sessions
+/// (job id, merged) of f's fix: the merged row its fixed_by names, else the aggregate fixes row with
+/// its theme.
+fn fix_of(f: &Value, merged: &Value, fixes: &Value) -> Option<(Value, Value)> {
+    let by_job = f.get("fixed_by").and_then(|job| {
+        let m = merged.as_array()?.iter().find(|m| &m["id"] == job)?;
+        Some((m["id"].clone(), m["merged"].clone()))
+    });
+    by_job.or_else(|| {
+        let theme = f.get("theme")?;
+        let x = fixes.as_array()?.iter().find(|x| &x["theme"] == theme)?;
+        Some((x["job"].clone(), x["merged"].clone()))
+    })
+}
+
+/// The start of each session f cites, None where unknown.
+fn cited_starts(f: &Value, starts: &Map<String, Value>) -> Vec<Option<i128>> {
+    f["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| when(r.as_str().and_then(|r| starts.get(r))))
+        .collect()
+}
+
+/// (job id, merged) of f's fix when every session f cites has a known start before its merge.
+fn fixed(
+    f: &Value,
+    merged: &Value,
+    fixes: &Value,
+    starts: &Map<String, Value>,
+) -> Option<(Value, Value)> {
+    let (job, at) = fix_of(f, merged, fixes)?;
+    let t = when(Some(&at))?;
+    let before = cited_starts(f, starts)
         .iter()
-        .all(|r| when(r.as_str().and_then(|r| starts.get(r))).is_some_and(|t| t < at));
-    before.then(|| (m["id"].clone(), m["merged"].clone()))
+        .all(|s| s.is_some_and(|s| s < t));
+    before.then_some((job, at))
+}
+
+/// (job id, merged, sessions after) of f's fix when at least one session f cites started after it merged.
+fn did_not_stick(
+    f: &Value,
+    merged: &Value,
+    fixes: &Value,
+    starts: &Map<String, Value>,
+) -> Option<(Value, Value, usize)> {
+    let (job, at) = fix_of(f, merged, fixes)?;
+    let t = when(Some(&at))?;
+    let after = cited_starts(f, starts)
+        .iter()
+        .filter(|s| s.is_some_and(|s| s > t))
+        .count();
+    (after > 0).then_some((job, at, after))
 }
 
 /// Every string inside a parsed JSON value.
@@ -2763,6 +2891,8 @@ fn upload(
     run: &str,
     agg: &Value,
     kept: &[Option<&Value>],
+    fixed: &[Fixed],
+    stuck: &[Stuck],
     rejected: usize,
     cards: &[&Value],
     links: &[&Value],
@@ -2778,7 +2908,7 @@ fn upload(
         .enumerate()
         .filter_map(|(n, f)| f.map(|f| (n + 1, f)))
         .collect();
-    ranked.sort_by(|a, b| by_score(&a.1, &b.1));
+    ranked.sort_by(|a, b| stuck_first(stuck)(&a.1, &b.1));
     let mut findings: Vec<Value> = ranked
         .iter()
         .enumerate()
@@ -2797,6 +2927,12 @@ fn upload(
                 row.insert(k.into(), f[k].clone());
             }
             row.insert("cards".into(), json!([]));
+            if let Some((_, _, job, at, after)) = stuck_of(stuck, f) {
+                row.insert(
+                    "did_not_stick".into(),
+                    json!({"job": job, "merged": at, "after": after}),
+                );
+            }
             Value::Object(row)
         })
         .collect();
@@ -2834,8 +2970,18 @@ fn upload(
             loose.push(row);
         }
     }
-    let record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
+    let mut record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
                         "sessions": host_sessions(agg), "rejected": rejected, "findings": findings, "cards": loose});
+    let themed: Vec<Value> = fixed
+        .iter()
+        .filter_map(|(_, f, job, at)| {
+            let theme = f.get("theme")?;
+            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
+        })
+        .collect();
+    if !themed.is_empty() {
+        record["fixed"] = json!(themed);
+    }
     let sent = api(
         home,
         "PUT",
@@ -2946,9 +3092,10 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         ));
     }
     let starts = session_starts(&folder)?;
+    let known = agg.get("fixes").cloned().unwrap_or(json!([]));
     let fixes: Vec<(usize, &Value, Option<(Value, Value)>)> = passed
         .iter()
-        .map(|(i, f)| (*i, *f, fixed(f, &merged, &starts)))
+        .map(|(i, f)| (*i, *f, fixed(f, &merged, &known, &starts)))
         .collect();
     let kept: Vec<&Value> = fixes
         .iter()
@@ -2958,6 +3105,14 @@ fn admit(home: &Path, run: &str) -> Res<()> {
     let fixed: Vec<Fixed> = fixes
         .iter()
         .filter_map(|(i, f, fix)| fix.clone().map(|(job, at)| (*i, *f, job, at)))
+        .collect();
+    let stuck: Vec<Stuck> = fixes
+        .iter()
+        .filter(|(.., fix)| fix.is_none())
+        .filter_map(|(i, f, _)| {
+            did_not_stick(f, &merged, &known, &starts)
+                .map(|(job, at, after)| (*i, *f, job, at, after))
+        })
         .collect();
     let (mut cards_in, mut links) = (Vec::new(), Vec::new());
     for s in doc["suggestions"].as_array().unwrap() {
@@ -3016,6 +3171,7 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         &rejected,
         &[],
         &fixed,
+        &stuck,
         &bad_cards,
     ))?;
     println!("wrote {}", findings_path.display());
@@ -3024,6 +3180,14 @@ fn admit(home: &Path, run: &str) -> Res<()> {
     }
     for (i, _, job, at) in &fixed {
         println!("fixed findings[{i}]: {} merged {}", py_str(job), py_str(at));
+    }
+    for (i, f, job, at, after) in &stuck {
+        println!(
+            "did not stick findings[{i}]: {} merged {}, {after} of {} sessions after",
+            py_str(job),
+            py_str(at),
+            f["sessions"].as_array().map_or(0, Vec::len)
+        );
     }
     for (_, err) in &bad_cards {
         println!("rejected {err}");
@@ -3034,7 +3198,7 @@ fn admit(home: &Path, run: &str) -> Res<()> {
     if truthy(doc.get("edits")) {
         let results = apply_edits(home, run, doc["edits"].as_array().unwrap(), &mut agg)?;
         write(render_findings(
-            &agg, run, &kept, &rejected, &results, &fixed, &bad_cards,
+            &agg, run, &kept, &rejected, &results, &fixed, &stuck, &bad_cards,
         ))?;
     }
     let none = json!([]);
@@ -3078,11 +3242,27 @@ fn admit(home: &Path, run: &str) -> Res<()> {
                 ));
             }
         }
-        let admit: Vec<Value> = clean
+        let note_of = |link: &Value| {
+            let nums: Vec<&Value> = match link {
+                Value::Array(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            let (_, _, job, at, after) = nums
+                .iter()
+                .find_map(|n| stuck.iter().find(|s| Some(s.0 as i64 + 1) == n.as_i64()))?;
+            Some(format!(
+                "Did not stick: {} merged {}, and the finding came back in {after} sessions after it. Approve only a runtime command, hook or check, not another instruction or stage note.",
+                py_str(job),
+                cut(&py_str(at), 10)
+            ))
+        };
+        let mut admit: Vec<(Value, Option<String>)> = clean
             .iter()
             .filter(|(i, ..)| !skipped.iter().any(|(k, _)| k == i))
-            .map(|(_, s, _)| (*s).clone())
+            .map(|(_, s, link)| ((*s).clone(), note_of(link)))
             .collect();
+        admit.sort_by_key(|(_, note)| note.is_none());
+        let (admit, notes): (Vec<Value>, Vec<Option<String>>) = admit.into_iter().unzip();
         if admit.is_empty() {
             return Err(fail(
                 "every clean card's finding is already fixed; findings.md written, no cards admitted",
@@ -3096,7 +3276,7 @@ fn admit(home: &Path, run: &str) -> Res<()> {
             (dumps(&cards, INDENT2) + "\n").as_bytes(),
         )
         .map_err(|e| fail(os_error(&e, Some(&suggestions_path)), 1))?;
-        backlog_admit(&cards, &mut outcomes)
+        backlog_admit(&cards, &notes, &mut outcomes)
     })();
     link_red_flags(home, &agg, &up_cards, &outcomes);
     upload(
@@ -3104,6 +3284,8 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         run,
         &agg,
         &reply_findings,
+        &fixed,
+        &stuck,
         rejected.len(),
         &up_cards,
         &up_links,
@@ -3216,9 +3398,9 @@ fn queue_lessons(home: &Path, agg: &Value, cards: &Value) -> Res<()> {
     Ok(())
 }
 
-/// The backlog context for a schema-checked retro card: a Recommend line, the summary, why the recommended
-/// option, the evidence, the Retro provenance line and one needs.md question.
-fn backlog_context(s: &Value, run: &str, fp: &str, created: &str) -> String {
+/// The backlog context for a schema-checked retro card: a Recommend line, the summary, any note, why the
+/// recommended option, the evidence, the Retro provenance line and one needs.md question.
+fn backlog_context(s: &Value, run: &str, fp: &str, created: &str, note: Option<&str>) -> String {
     let one_line = |t: &Value| py_str(t).split_whitespace().collect::<Vec<_>>().join(" ");
     let sentence = |t: String| {
         if t.ends_with(['.', '!', '?']) {
@@ -3240,10 +3422,15 @@ fn backlog_context(s: &Value, run: &str, fp: &str, created: &str) -> String {
         String::new(),
         one_line(&s["summary"]),
         String::new(),
+    ];
+    if let Some(note) = note {
+        lines.extend([note.to_string(), String::new()]);
+    }
+    lines.extend([
         format!("Why {}: {}", py_str(&rec["label"]), one_line(&s["reason"])),
         String::new(),
         "Evidence:".into(),
-    ];
+    ]);
     for e in s["evidence"].as_array().unwrap() {
         let n = e["sessions"].as_array().map_or(0, Vec::len);
         let plural = if n == 1 { "" } else { "s" };
@@ -3312,8 +3499,13 @@ fn retro_marks(text: &str) -> Vec<Value> {
 }
 
 /// Add each checked retro card as a held backlog line with a decision form. Skips duplicates and cards over a
-/// cap, and exits 3 when autonomy is paused or nothing was added. Appends (fingerprint, result) per card.
-fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()> {
+/// cap, and exits 3 when autonomy is paused or nothing was added. notes holds each card's context note.
+/// Appends (fingerprint, result) per card.
+fn backlog_admit(
+    cards: &Value,
+    notes: &[Option<String>],
+    outcomes: &mut Vec<(String, String)>,
+) -> Res<()> {
     let home = factory_home()?;
     let projects = crate::commands::intake::registered(&home)?;
     let suggestions = cards["suggestions"].as_array().unwrap();
@@ -3359,7 +3551,7 @@ fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()>
             .count();
     let (mut admitted, mut added, mut skipped): (Vec<String>, Vec<String>, Vec<Value>) =
         (Vec::new(), Vec::new(), Vec::new());
-    for s in suggestions {
+    for (s, note) in suggestions.iter().zip(notes) {
         let slug = py_str(&s["project"]);
         let title = py_str(&s["title"]);
         let fp = fingerprint(&slug, s);
@@ -3370,7 +3562,7 @@ fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()>
             .filter(|d| truthy(d))
             .or_else(|| archived.get(&fp).cloned())
             .filter(|d| truthy(d));
-        let context = backlog_context(s, run_of(cards), &fp, &now());
+        let context = backlog_context(s, run_of(cards), &fp, &now(), note.as_deref());
         let why = backlog_context_error(&context).or_else(|| {
             (RETRO_MARK.find_iter(&context).count() != 1)
                 .then(|| "more than one Retro line".to_string())
@@ -4193,6 +4385,7 @@ mod tests {
             ("RETRO_SESSION_REF", &RETRO_SESSION_REF),
             ("RETRO_SESSION", &RETRO_SESSION),
             ("RETRO_FLAG_NAME", &RETRO_FLAG_NAME),
+            ("RETRO_THEME", &RETRO_THEME),
             ("RETRO_POLLS[0]", &RETRO_POLLS[0].1),
             ("RETRO_POLLS[1]", &RETRO_POLLS[1].1),
             ("RETRO_POLLS[2]", &RETRO_POLLS[2].1),
@@ -5234,7 +5427,7 @@ mod tests {
                     "factory/notes.md": {"version": 4, "text": "- Run pnpm test.\n"},
                     "factory/decisions.md": {"version": 0, "text": "# Decisions\n"},
                     "factory/runbook.md": {"version": 1, "text": "# Runbook\n"}},
-                "merged": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
+                "merged": [], "fixes": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
         );
     }
 
@@ -5316,6 +5509,75 @@ mod tests {
                 {"id": "1700-guard-the-ls", "project": "factory", "title": cut(&long, 120), "merged": inside},
                 {"id": "1680-pin-node", "project": "sample-tools", "title": "Pin node", "merged": earlier}])
         );
+    }
+
+    fn fixes_window() -> HashMap<String, Reply> {
+        window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-a",
+                    lines(&[digest_row("host-a", S1, "1017", json!({}))]),
+                )],
+            )],
+        )
+    }
+
+    #[test]
+    fn aggregate_fixes_newest_per_theme() {
+        let fix = |theme: &str, job: &str, merged: &str| json!({"theme": theme, "title": "Orchestrator polls", "project": "factory", "job": job, "merged": merged});
+        let runs = json!([
+            {"run": "r3", "fixed": [fix("orchestrator-polling", "2421-make-round-wait", "2026-11-30T15:00:00Z"),
+                                    fix("ls-alias", "1600-alias-ls", "2026-11-10T12:00:00Z")]},
+            {"run": "r2", "fixed": [fix("orchestrator-polling", "2342-poll-less", "2026-11-26T09:00:00Z"),
+                                    fix("no-date", "1500-x", "soon"),
+                                    {"theme": "bad-row", "title": 7, "project": "factory", "job": "1", "merged": "2026-11-01T00:00:00Z"}]},
+            {"run": "r1"},
+            "not a record"
+        ]);
+        let mut routes = fixes_window();
+        routes.insert("/api/retros".into(), reply(runs));
+        let (_, agg) = aggregate_of("fixes", &routes, 7);
+        assert_eq!(
+            agg["fixes"],
+            json!([
+                fix(
+                    "orchestrator-polling",
+                    "2421-make-round-wait",
+                    "2026-11-30T15:00:00Z"
+                ),
+                fix("ls-alias", "1600-alias-ls", "2026-11-10T12:00:00Z")
+            ])
+        );
+        let keys: Vec<&String> = agg.as_object().unwrap().keys().collect();
+        let at = keys.iter().position(|k| *k == "merged").unwrap();
+        assert_eq!(keys[at + 1], "fixes");
+        let many: Vec<Value> = (0..25)
+            .map(|n| {
+                fix(
+                    &format!("theme-{n:02}"),
+                    "1-x",
+                    &format!("2026-11-{:02}T00:00:00Z", n + 1),
+                )
+            })
+            .collect();
+        routes.insert("/api/retros".into(), reply(json!([{"fixed": many}])));
+        let (_, agg) = aggregate_of("fixes-cap", &routes, 7);
+        let themes: Vec<&str> = agg["fixes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["theme"].as_str().unwrap())
+            .collect();
+        assert_eq!(themes.len(), 20);
+        assert_eq!((themes[0], themes[19]), ("theme-24", "theme-05"));
+    }
+
+    #[test]
+    fn aggregate_fixes_404_empty() {
+        let (_, agg) = aggregate_of("fixes-404", &fixes_window(), 7);
+        assert_eq!(agg["fixes"], json!([]));
     }
 
     fn lessons_of(name: &str, jobs: Value, pushed: Option<Vec<(&str, String)>>) -> Value {
@@ -5883,9 +6145,9 @@ mod tests {
             json!("1700|legacy"),
             json!("2026-11-15T12:30:00Z"),
         )];
-        let text = render_findings(&agg, "r1", &[], &[], &[], &fixed, &[]);
+        let text = render_findings(&agg, "r1", &[], &[], &[], &fixed, &[], &[]);
         assert!(
-            text.contains("| 0 | t | 1700\\|legacy | 2026-11-15T12:30:00Z |"),
+            text.contains("| 0 | t | none | 1700\\|legacy | 2026-11-15T12:30:00Z |"),
             "{text}"
         );
     }
@@ -5897,6 +6159,7 @@ mod tests {
         let text = render_findings(
             &with(&agg, json!({"reviewers": accept()})),
             "r1",
+            &[],
             &[],
             &[],
             &[],
@@ -5915,7 +6178,7 @@ mod tests {
         ]
         .join("\n");
         assert!(text.contains(&section), "{text}");
-        assert!(!render_findings(&agg, "r1", &[], &[], &[], &[], &[])
+        assert!(!render_findings(&agg, "r1", &[], &[], &[], &[], &[], &[])
             .contains("## Reviewer accept rate"));
     }
 
@@ -5934,6 +6197,161 @@ mod tests {
             ),
             Some((Some("sessions"), "must be host/session refs".into()))
         );
+    }
+
+    const REF2: &str = "host-a/3ae1fc86-0000-4000-8000-000000000002";
+
+    /// findings.md and stdout-free admit of a reply holding findings, with REF starting 2026-11-14 and
+    /// REF2 on 2026-11-08, and agg extended by over.
+    fn stuck_findings(name: &str, over: Value, findings: Value) -> String {
+        let (home, folder) = admit_home(name);
+        let agg: Value =
+            loads(&fs::read_to_string(folder.join("aggregate.json")).unwrap()).unwrap();
+        fs::write(
+            folder.join("aggregate.json"),
+            dumps(&with(&agg, over), DEFAULT),
+        )
+        .unwrap();
+        let row = |r: &str, start: &str| {
+            let (host, session) = r.split_once('/').unwrap();
+            dumps(
+                &json!({"host": host, "session": session, "start": start}),
+                DEFAULT,
+            ) + "\n"
+        };
+        let digest = row(REF, "2026-11-14T09:00:00Z") + &row(REF2, "2026-11-08T09:00:00Z");
+        fs::write(folder.join("digest.jsonl"), digest).unwrap();
+        fs::write(
+            folder.join("reply.json"),
+            dumps(&retro_reply(json!({"findings": findings})), DEFAULT),
+        )
+        .unwrap();
+        admit(&home, RUN_A).unwrap();
+        fs::read_to_string(folder.join("findings.md")).unwrap()
+    }
+
+    fn ls_fix(merged: &str) -> Value {
+        json!({"fixes": [{"theme": "ls-alias", "title": "ls alias crashes", "project": "sample-tools",
+                          "job": "1600-alias-ls", "merged": merged}]})
+    }
+
+    #[test]
+    fn did_not_stick_by_theme() {
+        let f = finding(json!({"theme": "ls-alias", "sessions": [REF, REF2]}));
+        let fixes = ls_fix("2026-11-10T12:00:00Z")["fixes"].clone();
+        let mut starts = Map::new();
+        starts.insert(REF.into(), json!("2026-11-14T09:00:00Z"));
+        starts.insert(REF2.into(), json!("2026-11-08T09:00:00Z"));
+        assert_eq!(
+            did_not_stick(&f, &json!([]), &fixes, &starts),
+            Some((json!("1600-alias-ls"), json!("2026-11-10T12:00:00Z"), 1))
+        );
+        assert_eq!(fixed(&f, &json!([]), &fixes, &starts), None);
+        let other = finding(json!({"theme": "shell-glob"}));
+        assert_eq!(did_not_stick(&other, &json!([]), &fixes, &starts), None);
+        let text = stuck_findings("stuck-theme", ls_fix("2026-11-10T12:00:00Z"), json!([f]));
+        for want in [
+            " · 40 sessions · ranked by count x cost · 1 did not stick\n",
+            "| 1 | ls alias crashes in non-interactive shells (did not stick) | tool-economy |",
+            "Did not stick: `1600-alias-ls` merged 2026-11-10T12:00:00Z, and 1 of 2 cited sessions started after it. Fix it with a runtime command, hook or check, not another instruction or stage note.",
+        ] {
+            assert!(text.contains(want), "{want}\n{text}");
+        }
+        assert!(!text.contains("## Fixed findings"), "{text}");
+    }
+
+    #[test]
+    fn did_not_stick_theme_all_before_is_fixed() {
+        let f = finding(json!({"theme": "ls-alias"}));
+        let text = stuck_findings(
+            "stuck-before",
+            ls_fix("2026-11-20T12:00:00Z"),
+            json!([f, finding(json!({"title": "Second"}))]),
+        );
+        let section = [
+            "## Fixed findings",
+            "",
+            "A merged job fixed these before every session they cite started. Retro remembers each one by its theme; a finding with no theme is not remembered.",
+            "",
+            "| Finding | Title | Theme | Fixed by | Merged |",
+            "| --- | --- | --- | --- | --- |",
+            "| 0 | ls alias crashes in non-interactive shells | ls-alias | 1600-alias-ls | 2026-11-20T12:00:00Z |",
+        ]
+        .join("\n");
+        assert!(text.contains(&section), "{text}");
+        assert!(!text.contains("did not stick"), "{text}");
+    }
+
+    #[test]
+    fn did_not_stick_ranks_first() {
+        let low = finding(json!({"title": "Low", "theme": "ls-alias", "count": 1, "cost": 1}));
+        let high = finding(json!({"title": "High", "count": 1000, "cost": 1000}));
+        let mid = finding(json!({"title": "Mid", "count": 10, "cost": 10}));
+        let text = stuck_findings(
+            "stuck-rank",
+            ls_fix("2026-11-10T12:00:00Z"),
+            json!([mid, high, low]),
+        );
+        for want in [
+            "| 1 | Low (did not stick) |",
+            "| 2 | High |",
+            "| 3 | Mid |",
+            "## 1. Low\n",
+        ] {
+            assert!(text.contains(want), "{want}\n{text}");
+        }
+    }
+
+    #[test]
+    fn did_not_stick_fixed_by_later_session() {
+        let merged = json!({"merged": [{"id": "1700-guard-the-ls", "project": "sample-tools",
+                                        "title": "Guard the ls alias", "merged": "2026-11-12T08:00:00Z"}]});
+        let f = finding(json!({"fixed_by": "1700-guard-the-ls", "theme": "ls-alias"}));
+        let text = stuck_findings(
+            "stuck-fixed-by",
+            with(&merged, ls_fix("2026-11-01T00:00:00Z")),
+            json!([f]),
+        );
+        assert!(
+            text.contains("Did not stick: `1700-guard-the-ls` merged 2026-11-12T08:00:00Z, and 1 of 1 cited sessions started after it."),
+            "{text}"
+        );
+        assert!(!text.contains("Fixed by:"), "{text}");
+    }
+
+    #[test]
+    fn retro_theme_accepted() {
+        let projects = json!(["sample-tools"]);
+        for theme in ["ls-alias", "o1", "9-lives", &"a".repeat(40)] {
+            let f = finding(json!({"theme": theme}));
+            assert_eq!(check_finding(&f, &projects, &json!([])), None, "{theme}");
+        }
+        assert_eq!(
+            check_finding(&finding(json!({})), &projects, &json!([])),
+            None
+        );
+    }
+
+    #[test]
+    fn retro_theme_rejected() {
+        let projects = json!(["sample-tools"]);
+        let err =
+            "must be 2 to 40 lowercase letters, digits or hyphens, starting with a letter or digit";
+        for theme in [
+            json!("a"),
+            json!("-ls"),
+            json!("LS-alias"),
+            json!("ls alias"),
+            json!("a".repeat(41)),
+            json!(7),
+        ] {
+            let f = finding(json!({"theme": theme}));
+            assert_eq!(
+                check_finding(&f, &projects, &json!([])),
+                Some((Some("theme"), err.into())),
+                "{theme}"
+            );
+        }
     }
 
     #[cfg(unix)]

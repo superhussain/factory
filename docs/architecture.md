@@ -216,7 +216,7 @@ on it. A row is identified by its `time`, `job`, `host`, `agent`, `tool` and
 
 Retro runs are stored one record per run at `retro-runs/<run>.json`. The hourly scheduled pass deletes a record uploaded more
 than 90 days before today's UTC date; a re-admit resets that clock. `retro admit` sends a `factory.retro-run/1` record with the checked findings, each
-card's `finding` link (one number or a list; a card linked to several findings is stored under each) and its outcome. The body is at most 64 KiB, `host` must be the bound
+card's `finding` link (one number or a list; a card linked to several findings is stored under each) and its outcome. Two keys are optional: `fixed`, 0 to 12 `{theme, title, project, job, merged}` rows for fixed findings with a theme, which `retro aggregate` reads back as `fixes`, and a finding's `did_not_stick`, `{job, merged, after}` with `after` from 1 to 5. The runtime omits both when empty. The body is at most 64 KiB, `host` must be the bound
 host, and a bad shape answers 400. A re-admit from the same host replaces the record. A PUT for a run another host stored answers 409 `retro run belongs to another host`. A PUT that loses a write race on its own host's run answers 409 `retro run changed, retry`; run `retro admit` again. The
 `#/retros` dashboard page reads the newest 30 and resolves each card's status from the board and
 the backlog. The jumper lists matching runs under `Retro runs` and up to 20 matching findings under `Retro findings`; each row opens `#/retros/<run>` or `#/retros/<run>/<rank>`.

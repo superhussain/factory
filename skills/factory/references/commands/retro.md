@@ -25,7 +25,11 @@ stage-note edits that retro admit saves as restorable pipeline versions.
    findings.md lists it under Rejected findings without its text. A
    `fixed findings[N]: <id> merged <time>` line means a merged job named in that finding's
    `fixed_by` merged after every session it cites started; findings.md lists it under Fixed
-   findings. A `rejected suggestions[N]` line means admission dropped that card; findings.md
+   findings. A `did not stick findings[N]: <id> merged <time>, <after> of <n> sessions after`
+   line means that finding's fix, from `fixed_by` or from a `fixes` row with its `theme`, merged
+   before at least one session it cites started. findings.md ranks did not stick findings first
+   and marks them `(did not stick)`, and admit adds their cards to the backlog before the others,
+   with a context line asking for a runtime command, hook or check. A `rejected suggestions[N]` line means admission dropped that card; findings.md
    lists it under Rejected cards without its text, and the clean cards still go through. A
    `rejected suggestions[N]: over the cap of 5` line means the reply held more than 5 cards, and
    admit kept the first 5. A

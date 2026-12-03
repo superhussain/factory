@@ -1362,6 +1362,21 @@
       "from": "tests/cli/test_retro.py::RetroUploadTest.test_fixed_finding_card_skipped"
     },
     {
+      "id": "retro/admit-did-not-stick",
+      "argv": ["--home", "{home}", "retro", "admit", "did-not-stick"],
+      "home": "retro-admit-did-not-stick",
+      "stubs": {},
+      "routes": {
+        "GET /projects.json": [200, [{ "slug": "factory" }, { "slug": "sample-tools" }]],
+        "GET /api/board": [200, { "updated": "", "jobs": [], "autonomy": { "paused": false } }],
+        "GET /api/backlog": [404, ""],
+        "PUT /api/backlog": [200, ""],
+        "PUT /api/retros/did-not-stick": [200, ""]
+      },
+      "exit": 0,
+      "from": "rust/factory/src/commands/retro.rs::tests::did_not_stick_by_theme"
+    },
+    {
       "id": "retro/admit-card-all-fixed",
       "argv": ["--home", "{home}", "retro", "admit", "card-all-fixed"],
       "home": "retro-admit-card-all-fixed",
