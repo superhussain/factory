@@ -67,9 +67,18 @@ const RUNS = [
     sessions: 40,
     rejected: 0,
     findings: [
-      finding(1, "ls alias crashes in non-interactive shells", [
-        card("Guard the ls alias", "0123456789abcdef"),
-      ]),
+      finding(
+        1,
+        "ls alias crashes in non-interactive shells",
+        [card("Guard the ls alias", "0123456789abcdef")],
+        {
+          did_not_stick: {
+            job: "1490-guard-the-ls-alias",
+            merged: "2026-11-10T12:00:00Z",
+            after: 3,
+          },
+        },
+      ),
     ],
     cards: [],
   },
@@ -874,6 +883,19 @@ test("retros page", { timeout: 180000 }, async (t) => {
         path: `${process.env.RETROS_SHOTS}/${stage}-drawer-close-scroll.png`,
       });
       await scrolled.browserContext().close();
+      for (const [name, viewport] of [
+        ["desktop", { width: 1280, height: 900 }],
+        ["mobile", { width: 390, height: 844 }],
+      ]) {
+        const { page } = await openPage("#/retros", viewport);
+        await page.waitForSelector("#retros-list .retro-finding", wait);
+        await (
+          await page.$("#retro-run-20261112T090000Z-a1b2c3")
+        ).screenshot({
+          path: `${process.env.RETROS_SHOTS}/${stage}-retros-did-not-stick-${name}.png`,
+        });
+        await page.browserContext().close();
+      }
       if (stage === "before") return;
       for (const [name, viewport, scheme] of [
         ["desktop", { width: 1280, height: 900 }, "light"],
