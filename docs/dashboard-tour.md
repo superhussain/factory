@@ -51,6 +51,7 @@ Route `#/inbox`, key `I`.
 - `051-sample-retry` shows under Question. You can answer "Pick a retry limit" in its row.
 - Left and Right arrows move between rows.
 - Escalated PR rows offer "Babysit PR #<n>".
+- Review-only PR rows also offer "Snooze…". Pick 1 day, 1 week, 1 month or type a time, and the PR waits in PR open with a "Snoozed until" chip until then.
 - `W` opens the next job waiting on you, oldest update first. There is no button for it. Use the key.
 
 ## Notifications
