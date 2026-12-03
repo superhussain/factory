@@ -230,7 +230,7 @@ patch exits non-zero, or when you need a field's meaning.
   and handle its non-zero exits as theirs. It names the job folder, worktree, base
   branch, `$PROJECT`, the absolute path in `$DOCUMENTS` and the role's own lines.
   Roles are `spec`, `build`, `review-security`, `review-ux`, `review-ui`, `review-code` and `approve`.
-  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`.
+  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`. Without `--port`, `build` claims a port from the project's `dev_ports` and exits 4 when it is full. `build` also writes the empty `## Run N` section into `build.md`.
   Dispatch the agent with `Your full prompt is in <printed path>. Read it first and follow it exactly.`
   Never edit the file or paste its contents. Only the builder's tier, source and
   reason, its round or rework file, and the approver's `Rounds left` go on short
@@ -386,7 +386,8 @@ patch exits non-zero, or when you need a field's meaning.
   for a time sets `not_before` and ends, else keeps its claim, and writes a `note`, not `needs`. Clear `needs` with `{"needs": null}`
   when you pick the job back up because he acted, and when the job moves to
   `merged` or `closed`. The dashboard's needs you column lists every job with
-  `needs`, at `needs-human`, or with an escalated PR, and `stuck` and `ideas` skip
+  `needs`, at `needs-human`, or with an escalated PR, except a `pr-open` job
+  snoozed until a later time, and `stuck` and `ideas` skip
   any job with `needs`.
 - Before you write `needs.md`, read `answers.md` or patch `needs`, read [needs.md format](references/needs.md). It shows wrong and right `needs` patches.
 - When you see a job's PR closed unmerged, move the job to `closed`, keep `pr`, put
@@ -420,8 +421,8 @@ patch exits non-zero, or when you need a field's meaning.
   commands in `timeout`.
 - Reviewers review read-only (diff, spec, `build.md`, screenshots) and don't start dev
   servers.
-- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"` and clear `port`. It
-  stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
+- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It clears the job's board `port`
+  once the worktree is gone. It stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
   then deletes `factory/<id>` only once it is merged, as [integrations](references/integrations.md) says, and
   prints `{"removed": [...], "left": [...]}`.
   Exit 1 means something was left: a dirty worktree, a process it could not stop,

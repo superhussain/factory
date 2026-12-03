@@ -1,0 +1,338 @@
+// Inbox Pipeline proposal rows: retro's stage-note edits to person-only scopes, with Approve and
+// Deny. The proposal routes are intercepted with the made-up running example.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { prepareAssets } from "../../tools/assets.mjs";
+import {
+  withBrowserFixture,
+  seedProject,
+  seedBoard,
+  blockLiveEvents,
+} from "../support/browser-server.mjs";
+
+const wait = { polling: 50 };
+const RUN = "20261117T090000Z-a1b2c3";
+const PROPOSAL = {
+  id: `${RUN}-0`,
+  scope: "global",
+  stage: "build",
+  note: "Read a file before your first Edit or Write to it.",
+  base_note: "",
+  summary: "Build note: read a file before the first edit",
+  finding: "Agents Edit or Write without a prior Read",
+  run: RUN,
+  host: "host-a",
+  proposed_at: "2026-11-17T09:04:00Z",
+  current: "",
+};
+const PROJECT_PROPOSAL = {
+  ...PROPOSAL,
+  id: `${RUN}-1`,
+  scope: "projects/sample",
+  stage: "spec",
+  note: "Name the test file for each criterion.",
+  base_note: "Name the check.",
+  summary: "Spec note: name the test file",
+  finding: null,
+  current: "Name the check.",
+};
+const BACKLOG = "# Backlog\n\n- [ ] sample: Cache the sample report\n";
+
+async function seedBacklog(origin, text) {
+  const current = await fetch(origin + "/api/backlog");
+  const condition = current.ok
+    ? { "If-Match": current.headers.get("ETag") }
+    : { "If-None-Match": "*" };
+  await current.text();
+  const response = await fetch(origin + "/api/backlog", {
+    method: "PUT",
+    headers: { "Content-Type": "text/markdown", ...condition },
+    body: text,
+  });
+  assert.equal(response.status, 200);
+}
+
+test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    await seedBoard(origin, [
+      {
+        id: "046-sample-human",
+        project: "sample",
+        title: "Recover the sample host",
+        stage: "needs-human",
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    await seedBacklog(origin, BACKLOG);
+
+    // answers maps "approve" and "deny" to [status, body]; list is the GET answer or a status.
+    const openPage = async ({ list = [PROPOSAL, PROJECT_PROPOSAL], answers = {} } = {}) => {
+      const page = await (await browser.createBrowserContext()).newPage();
+      const decided = [];
+      const state = { list };
+      await blockLiveEvents(page);
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/pipeline/proposals" && request.method() === "GET")
+          return typeof state.list === "number"
+            ? request.respond({ status: state.list, contentType: "text/plain", body: "down" })
+            : request.respond({
+                status: 200,
+                contentType: "application/json",
+                // A list answers as the Worker does; any other value is the whole body.
+                body: JSON.stringify(
+                  Array.isArray(state.list) ? { proposals: state.list } : state.list,
+                ),
+              });
+        if (path.startsWith("/api/pipeline/proposals/") && request.method() === "POST") {
+          const { decision } = JSON.parse(request.postData());
+          decided.push([path.slice("/api/pipeline/proposals/".length), decision]);
+          const [status, body] = answers[decision];
+          return request.respond({
+            status,
+            contentType: status === 200 ? "application/json" : "text/plain",
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          });
+        }
+        return request.continue();
+      });
+      await page.setViewport({ width: 1280, height: 900 });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(origin + "/#/inbox", { waitUntil: "domcontentloaded" });
+      return { page, errors, decided, state };
+    };
+    const rows = (page) =>
+      page.$$eval("#inbox-list .inbox-item", (items) =>
+        items.map((item) =>
+          [".inbox-kind", ".inbox-title"].map((sel) => item.querySelector(sel).textContent),
+        ),
+      );
+    const proposalRow = (page, title) =>
+      page.waitForFunction(
+        (t) =>
+          [...document.querySelectorAll("#inbox-list .inbox-item")].find(
+            (el) => el.querySelector(".inbox-title").textContent === t,
+          ),
+        wait,
+        title,
+      );
+    const status = (page, text) =>
+      page.waitForFunction(
+        (s) => document.getElementById("inbox-status").textContent === s,
+        wait,
+        text,
+      );
+
+    await t.test("rows sit after recoveries, oldest first, with the spec copy", async () => {
+      const { page, errors } = await openPage();
+      const row = await proposalRow(page, PROPOSAL.summary);
+      assert.deepEqual(await rows(page), [
+        ["Needs recovery", "Recover the sample host"],
+        ["Pipeline proposal", PROPOSAL.summary],
+        ["Pipeline proposal", PROJECT_PROPOSAL.summary],
+        ["Backlog decision", "Cache the sample report"],
+      ]);
+      assert.deepEqual(await row.$$eval(".inbox-meta", (ps) => ps.map((p) => p.textContent)), [
+        `All projects · Stage: build · Fixes: ${PROPOSAL.finding} · Retro run ${RUN}`,
+        "Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.",
+      ]);
+      assert.equal(await row.$eval("summary", (s) => s.textContent), "Show the note");
+      assert.equal(await row.$eval("details", (d) => d.open), false);
+      assert.deepEqual(await row.$$eval("dt, dd", (els) => els.map((el) => el.textContent)), [
+        "Now",
+        "(empty)",
+        "Proposed",
+        PROPOSAL.note,
+      ]);
+      assert.deepEqual(
+        await row.$$eval(".inbox-actions > *", (els) =>
+          els.map((el) => [el.tagName, el.textContent, el.className]),
+        ),
+        [
+          ["BUTTON", "Approve", "btn primary"],
+          ["BUTTON", "Deny", "btn"],
+        ],
+      );
+      const project = await proposalRow(page, PROJECT_PROPOSAL.summary);
+      assert.equal(
+        await project.$eval(".inbox-meta", (p) => p.textContent),
+        `Synthetic sample · Stage: spec · Retro run ${RUN}`,
+      );
+      assert.deepEqual(await project.$$eval("dd", (els) => els.map((el) => el.textContent)), [
+        "Name the check.",
+        PROJECT_PROPOSAL.note,
+      ]);
+      assert.equal(
+        await page.$eval("#inbox-link", (el) => el.getAttribute("aria-label")),
+        "Inbox, 4 waiting",
+      );
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await t.test("Approve posts the decision and reports the saved version", async () => {
+      const { page, errors, decided } = await openPage({
+        answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
+      });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, "Saved global pipeline version 11.");
+      assert.deepEqual(decided, [[PROPOSAL.id, "approve"]]);
+      assert.equal((await rows(page)).filter(([kind]) => kind === "Pipeline proposal").length, 1);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await t.test("an approve already saved says so", async () => {
+      const { page } = await openPage({
+        answers: { approve: [200, { scope: "global", version: 11, saved: false }] },
+      });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, "Already saved as global pipeline version 11.");
+      await page.browserContext().close();
+    });
+
+    await t.test("Deny posts the decision and says the pipeline did not change", async () => {
+      const { page, decided } = await openPage({
+        answers: { deny: [200, { id: PROJECT_PROPOSAL.id, denied: true }] },
+      });
+      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
+      const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
+      await row.$eval("[data-inbox-proposal=deny]", (b) => b.click());
+      await status(page, "Denied. The pipeline did not change.");
+      assert.deepEqual(decided, [[PROJECT_PROPOSAL.id, "deny"]]);
+      assert.deepEqual(
+        (await rows(page)).map(([, title]) => title),
+        ["Recover the sample host", PROPOSAL.summary, "Cache the sample report"],
+      );
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        true,
+        "the other row's note stays open after the list redraws",
+      );
+      await page.browserContext().close();
+    });
+
+    await t.test("a proposal decided elsewhere leaves the list after a refusal", async () => {
+      const missing = `no open proposal ${PROPOSAL.id}`;
+      const { page, state } = await openPage({ answers: { approve: [404, missing] } });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      state.list = [PROJECT_PROPOSAL];
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, missing);
+      await page.waitForFunction(
+        (t) =>
+          ![...document.querySelectorAll("#inbox-list .inbox-title")].some(
+            (el) => el.textContent === t,
+          ),
+        wait,
+        PROPOSAL.summary,
+      );
+      await proposalRow(page, PROJECT_PROPOSAL.summary);
+      await page.browserContext().close();
+    });
+
+    await t.test("a refused decision shows the Worker's answer and keeps the row", async () => {
+      const refusal =
+        "the build note changed after retro proposed this; deny it and let the next retro propose again";
+      const { page } = await openPage({ answers: { approve: [409, refusal] } });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, refusal);
+      await proposalRow(page, PROPOSAL.summary);
+      assert.equal(
+        await page.$eval("#inbox-list [data-inbox-proposal=approve]", (b) => b.disabled),
+        false,
+      );
+      await page.browserContext().close();
+    });
+
+    await t.test(
+      "a failed load or a body with no list says so and shows no proposal rows",
+      async () => {
+        // 503, then a 200 whose body has no proposals list.
+        for (const list of [503, {}]) {
+          const { page, errors } = await openPage({ list });
+          await status(
+            page,
+            "Could not load pipeline proposals. They show again on the next refresh.",
+          );
+          assert.deepEqual(await rows(page), [
+            ["Needs recovery", "Recover the sample host"],
+            ["Backlog decision", "Cache the sample report"],
+          ]);
+          assert.deepEqual(errors, []);
+          await page.browserContext().close();
+        }
+      },
+    );
+
+    await t.test("a redraw keeps focus on an open Show the note toggle", async () => {
+      const { page, errors, decided, state } = await openPage({
+        answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
+      });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      await row.$eval("summary", (s) => s.focus());
+      await page.keyboard.press("Space");
+      assert.equal(await row.$eval("details", (d) => d.open), true);
+      // A poll rereads the list; the other proposal's new summary forces a redraw.
+      state.list = [PROPOSAL, { ...PROJECT_PROPOSAL, summary: "Spec note: renamed" }];
+      await page.evaluate(() => loadProposals());
+      await proposalRow(page, "Spec note: renamed");
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.activeElement.matches(".inbox-proposal-note > summary") &&
+            document.activeElement.parentElement.dataset.id,
+        ),
+        PROPOSAL.id,
+      );
+      await page.keyboard.press("Space");
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        false,
+      );
+      assert.deepEqual(decided, []);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await t.test("a decided proposal leaves proposalOpen", async () => {
+      const { page, errors, state } = await openPage();
+      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
+      await page.waitForFunction(() => proposalOpen.size === 1, wait);
+      assert.deepEqual(await page.evaluate(() => [...proposalOpen]), [PROPOSAL.id]);
+      state.list = [PROJECT_PROPOSAL];
+      await page.evaluate(() => loadProposals());
+      assert.deepEqual(await page.evaluate(() => [...proposalOpen]), []);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await t.test("Right and Left arrows skip proposal rows", async () => {
+      const { page } = await openPage();
+      await (
+        await proposalRow(page, "Recover the sample host")
+      ).$eval('a[href="#046-sample-human"]', (a) => a.click());
+      await page.waitForFunction(
+        () => document.querySelector("#d-meta")?.textContent.includes("046-sample-human"),
+        wait,
+      );
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => /^#\/backlog\/[0-9a-f]{12}$/.test(location.hash), wait);
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => location.hash === "#046-sample-human", wait);
+      await page.browserContext().close();
+    });
+  });
+});

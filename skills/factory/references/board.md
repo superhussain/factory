@@ -42,6 +42,7 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "escalated": true,
   "automerge": true,
   "draft": true,
+  "snooze": { "until": "...", "at": "..." },
   "stack_base": "factory/<job-id> of the draft job this one stacks on; set by factory start",
   "checked_head": "40-hex head SHA; set by factory checks",
   "resumes": { "count": 1, "key": "000000000000" },
@@ -81,7 +82,8 @@ It refuses PASS, CHANGES or SKIPPED unless `round-<n>/review-<reviewer>.md` in t
 A `board` patch cannot rewrite a recorded round: it may only keep the stored rounds and append all-pending ones.
 `factory grounding` may add `"unverified": ["review-code.md export.py:412 bad-line"]` to a round entry: the review citations whose path or line did not check out. It never changes a verdict.
 Set `port` when you assign one and clear it when you run `cleanup`, so other sessions can see
-which ports live jobs hold. Only `factory` writes `claim`.
+which ports live jobs hold. With the project's `dev_ports` set, `prompt build` writes `port` and
+single-job `cleanup` clears it once the worktree is gone. Only `factory` writes `claim`.
 A `board` patch that would change only `updated` stamps, or only this session's `claim.seen` while the stored one is under 10 minutes old, sends no PUT and prints the stored row.
 `depends-on` holds an idea back from pickup, `ideas` and `batch` until the named job is merged, closed or off the board. Pickup and `ideas` also let it run when the named job is a `pr-open` job with `draft` true; `batch` still waits.
 Approving a backlog line turns each `Depends on: <slug>: <feature>` context line into this ref, and is refused while that line is unchecked. The dashboard's refusal links to that prerequisite's backlog item. `next` and `batch` skip such a line while its prerequisite is unchecked or still open, and add this ref to the job they make. `batch` allows a prerequisite that is the lead or one of its riders.
@@ -93,6 +95,7 @@ Approving a backlog line turns each `Depends on: <slug>: <feature>` context line
 `repeated` holds the newest 20 review findings `factory repeats` saw again, and only it writes them. `board` refuses a `repeated` patch with exit 2.
 `escalated` is set when an ESCALATE PR ships, and marks a PR that waits on a human.
 `draft` (true, false or null) marks a `pr-open` job whose PR is a GitHub draft that is not meant to merge. Such a job never waits on you: pickup backpressure, the inbox and the Needs you column skip it. Whoever marks the PR ready patches `{"draft": null}`.
+`snooze` is `{until, at}`, set by the dashboard's Snooze… on a `pr-open` job that waits on you. While `until` is ahead on a `pr-open` job, the Needs you column, the inbox and pickup backpressure skip it, and it waits in PR open. A malformed `until` reads as not snoozed. Pickup's merge sync clears it with `null` when the PR merges.
 `stack_base` is `factory/<job-id>` or null. `factory start` sets it when an idea depends on a draft `pr-open` job in the same project, and cuts the new worktree from that branch. A draft dependency in another project does not stack; the worktree comes from the base branch. `board` refuses any other value with `stack_base must be factory/<job-id> or null` (exit 2).
 `automerge` marks an APPROVE PR waiting to merge. `board` refuses `automerge` true
 unless the local decision.md opens with APPROVE, and refuses stage `approve` unless

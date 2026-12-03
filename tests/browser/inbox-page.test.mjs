@@ -305,8 +305,8 @@ test("inbox page", { timeout: 180000 }, async (t) => {
       );
       assert.match(metas[0], /051-sample-retry/);
       assert.match(metas[0], /Pick a retry limit/);
-      assert.match(metas[3], /Agent recommends approve/);
-      assert.match(metas[4], /Agent recommends deny/);
+      assert.match(metas[3], /Filing agent recommends approve/);
+      assert.match(metas[4], /Filing agent recommends deny/);
       assert.equal(await page.$eval("#inbox-status", (el) => el.textContent), "");
       assert.deepEqual(errors, []);
       await page.browserContext().close();
@@ -344,6 +344,7 @@ test("inbox page", { timeout: 180000 }, async (t) => {
       ]);
       assert.deepEqual(await controls(await rowOf(page, "Export the sample report")), [
         ["BUTTON", "Babysit PR #44", null],
+        ["BUTTON", "Snooze…", null],
         ["A", "Open PR #44", "https://github.com/example/sample/pull/44"],
         ["A", "Open job", "#042-sample-export"],
       ]);

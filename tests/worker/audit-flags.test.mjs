@@ -449,3 +449,94 @@ test("re-push and ack keep backlog", async () => {
   assert.equal((await s.send("POST", "/api/audit-flags/ack", ackBody(R, true))).status, 200);
   assert.equal(await linked(), LINE);
 });
+
+const ACK_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const TRIAGED = [
+  call(
+    1,
+    "main",
+    "Bash",
+    ["no-verify"],
+    "git -C $W push --no-verify -u origin factory/1017-add-x",
+    {
+      severity: "high",
+    },
+  ),
+  call(2, "factory-builder", "Bash", ["pr-merge"], "python3 - <<'EOF'", { severity: "low" }),
+  call(3, "factory-builder", "Bash", ["recursive-delete"], "T=/tmp/factory-factory-1017-add-x", {
+    severity: "low",
+    auto: "denied",
+  }),
+  call(4, "main", "Bash", ["recursive-delete", "denied"], "rm -rf ~/dev/app", {
+    severity: "low",
+    auto: "denied",
+  }),
+];
+const byTarget = (rows, target) => rows.find((r) => r.target === target);
+const untriaged = (row) => ({ ...row, severity: undefined, auto: undefined });
+
+test("a push keeps severity and auto and acknowledges auto rows", async () => {
+  const s = await setup();
+  assert.equal((await s.put(TRIAGED)).status, 200);
+  const rows = await s.flags();
+  assert.deepEqual(
+    rows.map((r) => [r.time.slice(-1), r.severity, r.auto, "ack" in r]),
+    [
+      ["4", "low", "denied", true],
+      ["3", "low", "denied", true],
+      ["2", "low", undefined, false],
+      ["1", "high", undefined, false],
+    ],
+  );
+  assert.match(rows[0].ack, ACK_TIME);
+  assert.match(rows[1].ack, ACK_TIME);
+});
+
+test("a re-push keeps a person's unacknowledge of an auto row", async () => {
+  const s = await setup();
+  await s.put(TRIAGED);
+  const scratch = byTarget(await s.flags(), TRIAGED[2].target);
+  const cleared = await s.send("POST", "/api/audit-flags/ack", ackBody(scratch, false));
+  assert.equal(cleared.status, 200);
+  assert.equal((await s.put(TRIAGED)).status, 200);
+  const rows = await s.flags();
+  assert.equal("ack" in byTarget(rows, TRIAGED[2].target), false);
+  assert.match(byTarget(rows, TRIAGED[3].target).ack, ACK_TIME);
+});
+
+test("a row from before triage is acknowledged on its first triaged push", async () => {
+  const s = await setup();
+  await s.put(TRIAGED.map(untriaged));
+  assert.equal(
+    (await s.flags()).some((r) => "ack" in r || "severity" in r),
+    false,
+  );
+  assert.equal((await s.put(TRIAGED)).status, 200);
+  const rows = await s.flags();
+  assert.match(byTarget(rows, TRIAGED[2].target).ack, ACK_TIME);
+  assert.match(byTarget(rows, TRIAGED[3].target).ack, ACK_TIME);
+  assert.equal("ack" in byTarget(rows, TRIAGED[0].target), false);
+});
+
+test("a bad severity or auto is dropped", async () => {
+  const s = await setup();
+  const rows = [
+    call(1, "main", "Bash", ["sudo"], "sudo a", { severity: "urgent", auto: "denied" }),
+    call(2, "main", "Bash", ["sudo"], "sudo b", { severity: "low", auto: "x" }),
+    call(3, "main", "Bash", ["force-push"], "git push -f", { severity: "high", auto: "denied" }),
+    call(4, "main", "Bash", ["recursive-delete"], "rm -rf /tmp/x", {
+      severity: "low",
+      auto: "scratch",
+    }),
+  ];
+  assert.equal((await s.put(rows)).status, 200);
+  assert.deepEqual(
+    (await s.flags()).map((r) => [r.target, r.severity, "auto" in r, "ack" in r]),
+    [
+      ["rm -rf /tmp/x", "low", false, false],
+      ["git push -f", "high", false, false],
+      ["sudo b", "low", false, false],
+      ["sudo a", undefined, false, false],
+    ],
+  );
+});

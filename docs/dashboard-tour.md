@@ -46,11 +46,13 @@ Route `#/inbox`, key `I`.
 
 ![The Inbox with a question row](screenshots/inbox.png)
 
-- Rows are ranked Question, Escalated PR, Needs recovery, then Backlog decision.
+- Rows are ranked Question, Escalated PR, Needs recovery, Pipeline proposal, then Backlog decision.
 - Within a rank, prioritized jobs come first, then the oldest.
 - `051-sample-retry` shows under Question. You can answer "Pick a retry limit" in its row.
-- Left and Right arrows move between rows.
+- A Pipeline proposal row is a retro stage-note edit to all projects or an unlisted project. Show the note compares Now and Proposed. Approve saves it as the next pipeline version; Deny drops it.
+- Left and Right arrows move between rows, skipping Pipeline proposal rows.
 - Escalated PR rows offer "Babysit PR #<n>".
+- Review-only PR rows also offer "Snooze…". Pick 1 day, 1 week, 1 month or type a time, and the PR waits in PR open with a "Snoozed until" chip until then.
 - `W` opens the next job waiting on you, oldest update first. There is no button for it. Use the key.
 
 ## Notifications

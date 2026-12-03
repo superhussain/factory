@@ -258,7 +258,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     #audit-flags td:nth-child(6)::before { content: 'Tool'; }
     #audit-flags td:nth-child(7)::before { content: 'Flags'; }
     #audit-flags td:nth-child(8)::before { content: 'Target'; }
-    #audit-flags td:nth-child(9)::before { content: 'Actions'; }
+    #audit-flags td:nth-child(9)::before { content: 'Severity'; }
+    #audit-flags td:nth-child(10)::before { content: 'Actions'; }
     #audit-flags .reference-table td:empty::after { content: '\00a0'; }
   }
   #inbox-page { max-width: 1040px; }
@@ -268,6 +269,12 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
+  .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .inbox-why-full summary { cursor: pointer; color: var(--accent); }
+  .inbox-why-full p { margin: 2px 0 0; }
+  .inbox-why:has(> details[open]) > span:not(.chip) { display: none; }
+  @media (pointer: coarse) { .inbox-why-full summary { line-height: 44px; } }
+  .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
   .inbox-answer { grid-column: 2 / -1; margin-top: 12px; }
@@ -317,6 +324,12 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-title, .inbox-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .inbox-title { margin-top: 4px; }
   .retro-meta, .inbox-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .inbox-proposal-note { margin-top: 6px; font-size: 13px; }
+  .inbox-proposal-note summary { cursor: pointer; color: var(--accent); }
+  .inbox-proposal-note dl { margin: 6px 0 0; }
+  .inbox-proposal-note dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
   .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1349,7 +1362,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
     <div class="reference-scroll" id="audit-flags-wrap" tabindex="0" role="region" aria-label="Red flags" hidden>
       <table class="reference-table">
-        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Severity</th><th scope="col">Actions</th></tr></thead>
         <tbody id="audit-flags-rows"></tbody>
       </table>
     </div>
@@ -1797,6 +1810,7 @@ function refreshBacklog() {
   if (Date.now() - retrosReadAt >= RETROS_POLL_MS) loadRetros();
   tracerSettingRead = loadTracerSetting();
   loadHalt();
+  loadProposals();
   const version = boardReadVersion;
   // The backlog read never holds the board. It re-renders only when the list changed, so a poll still draws once.
   const seen = backlog.map((b) => b.raw).join('\n');
@@ -2293,12 +2307,22 @@ function ideaBody(j) {
 
 const asks = (s) => typeof s === 'string' && s.trim() !== '';
 
-// A job waiting on you. Terminal jobs and draft PRs never wait. The note prefix matches the runtime's
+// A pr-open job a person snoozed until a later time. Mirrors snoozed in the runtime and worker/push.js.
+const SNOOZE_STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+function snoozed(j) {
+  return j.stage === 'pr-open' && SNOOZE_STAMP.test(String(j.snooze?.until)) && Date.parse(j.snooze.until) > Date.now();
+}
+function snoozeLocal(ms) {
+  return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// A job waiting on you. Terminal jobs, draft PRs and snoozed PRs never wait. The note prefix matches the runtime's
 // escalated(), which covers jobs from before the escalated field. Change both together with
 // worker/push.js waitsOnYou.
 function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === 'pr-open' && j.draft === true) return false;
+  if (snoozed(j)) return false;
   return j.stage === 'needs-human' || asks(j.needs) ||
     (j.stage === 'pr-open' && (j.escalated === true || /^escalated:/i.test(String(j.note ?? ''))));
 }
@@ -2484,7 +2508,8 @@ function autoBabysit(j) {
 let heldDrawn = '';
 function heldChipsKey() {
   return jobs.filter(batchHeld).map((j) => j.id + ':' + batchState(j).text)
-    .concat(jobs.filter(notBefore).map((j) => j.id + ':not-before')).join('\n');
+    .concat(jobs.filter(notBefore).map((j) => j.id + ':not-before'))
+    .concat(jobs.filter(snoozed).map((j) => j.id + ':snoozed')).join('\n');
 }
 
 // One fact on one row, with the full text in its tooltip.
@@ -2516,6 +2541,7 @@ function card(j, inNeeds, archived = false) {
   const dupOnBoard = dup !== null && jobs.some((x) => x.id === dup);
   const paused = backpressureState(j);
   const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), auto = autoBabysit(j);
+  const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
     (inNeeds ? '<span class="chip">' + esc(j.stage) + '</span>' : '') +
@@ -2527,6 +2553,7 @@ function card(j, inNeeds, archived = false) {
     (paused ? '<span class="chip backpressure" title="' + esc(paused.title) + '">' + esc(paused.text) + '</span>' : '') +
     (held ? '<span class="chip held" title="' + esc(held.title) + '">' + esc(held.text) + '</span>' : '') +
     (later ? '<span class="chip not-before" title="' + esc(later.title) + '">' + esc(later.text) + '</span>' : '') +
+    (snoozeAt ? '<span class="chip" title="' + esc('Back in Needs you at ' + snoozeAt + ' (' + j.snooze.until + ').') + '">' + esc('Snoozed until ' + snoozeAt) + '</span>' : '') +
     (j.babysit?.at ? '<span class="chip" title="' + esc(auto ? auto.title : prLink(j) ? 'An agent is working PR #' + prLink(j).n + ' as the Babysit note asks' : 'An agent is working this PR as the Babysit note asks') + '">' + esc(auto ? auto.text : 'Babysitting') + '</span>' : '');
   const btn = '<button class="card' + (inNeeds ? ' needs-you' : '') + (archived ? ' archived' : '') +
     (j.id === openId ? ' selected' : '') + '" data-id="' + esc(j.id) + '"' + (archived ? '' : ' aria-keyshortcuts="a ."') + '>' +
@@ -3439,7 +3466,7 @@ async function saveProjectDocument() {
     } else {
       const allowed = extra
         ? ['body over 1 MiB','invalid document write condition','document needs text/markdown','document must be valid UTF-8','document contains control characters','PUT needs If-Match: "<etag>" or If-None-Match: *','project document: contains control, invisible or bidirectional characters','project document: contains the reserved envelope tag','project document: looks like a secret']
-        : ['project document must be valid UTF-8','project document contains control characters','project document needs closed --- frontmatter','project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit and weekly_tokens','invalid project repo','invalid project archive','invalid project buildkite_org','invalid project auto_babysit','invalid project weekly_tokens','invalid project base','invalid project title','body over 1 MiB',
+        : ['project document must be valid UTF-8','project document contains control characters','project document needs closed --- frontmatter','project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports','invalid project repo','invalid project archive','invalid project buildkite_org','invalid project auto_babysit','invalid project weekly_tokens','invalid project dev_ports','invalid project base','invalid project title','body over 1 MiB',
           'project document: contains control, invisible or bidirectional characters',
           'project document: contains the reserved envelope tag',
           'project document: looks like a secret'];
@@ -3527,7 +3554,7 @@ function noteDeployedVersion(r) {
   reloadWhenIdle();
 }
 function unsavedWork() {
-  const typing = '#needs-form textarea, #backlog-form textarea, .inbox-needs textarea';
+  const typing = '#needs-form textarea, #backlog-form textarea, .inbox-needs textarea, .inbox-snooze textarea';
   const blank = el => !el.value.trim();
   return !!document.querySelector('dialog[open]')
     || settingsUnsaved()
@@ -3805,6 +3832,13 @@ function renderAuditFlags() {
     const code = document.createElement('code');
     code.textContent = row.target;
     cell('').append(code);
+    const severity = cell(row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged');
+    if (row.auto === 'denied') {
+      const auto = document.createElement('span');
+      auto.className = 'muted';
+      auto.textContent = 'Auto-acknowledged: denied';
+      severity.append(document.createElement('br'), auto);
+    }
     if (row.ack) tr.className = 'acked';
     const actions = document.createElement('div'), summary = row.flags.join(', ') + ' call in ' + row.job;
     const ack = document.createElement('button');
@@ -4071,8 +4105,17 @@ let inboxError = '';
 let inboxFocusRow = -1;
 // The row href an arrow step opened, so the next render focuses that row's link.
 let inboxStepHref = '';
-// The one inbox row whose needs.md form is open: { id, el, f, answersFile, saving }, or null.
+// The one inbox row whose form is open: { kind, id, el, f, answersFile, saving }, or null. kind is
+// 'needs' for a needs.md form and 'snooze' for the Snooze form.
 let inboxAnswer = null;
+// The Snooze form's options, in days.
+const SNOOZE_OPTIONS = [{ label: '1 day', days: 1 }, { label: '1 week', days: 7 }, { label: '1 month', days: 30 }];
+// Retro's stage-note edits waiting on a person, from GET /api/pipeline/proposals.
+let proposals = [];
+let proposalsFailed = false;
+const proposalBusy = new Set();  // proposal ids with a decision in flight
+const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
+const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4080,7 +4123,7 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
-const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', backlog: 'Backlog decision' };
+const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
   if (j.stage === 'needs-human') return [SPEC_GATE_NOTE, 'gate: tracer-scope'].includes(j.note) ? 'spec' : 'human';
@@ -4089,16 +4132,19 @@ function inboxKind(j) {
   return null;
 }
 
-// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Backlog keeps file order.
+// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Pipeline proposals
+// come oldest first, as the Worker lists them. Backlog keeps file order.
 function inboxItems() {
   const waiting = jobs.filter((j) => waitsOnYou(j) && isShown(j.project))
     .sort((a, b) => Number(!!b.priority?.at) - Number(!!a.priority?.at) || (Date.parse(a.updated) || 0) - (Date.parse(b.updated) || 0));
   return ['ask', 'pr', 'spec', 'human'].flatMap((kind) => waiting.filter((j) => inboxKind(j) === kind).map((job) => ({ kind, job })))
+    .concat(proposals.map((proposal) => ({ kind: 'proposal', proposal })))
     .concat(backlogLoaded ? visibleBacklog().map((item) => ({ kind: 'backlog', item })) : []);
 }
 
-// The hash an inbox row's Open link goes to.
+// The hash an inbox row's Open link goes to. A pipeline proposal opens no drawer, so null.
 function inboxHref(it) {
+  if (it.proposal) return null;
   if (it.item) return '#/backlog/' + it.item.key;
   const id = it.job.id;
   if (it.kind === 'spec') return '#' + encodeURIComponent(id) + '/spec';
@@ -4107,7 +4153,7 @@ function inboxHref(it) {
 
 // The index of the inbox row open in the drawer, or -1.
 function inboxOpenIndex(items) {
-  return items.findIndex((it) => it.item ? it.item.raw === openBacklogRaw : it.job.id === openId);
+  return items.findIndex((it) => !it.proposal && (it.item ? it.item.raw === openBacklogRaw : it.job.id === openId));
 }
 
 function setIconCount(id, n) {
@@ -4126,7 +4172,7 @@ function syncInboxLink() {
 // An inbox backlog row's meta parts. A lesson card says what its one-click Approve does.
 function inboxBacklogMeta(item, ctx) {
   return [projectName(item)]
-    .concat(ctx ? 'Agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
+    .concat(ctx ? 'Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
     .concat(isLessonCard(item) ? 'Approve adds the lesson to ' + item.project + '/notes.md. No job starts.' : []);
 }
 
@@ -4140,7 +4186,38 @@ function inboxTriageChip(v) {
   const meets = v.confidence >= v.threshold;
   return '<span class="chip inbox-triage ' + (meets ? 'meets' : 'below') + '" title="' +
     esc('clef-flash gives a ' + v.confidence + '% chance this can be built without review. The threshold is ' + v.threshold + '%.') + '">' +
-    esc('Triage ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+    esc('clef-flash ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+}
+
+// True when the filing agent's recommendation and the clef-flash score point different ways.
+function triageDisagree(ctx, v) {
+  return Number.isInteger(v?.confidence) && Number.isInteger(v.threshold) &&
+    (ctx?.recommend === 'approved' ? v.confidence < v.threshold : ctx?.recommend === 'denied' && v.confidence >= v.threshold);
+}
+
+const triageDisagreeText = (ctx, v) => ctx.recommend === 'approved'
+  ? 'The filing agent recommends approve, but clef-flash scored ' + v.confidence + '%, below the ' + v.threshold + '% threshold.'
+  : 'The filing agent recommends deny, but clef-flash scored ' + v.confidence + '%, at or above the ' + v.threshold + '% threshold.';
+
+// The model-written reason for a scored hold, or '' when it is missing or malformed.
+function triageExplanation(v) {
+  const text = v?.explanation;
+  return typeof text === 'string' && text.length && [...text].length <= 300 && typeof v.explainer === 'string' && Number.isInteger(v.confidence) ? text : '';
+}
+
+// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters,
+// with a toggle that shows a cut reason in full.
+function inboxTriageWhy(ctx, v, key) {
+  const disagree = triageDisagree(ctx, v);
+  const text = triageExplanation(v);
+  if (!disagree && !text) return '';
+  const points = [...text];
+  const short = points.length > 120 ? points.slice(0, 119).join('') + '\u2026' : text;
+  const full = short === text ? '' : '<details class="inbox-why-full" data-key="' + esc(key) + '"' + (whyOpen.has(key) ? ' open' : '') +
+    '><summary>Show the full reason</summary><p>' + esc('Why ' + v.confidence + '%: ' + text) + '</p></details>';
+  return '<div class="inbox-why">' +
+    (disagree ? '<span class="chip inbox-disagree" title="' + esc(triageDisagreeText(ctx, v)) + '">Signals disagree</span>' : '') +
+    (text ? '<span>' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + full + '</div>';
 }
 
 function renderInboxPage() {
@@ -4157,18 +4234,34 @@ function renderInboxPage() {
     return;
   }
   const items = inboxItems();
-  if (inboxAnswer && !items.some((it) => it.kind === 'ask' && it.job.id === inboxAnswer.id)) inboxAnswer = null;
+  for (const key of whyOpen) if (!items.some((it) => it.item?.key === key)) whyOpen.delete(key);
+  if (inboxAnswer && !items.some((it) => it.job?.id === inboxAnswer.id && (inboxAnswer.kind === 'snooze' ? canSnooze(it.job) : it.kind === 'ask'))) inboxAnswer = null;
   $('inbox-status').textContent = inboxError ||
-    (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.' : items.length ? '' : 'Nothing is waiting on you.');
+    (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
+      : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
+      : items.length ? '' : 'Nothing is waiting on you.');
   const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
   const html = items.map((it, i) => {
-    const { kind, job: j, item } = it;
+    const { kind, job: j, item, proposal: p } = it;
     const href = inboxHref(it);
-    const chip = item ? inboxTriageChip(backlogTriageSeen.get(item.raw)) : '';
-    let title, meta, actions;
-    if (item) {
-      const ctx = item.context === undefined ? null : parseBacklogContext(item.context);
+    const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
+    const verdict = item ? backlogTriageSeen.get(item.raw) : null;
+    const chip = item ? inboxTriageChip(verdict) : '';
+    const why = item ? inboxTriageWhy(ctx, verdict, item.key) : '';
+    let title, meta, actions, extra = '';
+    if (p) {
+      const busy = proposalBusy.has(p.id) ? ' disabled' : '';
+      const slug = p.scope.slice('projects/'.length);
+      title = p.summary;
+      meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage]
+        .concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
+      extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
+        '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '><summary>Show the note</summary><dl>' +
+        '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
+        '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
+    } else if (item) {
       const busy = backlogBusy.has(item.raw) ? ' disabled' : '';
       title = item.text;
       meta = inboxBacklogMeta(item, ctx);
@@ -4185,6 +4278,8 @@ function renderInboxPage() {
           (open ? ' aria-controls="inbox-answer"' : '') + '>Answer</button>' + link(href, 'Open job')
         : (canApproveSpec(j) ? '<button type="button" class="btn primary" data-inbox-approve-spec="' + esc(j.id) + '">Approve spec</button>' : '') +
           (canBabysit(j) ? '<button type="button" class="btn primary" data-inbox-babysit="' + esc(j.id) + '">Babysit PR #' + esc(pr.n) + '</button>' : '') +
+          (canSnooze(j) ? '<button type="button" class="btn" data-inbox-snooze="' + esc(j.id) + '" aria-expanded="' + open + '"' +
+            (open ? ' aria-controls="inbox-answer"' : '') + '>Snooze\u2026</button>' : '') +
           (pr ? '<a class="btn" href="' + esc(pr.url) + '" target="_blank" rel="noopener">Open PR #' + esc(pr.n) + '</a>' : '') +
           (kind === 'spec' && tracerLink(j) ? '<a class="btn" href="' + esc(tracerLink(j)) + '" target="_blank" rel="noopener noreferrer">Open in Tracer</a>' : '') +
           (canResolve(j) ? '<button type="button" class="btn" data-inbox-rework="' + esc(j.id) + '">Rework…</button>' +
@@ -4192,8 +4287,8 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' +
-      '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p></div>' +
+      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
+      '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
   }).join('');
@@ -4206,6 +4301,10 @@ function renderInboxPage() {
   const at = inboxAnswer?.el.contains(active) ? controls().indexOf(active) : -1;
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
+  const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
+  // A focused Show the note or Show the full reason toggle keeps focus on its own row, so Space never lands on Approve.
+  const noteId = list.contains(active) && active.matches('.inbox-proposal-note > summary') ? active.parentElement.dataset.id : null;
+  const whyKey = list.contains(active) && active.matches('.inbox-why-full > summary') ? active.parentElement.dataset.key : null;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4215,7 +4314,14 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  if (row >= 0) (list.children[Math.min(row, list.children.length - 1)]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  const toggle = noteId ? [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary')
+    : whyKey && [...list.querySelectorAll('.inbox-why-full')].find((d) => d.dataset.key === whyKey)?.querySelector('summary');
+  if (toggle) toggle.focus({ preventScroll: true });
+  else if (row >= 0) {
+    const li = list.children[Math.min(row, list.children.length - 1)];
+    const same = li?.querySelectorAll('.inbox-actions .btn')[slot];
+    (same && !same.disabled ? same : li?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  }
   if (current >= 0 && step === inboxHref(items[current])) {
     [...list.children[current].querySelectorAll('a.btn')].find((a) => a.getAttribute('href') === step).focus({ preventScroll: true });
   }
@@ -4224,11 +4330,12 @@ function renderInboxPage() {
 
 // Focus the first enabled action of the row for a job id or backlog raw line, else the heading.
 function focusInboxRow(id, raw) {
-  const at = inboxItems().findIndex((it) => it.item ? it.item.raw === raw : it.job.id === id);
+  const at = inboxItems().findIndex((it) => !it.proposal && (it.item ? it.item.raw === raw : it.job.id === id));
   ($('inbox-list').children[at]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
 }
 
 // Right and Left step the drawer through the inbox rows; Left on the first row closes it.
+// Pipeline proposal rows open no drawer, so the steps skip them.
 function handleInboxArrows(e) {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   if (!inboxShown()) return;
@@ -4236,7 +4343,7 @@ function handleInboxArrows(e) {
   if (e.target.closest('input, textarea, select, [contenteditable], #d-resize, video')) return;
   if (document.querySelector('dialog[open]')) return;
   e.preventDefault();
-  const items = inboxItems();
+  const items = inboxItems().filter((it) => !it.proposal);
   const at = inboxSplit() ? inboxOpenIndex(items) : -1;
   if (e.key === 'ArrowRight') {
     const next = items[at + 1];
@@ -4339,6 +4446,51 @@ async function inboxDecide(raw, pick, button) {
   }
 }
 
+async function loadProposals() {
+  try {
+    const r = await fetch('./api/pipeline/proposals', { cache: 'no-store' });
+    if (!r.ok || r.redirected) throw new Error(String(r.status));
+    const list = (await r.json())?.proposals;
+    if (!Array.isArray(list)) throw new Error('no proposals list');
+    proposals = list;
+    for (const id of proposalOpen) if (!list.some((p) => p.id === id)) proposalOpen.delete(id);
+    proposalsFailed = false;
+  } catch {
+    proposals = [];
+    proposalsFailed = true;
+  }
+  renderInboxPage();
+}
+
+// Approve or deny one pipeline proposal, then say what changed, or show the Worker's answer.
+async function inboxProposalDecide(id, decision, button) {
+  if (proposalBusy.has(id)) return;
+  proposalBusy.add(id);
+  button.disabled = true;
+  inboxReport('');
+  let message, refused = false;
+  try {
+    const r = await fetch('./api/pipeline/proposals/' + encodeURIComponent(id), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }),
+    });
+    if (r.status === 200 && !r.redirected) {
+      const a = await r.json();
+      proposals = proposals.filter((p) => p.id !== id);
+      message = decision === 'deny' ? 'Denied. The pipeline did not change.'
+        : (a.saved ? 'Saved ' : 'Already saved as ') + a.scope + ' pipeline version ' + a.version + '.';
+    } else {
+      message = await r.text();
+      refused = true;
+    }
+  } catch (x) {
+    message = String(x.message || x);
+  }
+  proposalBusy.delete(id);
+  inboxReport(message);
+  // Another tab may have decided it, so reread the list to match the Worker.
+  if (refused) loadProposals();
+}
+
 $('inbox-list').addEventListener('click', (e) => {
   const answer = e.target.closest('[data-inbox-answer]');
   if (answer) {
@@ -4351,12 +4503,40 @@ $('inbox-list').addEventListener('click', (e) => {
       el.id = 'inbox-answer';
       el.className = 'inbox-answer muted';
       el.textContent = 'Loading the questions\u2026';
-      inboxAnswer = { id, el, f: null, answersFile: null, saving: false };
+      inboxAnswer = { kind: 'needs', id, el, f: null, answersFile: null, saving: false };
       renderInboxPage();
       openInboxAnswer(jobs.find((x) => x.id === id));
     }
   }
-  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
+  const snooze = e.target.closest('[data-inbox-snooze]');
+  if (snooze) {
+    const id = snooze.dataset.inboxSnooze;
+    if (inboxAnswer?.id === id) {
+      inboxAnswer = null;
+      renderInboxPage();
+      $('inbox-list').querySelector('[data-inbox-snooze="' + CSS.escape(id) + '"]')?.focus();
+    } else {
+      const n = prLink(jobs.find((x) => x.id === id)).n;
+      const question = {
+        kind: 'question', index: 0, header: 'Snooze', pick: 'one',
+        prompt: 'Hide PR #' + n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
+        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
+      };
+      const el = document.createElement('div');
+      el.id = 'inbox-answer';
+      el.className = 'inbox-answer';
+      el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
+        '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
+        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
+      el.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
+      el.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
+      inboxAnswer = { kind: 'snooze', id, el, f: null, answersFile: null, saving: false };
+      inboxSnoozeBar();
+      renderInboxPage();
+      el.querySelector('input').focus();
+    }
+  }
+  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide], [data-inbox-proposal]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
   const approve = e.target.closest('[data-inbox-approve-spec]');
   if (approve) {
     approveSpecAction({ id: approve.dataset.inboxApproveSpec, button: approve, report: inboxReport, live: () => inboxShown() });
@@ -4376,6 +4556,8 @@ $('inbox-list').addEventListener('click', (e) => {
   }
   const decide = e.target.closest('[data-inbox-decide]');
   if (decide) inboxDecide(decide.dataset.raw, decide.dataset.inboxDecide, decide);
+  const proposal = e.target.closest('[data-inbox-proposal]');
+  if (proposal) inboxProposalDecide(proposal.dataset.id, proposal.dataset.inboxProposal, proposal);
 });
 function inboxNeedsInput(e) {
   const form = e.target.closest('.inbox-needs');
@@ -4383,9 +4565,58 @@ function inboxNeedsInput(e) {
   if (!storeNeedsDraft(jobs.find((x) => x.id === inboxAnswer.id), inboxAnswer.f, collectNeeds(form))) inboxAnswer.el.querySelector('.inbox-ask-storage').hidden = false;
   inboxNeedsBar();
 }
+function inboxSnoozeBar() {
+  const form = inboxAnswer.el.querySelector('.inbox-snooze');
+  const [{ picked, other }] = collectNeeds(form);
+  const chosen = picked.length > 0 || other.trim() !== '';
+  form.querySelector('[type=submit]').disabled = inboxAnswer.saving || !chosen;
+  form.querySelector('.inbox-snooze-status').textContent = inboxAnswer.saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
+}
+// Non-blank Other text wins over a picked option.
+async function submitInboxSnooze() {
+  const a = inboxAnswer;
+  const form = a.el.querySelector('.inbox-snooze');
+  const [{ picked, other }] = collectNeeds(form);
+  const now = Date.now();
+  const ms = other.trim() ? snoozeUntil(other, now) : now + SNOOZE_OPTIONS[picked[0]].days * 86400000;
+  if (ms === null) {
+    form.querySelector('.inbox-snooze-status').textContent = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+    return;
+  }
+  a.saving = true;
+  inboxSnoozeBar();
+  inboxFocusRow = [...$('inbox-list').children].indexOf(a.el.closest('li'));
+  await snoozeAction({ id: a.id, until: new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'), report: inboxReport, live: () => inboxShown() });
+  a.saving = false;
+  if (inboxAnswer !== a) return;
+  inboxSnoozeBar();
+  // The disabled submit dropped focus to the body, so give it back rather than to the row's first action.
+  a.el.querySelector('[type=submit]').focus();
+}
+// Removing a focused, edited textarea fires change after the form has closed, so check it is still open.
+function inboxSnoozeInput(e) {
+  if (inboxAnswer?.kind === 'snooze' && e.target.closest('.inbox-snooze')) inboxSnoozeBar();
+}
 $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
+$('inbox-list').addEventListener('input', inboxSnoozeInput);
+$('inbox-list').addEventListener('change', inboxSnoozeInput);
+// toggle does not bubble, so listen in the capture phase.
+$('inbox-list').addEventListener('toggle', (e) => {
+  if (e.target.matches('.inbox-why-full')) {
+    if (e.target.open) whyOpen.add(e.target.dataset.key);
+    else whyOpen.delete(e.target.dataset.key);
+  }
+  if (!e.target.matches('.inbox-proposal-note')) return;
+  if (e.target.open) proposalOpen.add(e.target.dataset.id);
+  else proposalOpen.delete(e.target.dataset.id);
+}, true);
 $('inbox-list').addEventListener('submit', (e) => {
+  if (e.target.matches('.inbox-snooze')) {
+    e.preventDefault();
+    submitInboxSnooze();
+    return;
+  }
   if (!e.target.matches('.inbox-needs')) return;
   e.preventDefault();
   submitInboxAnswer();
@@ -8635,6 +8866,39 @@ function babysitJob(board, id, now) {
   return '';
 }
 
+// A pr-open job that waits on you only for a person's review, which the inbox can snooze.
+function canSnooze(j) {
+  return !!j.project && j.stage === 'pr-open' && j.draft !== true && !!prLink(j) && waitsOnYou(j) && !leadOf(j) &&
+    !j.paused && !j.close && !j.babysit && !String(j.needs ?? '').includes('#' + j.id + '/needs');
+}
+
+// The ms a typed snooze time names, or null: n hours, days, weeks or 30-day months, or 09:00 local on a date,
+// after now and at most a year ahead.
+function snoozeUntil(text, nowMs) {
+  const t = text.trim().toLowerCase();
+  const rel = t.match(/^(\d{1,3})\s*(h|hours?|d|days?|w|weeks?|mo|months?)$/);
+  const day = t.match(/^(\d{4})-(\d\d)-(\d\d)$/);
+  let ms = null;
+  if (rel && Number(rel[1]) >= 1) ms = nowMs + Number(rel[1]) * { h: 3600000, d: 86400000, w: 604800000, m: 2592000000 }[rel[2][0]];
+  if (day) {
+    const d = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 9);
+    if (d.getMonth() === Number(day[2]) - 1 && d.getDate() === Number(day[3])) ms = d.getTime();
+  }
+  return ms !== null && ms > nowMs && ms <= nowMs + 365 * 86400000 ? ms : null;
+}
+
+// Hides the PR from needs you until the given stamp. Returns an error message, 'unchanged', or '' once the board is changed.
+function snoozeJob(board, id, until, now) {
+  const j = board.jobs.find((x) => x.id === id);
+  if (!j) return 'This job is no longer on the board.';
+  if (j.snooze?.until === until) return 'unchanged';
+  if (!canSnooze(j)) return 'This PR can no longer be snoozed.';
+  j.snooze = { until, at: now };
+  j.updated = now;
+  board.updated = now;
+  return '';
+}
+
 // A rider that is not stacked can leave its batch while it and its lead are at spec.
 function canUnbatch(j, rows = jobs) {
   const lead = leadOf(j);
@@ -9249,6 +9513,25 @@ async function babysitAction(ctx) {
       if (message) throw new Error(message);
     });
     await poll();
+  } catch (x) {
+    if (ctx.live()) ctx.report(failText(x));
+  } finally {
+    if (ctx.button) ctx.button.disabled = false;
+  }
+}
+async function snoozeAction(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (!j || !canSnooze(j)) return;
+  ctx.report('');
+  if (ctx.button) ctx.button.disabled = true;
+  try {
+    await casBoard((board) => {
+      const message = snoozeJob(board, ctx.id, ctx.until, isoNow());
+      if (message === 'unchanged') return BOARD_UNCHANGED;
+      if (message) throw new Error(message);
+    });
+    await poll();
+    if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + snoozeLocal(Date.parse(ctx.until)) + '. It waits in PR open until then.');
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {
@@ -9994,7 +10277,7 @@ function openBacklogItem(item) {
   $('d-gallery').hidden = true;
   $('d-files').replaceChildren();
   $('d-files').hidden = true;
-  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw))));
+  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw), item.context === undefined ? null : parseBacklogContext(item.context))));
   updateBacklogBar();
   renderBoard();
   refreshPicker();
@@ -10030,9 +10313,14 @@ async function fetchReworkHistory(item) {
 }
 
 // A question item's verdict adds choices: the model's pick and a fixed reason for each option.
-function backlogTriageHtml(v) {
+// Both kinds add the filing agent's recommendation, any disagreement and the model-written reason.
+function backlogTriageHtml(v, ctx) {
   if (typeof v?.reason !== 'string' || typeof v.at !== 'string' || !Number.isInteger(v.threshold) || !(v.confidence === null || Number.isInteger(v.confidence))) return '';
-  const checked = '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
+  const text = triageExplanation(v);
+  const signals = (ctx?.recommend ? '<p class="triage-agent">' + esc('Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') + '.') + '</p>' : '') +
+    (triageDisagree(ctx, v) ? '<p class="triage-disagree"><span class="chip inbox-disagree">Signals disagree</span> ' + esc(triageDisagreeText(ctx, v)) + '</p>' : '') +
+    (text ? '<p class="triage-why"><strong>' + esc('Why ' + v.confidence + '%') + '</strong>' + esc(', written by ' + v.explainer.split('/').pop() + ': ' + text) + '</p>' : '');
+  const checked = signals + '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
   if (v.choices !== undefined) {
     const str = (x) => typeof x === 'string';
     const ok = Number.isInteger(v.confidence) && Array.isArray(v.choices) && v.choices.length && v.choices.every((c) =>
@@ -10081,7 +10369,7 @@ async function fetchBacklogTriage(items) {
     } catch {}
     for (const b of chunk) backlogTriageLoading.delete(b.raw);
     const open = chunk.find((b) => b.raw === openBacklogRaw);
-    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw)) : '';
+    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw), open.context === undefined ? null : parseBacklogContext(open.context)) : '';
     const section = $('backlog-triage');
     if (html && section && section.hidden) {
       section.innerHTML = html;
@@ -10857,6 +11145,7 @@ function clockTick() {
   if (cardMenu || $('board').contains(document.activeElement)) return;
   if (!loaded || heldChipsKey() === heldDrawn) return;
   renderBoard();
+  renderInboxPage();
   const open = jobs.find((x) => x.id === openId);
   if (open) renderDrawerStatus(open);
 }
