@@ -822,7 +822,7 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             2,
         ));
     }
-    let (home, _slug, job_id) = r2_target(&call.args[0], true)?;
+    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let session = paseo_session();
     if let Some(reason) = early_reason(session.is_some(), paseo_bin().map(PathBuf::from).as_deref())
     {
@@ -952,20 +952,55 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         );
         return Ok(());
     }
-    let leftovers = cap_leftovers(workspace_leftovers(&cwd));
+    let all = workspace_leftovers(&cwd);
+    let keep = keep_reason(&all);
+    let uncommitted = all.iter().any(|l| l.starts_with("uncommitted: "));
+    let leftovers = cap_leftovers(all);
     if check {
+        let save_to = uncommitted.then(|| {
+            format!(
+                "{}/",
+                home.join("backups").join(&slug).join(&job_id).display()
+            )
+        });
         println!(
             "{}",
             dumps(
-                &json!({"archived": null, "would_archive": wks, "leftovers": leftovers}),
+                &json!({"archived": null, "would_archive": wks, "leftovers": leftovers,
+                        "save_to": save_to, "keep": keep}),
                 DEFAULT
             )
         );
         return Ok(());
     }
+    let kept = |why: &str| {
+        let reason = format!("workspace {wks} kept: {why}");
+        println!(
+            "{}",
+            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
+        );
+    };
+    if let Some(keep) = keep {
+        kept(&keep);
+        return Ok(());
+    }
+    let saved = if uncommitted {
+        match worktree::save_patch(&home, &slug, &job_id, Path::new(&cwd)) {
+            Ok(saved) => saved,
+            Err(e) => {
+                kept(&format!("leftovers not saved: {e}"));
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
     println!(
         "{}",
-        dumps(&json!({"archived": wks, "leftovers": leftovers}), DEFAULT)
+        dumps(
+            &json!({"archived": wks, "leftovers": leftovers, "saved": saved}),
+            DEFAULT
+        )
     );
     let _ = io::stdout().flush();
     let (code, _) = paseo_run(&["workspace", "archive", wks]);

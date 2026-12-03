@@ -3,3 +3,9 @@
 {"argv": ["-C", "/work/factory-042-dark-mode", "-c", "core.fsmonitor=", "status", "--porcelain"]}
 {"argv": ["-C", "/work/factory-042-dark-mode", "branch", "--show-current"]}
 {"argv": ["-C", "/work/factory-042-dark-mode", "log", "--format=%h %s", "HEAD", "--not", "--remotes", "--branches"]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "-c", "core.fsmonitor=", "status", "--porcelain"]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
+{"argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--verify", "HEAD"]}

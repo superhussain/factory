@@ -779,7 +779,7 @@
           {
             "argv": ["-C", "/work/sweep-nov", "-c", "core.fsmonitor=", "status", "--porcelain"],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -815,7 +815,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
@@ -1926,7 +1926,7 @@
               "--porcelain"
             ],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -1962,7 +1962,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
@@ -2871,7 +2871,7 @@
               "--porcelain"
             ],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -2907,7 +2907,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
@@ -3012,7 +3012,7 @@
               "--porcelain"
             ],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -3048,7 +3048,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
@@ -3153,7 +3153,7 @@
               "--porcelain"
             ],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -3189,7 +3189,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
@@ -3288,7 +3288,7 @@
               "--porcelain"
             ],
             "code": 0,
-            "stdout": "?? notes.txt\n",
+            "stdout": "",
             "stderr": ""
           },
           {
@@ -3324,7 +3324,7 @@
               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
             ],
             "code": 0,
-            "stdout": "abc1234 local\n",
+            "stdout": "",
             "stderr": ""
           }
         ]
