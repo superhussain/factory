@@ -5224,7 +5224,7 @@ async function loadPipelineHistory(scope) {
     const versions = await r.json();
     if (!Array.isArray(versions)) throw new Error('history');
     rows = versions.length ? versions.map((v, i) => {
-      const li = row('Version ' + v.version + (i === 0 ? ' (current)' : '') + ' · ' + v.saved_by + ' · ' + v.saved_at + (v.summary ? ' · ' + v.summary : '') + (v.run ? ' · run ' + v.run : ''));
+      const li = row('Version ' + v.version + (i === 0 ? ' (current)' : '') + ' · ' + v.saved_by + ' · ' + v.saved_at + (v.summary ? ' · ' + v.summary : '') + (v.run ? ' · run ' + v.run : '') + (v.host ? ' · host ' + hostName(v.host) : ''));
       if (i > 0) {
         const button = Object.assign(document.createElement('button'), {className:'btn', textContent:'Restore to draft'});
         button.setAttribute('aria-label', 'Restore version ' + v.version + ' to draft');
