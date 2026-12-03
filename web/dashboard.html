@@ -265,6 +265,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   #inbox-list { list-style: none; margin: 0; padding: 0; }
   .inbox-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .inbox-kind { font-size: 11px; font-weight: 600; }
+  .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
+  .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
+  .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
   .inbox-answer { grid-column: 2 / -1; margin-top: 12px; }
@@ -314,6 +317,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-title, .inbox-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .inbox-title { margin-top: 4px; }
   .retro-meta, .inbox-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .retro-chip-ref { font-weight: 400; white-space: pre; }
@@ -4019,7 +4023,8 @@ function renderRetrosPage() {
         : '<span class="chip retro-chip is-none">No card</span>';
       return '<li class="retro-finding" id="retro-' + esc(run.run) + '-' + f.rank + '"' + (open ? ' aria-current="true"' : '') + '>' +
         '<span class="retro-rank">' + f.rank + '</span>' +
-        '<div class="retro-main"><p class="retro-title">' + esc(f.title) + '</p><p class="retro-meta">' + esc(f.category) + ' · ' + esc(f.project) + '</p></div>' +
+        '<div class="retro-main"><p class="retro-title">' + esc(f.title) + '</p><p class="retro-meta">' + esc(f.category) + ' · ' + esc(f.project) + '</p>' +
+        (f.did_not_stick ? '<p class="retro-stuck">Did not stick · ' + esc(retroRef(f.did_not_stick.job)) + ' merged ' + esc(retroDay(f.did_not_stick.merged)) + '</p>' : '') + '</div>' +
         '<div class="retro-share"><span class="retro-share-value">' + esc(shares[i].text) + '</span><span class="retro-share-label"> of estimated cost</span>' +
         '<span class="retro-share-bar" aria-hidden="true"><span style="width:' + shares[i].width + '"></span></span></div>' +
         '<div class="retro-cards">' + cards + '</div>' +
@@ -4125,6 +4130,19 @@ function inboxBacklogMeta(item, ctx) {
     .concat(isLessonCard(item) ? 'Approve adds the lesson to ' + item.project + '/notes.md. No job starts.' : []);
 }
 
+// The inbox row's triage chip for a stored verdict, or '' when there is none to show.
+function inboxTriageChip(v) {
+  if (!Number.isInteger(v?.threshold)) return '';
+  if (v.confidence === null && v.reason === 'its author recommends deny') {
+    return '<span class="chip inbox-triage deny" title="Triage held this without a model score because its author recommends deny.">Triage: deny, no score</span>';
+  }
+  if (!Number.isInteger(v.confidence) || v.confidence < 0 || v.confidence > 100) return '';
+  const meets = v.confidence >= v.threshold;
+  return '<span class="chip inbox-triage ' + (meets ? 'meets' : 'below') + '" title="' +
+    esc('clef-flash gives a ' + v.confidence + '% chance this can be built without review. The threshold is ' + v.threshold + '%.') + '">' +
+    esc('Triage ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+}
+
 function renderInboxPage() {
   // Only the render right after an arrow step may use it, so a stale step never pulls focus later.
   const step = inboxStepHref;
@@ -4147,6 +4165,7 @@ function renderInboxPage() {
   const html = items.map((it, i) => {
     const { kind, job: j, item } = it;
     const href = inboxHref(it);
+    const chip = item ? inboxTriageChip(backlogTriageSeen.get(item.raw)) : '';
     let title, meta, actions;
     if (item) {
       const ctx = item.context === undefined ? null : parseBacklogContext(item.context);
@@ -4173,7 +4192,7 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span><p class="inbox-title">' + esc(title) + '</p>' +
+      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' +
       '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p></div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
@@ -10068,6 +10087,7 @@ async function fetchBacklogTriage(items) {
       section.innerHTML = html;
       section.hidden = false;
     }
+    renderInboxPage();
   }
 }
 

@@ -256,7 +256,11 @@ transcript changed in the last N days (default 1, at most 90). It reads
 `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set, and
 takes the host name from `device:` in `config.md`, else the hostname. Each row
 counts turns, tokens once per message, tools, errors and denials, and folds
-subagents in by type. It writes nothing and makes no network call. Error and
+subagents in by type. `human_msgs` counts person messages: user lines after the
+launch prompt, without daemon nudges, usage-limit resumes, compaction summaries,
+Paseo agent messages or finish notices. `interrupts` counts an interrupt marker
+only when a person message or the session end follows it. `human_days` and
+`interrupt_days` split both by UTC date. It writes nothing and makes no network call. Error and
 denial excerpts are redacted, have paths and digits normalized, and are clipped
 to 160 characters. Header values, URL passwords, bearer tokens, `curl -u` user:pass,
 a password glued to `mysql -p`, the `sshpass -p` password, `MYSQL_PWD`,
@@ -288,7 +292,10 @@ no host pushed prints a note on stderr and exits 0. Raw transcripts never leave
 the host.
 
 `retro aggregate` pulls every host's digest for the last N days (default 7, at
-most 30), oldest date first, into a new run folder `<home>/retro/<run>/`. The run
+most 30), oldest date first, into a new run folder `<home>/retro/<run>/`. It keeps
+one row per host and session, the one with the latest `end`, and sums `human_days`
+and `interrupt_days` over the window's dates only. A row without them adds its
+totals. The run
 tag is the UTC time plus 6 random hex digits. It writes `digest.jsonl`, the rows,
 and `aggregate.json`: token sums, context medians (job sessions only, a missing
 attachment kind counted as 0), error, denial and command
@@ -309,8 +316,14 @@ nothing written. A bad finding is dropped, printed as a `rejected findings[N]` l
 and listed under Rejected findings in `findings.md` without its text. A finding
 whose optional `fixed_by` names a `merged` job, and whose sessions in `digest.jsonl`
 all started before that merge, leaves the ranking. It prints as `fixed findings[N]:
-<id> merged <time>` and is listed under Fixed findings. An unknown or later start
-keeps the finding with a Fixed by line. Each card is checked on its own. A bad card
+<id> merged <time>` and is listed under Fixed findings with its `theme`. When
+`fixed_by` names no job, the `fixes` row in `aggregate.json` with the finding's `theme`
+is its fix. A finding with a session that started after its fix merged did not stick:
+it prints `did not stick findings[N]: <id> merged <time>, <after> of <n> sessions after`,
+ranks first in `findings.md` with `(did not stick)` and a Did not stick line, and its
+linked cards go to the backlog before the others with a context line asking for a
+runtime command, hook or check. An unknown start keeps the finding with a Fixed by
+line. Each card is checked on its own. A bad card
 is dropped, printed as a `rejected suggestions[N]` line and listed under Rejected
 cards without its text; the clean cards still go through. Admit checks only the first 5
 cards. Each card past the fifth is dropped, printed as `rejected suggestions[N]: over the cap of 5`
@@ -318,7 +331,7 @@ and listed under Rejected cards. A clean card whose linked
 findings were all fixed prints `skipped suggestions[N]: finding fixed by <id>` and is
 not admitted. When every card is bad, admit exits 2 after `findings.md` is written,
 with no cards admitted; when every clean card was skipped, it exits 3. The upload's
-`rejected` counts only findings that failed checks. `{"none": true}` exits 3. It writes `findings.md`, ranked by count times cost per occurrence, then
+`rejected` counts only findings that failed checks. `{"none": true}` exits 3. It writes `findings.md`, ranked did not stick first, then by count times cost per occurrence, then
 writes the reply's cards to `suggestions.json` and adds each one to the backlog as a
 held line with a decision form (see [Retro cards](autonomy.md#retro-cards)). It
 checks pause, fingerprint dedupe and both caps first, and exits 3 when nothing was

@@ -36,6 +36,8 @@ Each finding takes one category:
 
 `merged` lists jobs merged in the window. Set `fixed_by` when one of them fixed the finding's error. Admit drops it when every session started before the merge.
 
+`fixes` lists findings that earlier retro runs saw fixed, newest merge first, as `{theme, title, project, job, merged}`. Give every finding a `theme`, a short slug for the behavior, such as `orchestrator-polling`. When a finding is the same behavior as a `fixes` row, copy that row's `theme` exactly. Admit then marks the finding did not stick when a cited session started after that fix merged. For such a finding, write `fix` as a runtime command, hook or check, propose no edit for it, and rank its card first, since the instruction already tried did not hold.
+
 **Ad-hoc sessions.** A row whose `project` is `ad-hoc` is not factory work. Use only
 its stats and excerpts of at most 160 characters. Never name its project or repo.
 Never name a host's home path or a pairing link.
@@ -84,6 +86,7 @@ around it. Its keys are `schema` (`"factory.retro/1"`), `run` copied as given,
 | `.root_cause`, `.fix` | 1 to 300 characters, one line each |
 | `.project` | a slug from `projects` in `aggregate` |
 | `.fixed_by` | optional; the `id` of a job in `merged` in `aggregate` that fixed this error |
+| `.theme` | 2 to 40 lowercase letters, digits or hyphens, starting with a letter or digit; a `fixes` row's `theme` when it is the same behavior |
 | `suggestions` | 0 to 5 idea cards, ranked |
 | `edits` | optional, 0 to 2 stage-note or file edits |
 | `lesson_cards` | optional, 0 to 1 objects |

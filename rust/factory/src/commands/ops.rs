@@ -644,6 +644,14 @@ fn early_reason(session: bool, paseo: Option<&Path>) -> Option<&'static str> {
     }
 }
 
+const SCRATCH: &str = ".context/";
+
+/// Whether a porcelain line is untracked scratch under the worktree's .context/ folder.
+fn is_context_scratch(line: &str) -> bool {
+    line.strip_prefix("?? ")
+        .is_some_and(|path| path.strip_prefix('"').unwrap_or(path).starts_with(SCRATCH))
+}
+
 /// What a workspace holds that no remote, other local branch or the branch's creation point keeps.
 fn workspace_leftovers(cwd: &str) -> Vec<String> {
     let guard = git_guard(cwd, Some(git_timeout()));
@@ -674,7 +682,11 @@ fn workspace_leftovers(cwd: &str) -> Vec<String> {
     };
     let mut found: Vec<String> = match git("status", &["--porcelain"]) {
         Err(failed) => vec![failed],
-        Ok(lines) => lines.iter().map(|l| format!("uncommitted: {l}")).collect(),
+        Ok(lines) => lines
+            .iter()
+            .filter(|l| !is_context_scratch(l))
+            .map(|l| format!("uncommitted: {l}"))
+            .collect(),
     };
     match git("branch", &["--show-current"]) {
         Err(failed) => found.push(failed),
@@ -1325,6 +1337,78 @@ mod tests {
                 "git branch failed: timed out after 1 s"
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archive_leftovers_skip_context_scratch() {
+        let _lock = crate::shared::test_env_lock();
+        let home = temp_dir("archive-context-scratch");
+        let global = home.join("gitconfig");
+        fs::write(&global, "").unwrap();
+        let xdg = home.join("xdg");
+        fs::create_dir_all(&xdg).unwrap();
+        let keys = [
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_NOSYSTEM",
+            "XDG_CONFIG_HOME",
+        ];
+        let saved: Vec<_> = keys.iter().map(std::env::var_os).collect();
+        std::env::set_var("GIT_CONFIG_GLOBAL", &global);
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+        std::env::set_var("XDG_CONFIG_HOME", &xdg);
+        let wt = home.join("repo");
+        fs::create_dir_all(wt.join(".context")).unwrap();
+        let wts = wt.to_string_lossy();
+        let git = |args: &[&str]| {
+            let base = [
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+            ];
+            let argv: Vec<&str> = base
+                .iter()
+                .chain(["-C", &*wts].iter())
+                .chain(args)
+                .copied()
+                .collect();
+            assert_eq!(capture(&argv, None, &[], None).unwrap().code, 0, "{args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(wt.join("a.txt"), "a\n").unwrap();
+        fs::write(wt.join(".context/pr-body.md"), "b\n").unwrap();
+        git(&["add", "a.txt", ".context/pr-body.md"]);
+        git(&["commit", "-qm", "init"]);
+        fs::write(wt.join("a.txt"), "a\nmore\n").unwrap();
+        fs::write(wt.join(".context/pr-body.md"), "b\nmore\n").unwrap();
+        fs::write(wt.join(".context/a b.md"), "c\n").unwrap();
+        fs::write(wt.join("notes.txt"), "d\n").unwrap();
+        let found: Vec<String> = workspace_leftovers(&wts)
+            .into_iter()
+            .filter(|l| l.starts_with("uncommitted: "))
+            .collect();
+        for (key, value) in keys.iter().zip(saved) {
+            match value {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+        assert_eq!(
+            found,
+            [
+                "uncommitted:  M .context/pr-body.md",
+                "uncommitted:  M a.txt",
+                "uncommitted: ?? notes.txt"
+            ]
+        );
+        assert!(is_context_scratch("?? .context/"));
+        assert!(is_context_scratch("?? \".context/a\\\"b.md\""));
+        assert!(!is_context_scratch("?? notes.txt"));
+        assert!(!is_context_scratch(" M .context/x"));
+        assert!(!is_context_scratch("?? rust/.context/"));
+        fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

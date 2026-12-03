@@ -1,0 +1,17 @@
+wrote {home}/retro/did-not-stick/findings.md
+fixed findings[1]: 1700-guard-the-ls merged 2026-11-15T12:30:00Z
+did not stick findings[0]: 1600-alias-ls merged 2026-11-10T12:00:00Z, 1 of 1 sessions after
+added sample-tools: Pin node with context
+link: {api}/#/backlog/6e5d512bcde2
+held sample-tools: Pin node for review: retro items always wait for a person
+added sample-tools: Guard the ls alias with context
+link: {api}/#/backlog/203ae9a4105d
+held sample-tools: Guard the ls alias for review: retro items always wait for a person
+{
+  "admitted": [
+    "sample-tools: Pin node",
+    "sample-tools: Guard the ls alias"
+  ],
+  "skipped": []
+}
+uploaded retro run did-not-stick

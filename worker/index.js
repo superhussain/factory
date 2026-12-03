@@ -2619,8 +2619,10 @@ const retroRunKey = (run) => `retro-runs/${run}.json`;
 // The shape error in a factory.retro-run/1 body, or null. Every string is one line.
 function retroRunShape(body, run, hostId) {
   const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-  const exact = (v, keys) =>
-    isObject(v) && Object.keys(v).length === keys.length && keys.every((k) => k in v);
+  const exact = (v, keys, optional = []) =>
+    isObject(v) &&
+    keys.every((k) => k in v) &&
+    Object.keys(v).every((k) => keys.includes(k) || optional.includes(k));
   const text = (v, lo, hi) =>
     typeof v === "string" && v.length >= lo && v.length <= hi && !/[\p{Cc}\u2028\u2029]/u.test(v);
   const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -2632,18 +2634,26 @@ function retroRunShape(body, run, hostId) {
     /^[0-9a-f]{16}$/.test(c.fingerprint) &&
     text(c.result, 1, 120);
   const cards = (list, max) => Array.isArray(list) && list.length <= max && list.every(card);
+  const fix = (x) =>
+    exact(x, ["theme", "title", "project", "job", "merged"]) &&
+    typeof x.theme === "string" &&
+    /^[a-z0-9][a-z0-9-]{1,39}$/.test(x.theme) &&
+    text(x.title, 1, 80) &&
+    slug(x.project) &&
+    text(x.job, 1, 80) &&
+    text(x.merged, 1, 40);
+  const stuck = (s) =>
+    exact(s, ["job", "merged", "after"]) &&
+    text(s.job, 1, 80) &&
+    text(s.merged, 1, 40) &&
+    whole(s.after, 1, 5);
   const finding = (f) =>
-    exact(f, [
-      "rank",
-      "title",
-      "category",
-      "count",
-      "cost",
-      "project",
-      "root_cause",
-      "fix",
-      "cards",
-    ]) &&
+    exact(
+      f,
+      ["rank", "title", "category", "count", "cost", "project", "root_cause", "fix", "cards"],
+      ["did_not_stick"],
+    ) &&
+    (!("did_not_stick" in f) || stuck(f.did_not_stick)) &&
     whole(f.rank, 1, 12) &&
     text(f.title, 1, 80) &&
     RETRO_CATEGORIES.includes(f.category) &&
@@ -2653,7 +2663,7 @@ function retroRunShape(body, run, hostId) {
     text(f.root_cause, 1, 300) &&
     text(f.fix, 1, 300) &&
     cards(f.cards, 5);
-  if (!exact(body, RETRO_RUN_KEYS))
+  if (!exact(body, RETRO_RUN_KEYS, ["fixed"]))
     return "body: needs keys schema, run, host, from, to, sessions, rejected, findings, cards";
   if (body.schema !== "factory.retro-run/1") return "schema: must be factory.retro-run/1";
   if (body.run !== run) return `run: must be ${run}`;
@@ -2668,6 +2678,11 @@ function retroRunShape(body, run, hostId) {
     return "findings: must be a list of 1-12 items";
   if (!body.findings.every(finding)) return "findings: an item is malformed";
   if (!cards(body.cards, 5)) return "cards: must be a list of 0-5 well-formed cards";
+  if (
+    "fixed" in body &&
+    !(Array.isArray(body.fixed) && body.fixed.length <= 12 && body.fixed.every(fix))
+  )
+    return "fixed: must be a list of 0-12 well-formed fixes";
   return null;
 }
 
