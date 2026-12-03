@@ -53,6 +53,54 @@ pub(super) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res
     crate::commands::intake::backlog_add(home, item, context)
 }
 
+/// The bullets under heading, each joined with its continuation lines, without None.
+pub(super) fn open_items(text: &str, heading: &str) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    let (mut inside, mut open) = (false, false);
+    for line in text.lines() {
+        if !inside {
+            inside = line.trim_end() == heading;
+            continue;
+        }
+        if line.starts_with("## ") || line.starts_with("### ") {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("- ") {
+            items.push(rest.to_string());
+            open = true;
+        } else if line.trim().is_empty() {
+            open = false;
+        } else if open {
+            let last = items.last_mut().unwrap();
+            last.push(' ');
+            last.push_str(line.trim());
+        }
+    }
+    items
+        .into_iter()
+        .map(|i| i.trim().to_string())
+        .filter(|i| i != "None" && i != "None.")
+        .collect()
+}
+
+/// The text after the last `## Run ` line, up to the next `## ` line, or "" with none.
+pub(super) fn last_run_section(text: &str) -> &str {
+    let Some(start) = text
+        .match_indices("## Run ")
+        .filter(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'\n')
+        .map(|(i, _)| i)
+        .last()
+    else {
+        return "";
+    };
+    let body = text[start..].find('\n').map_or("", |n| &text[start + n + 1..]);
+    let end = body
+        .match_indices("## ")
+        .find(|(i, _)| *i == 0 || body.as_bytes()[i - 1] == b'\n')
+        .map_or(body.len(), |(i, _)| i);
+    &body[..end]
+}
+
 /// The board patch for a job whose pull request GitHub reports merged, or else closed.
 pub(super) fn pr_sync_patch(merged: bool, head: &Value) -> Value {
     if merged {

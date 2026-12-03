@@ -7805,6 +7805,23 @@ mod pr_sync_test {
         }
     }
 
+    #[test]
+    fn open_items_reads_bullets() {
+        let text = "## Run 1\n\n### Left open\n\n- Old item.\n\n## Run 2\n\n### Left open\n\n- No test covers the CSV\n  header row.\n- None.\n\nNot a bullet.\n- Second item.  \n### Tests changed\n\n- Not open.\n";
+        let run = last_run_section(text);
+        assert_eq!(
+            open_items(run, "### Left open"),
+            [
+                "No test covers the CSV header row.".to_string(),
+                "Second item.".into()
+            ]
+        );
+        assert_eq!(open_items(text, "### Left open"), ["Old item."]);
+        assert!(open_items("### Follow-up\n\n- None\n", "### Follow-up").is_empty());
+        assert!(open_items("### Follow-up\n\nNone.\n", "### Follow-up").is_empty());
+        assert_eq!(last_run_section("# Build\n\nno runs\n"), "");
+    }
+
     fn export(extra: Value) -> Value {
         with(
             json!({"id": "042-sample-export", "stage": "needs-human", "project": "alpha", "pr": PR7, "automerge": false, "needs": "review and merge PR #7", "note": "held for review", "updated": "2026-01-01T00:00:00Z"}),
