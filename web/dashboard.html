@@ -270,6 +270,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
   .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .inbox-why-full summary { cursor: pointer; color: var(--accent); }
+  .inbox-why-full p { margin: 2px 0 0; }
+  @media (pointer: coarse) { .inbox-why-full summary { line-height: 44px; } }
   .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
@@ -4095,6 +4098,7 @@ let proposals = [];
 let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
 const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
+const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4184,16 +4188,19 @@ function triageExplanation(v) {
   return typeof text === 'string' && text.length && [...text].length <= 300 && typeof v.explainer === 'string' && Number.isInteger(v.confidence) ? text : '';
 }
 
-// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters.
-function inboxTriageWhy(ctx, v) {
+// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters,
+// with a toggle that shows a cut reason in full.
+function inboxTriageWhy(ctx, v, key) {
   const disagree = triageDisagree(ctx, v);
   const text = triageExplanation(v);
   if (!disagree && !text) return '';
   const points = [...text];
   const short = points.length > 120 ? points.slice(0, 119).join('') + '\u2026' : text;
-  return '<p class="inbox-why">' +
+  const full = short === text ? '' : '<details class="inbox-why-full" data-key="' + esc(key) + '"' + (whyOpen.has(key) ? ' open' : '') +
+    '><summary>Show the full reason</summary><p>' + esc('Why ' + v.confidence + '%: ' + text) + '</p></details>';
+  return '<div class="inbox-why">' +
     (disagree ? '<span class="chip inbox-disagree" title="' + esc(triageDisagreeText(ctx, v)) + '">Signals disagree</span>' : '') +
-    (text ? '<span title="' + esc(text) + '">' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + '</p>';
+    (text ? '<span>' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + full + '</div>';
 }
 
 function renderInboxPage() {
@@ -4210,6 +4217,7 @@ function renderInboxPage() {
     return;
   }
   const items = inboxItems();
+  for (const key of whyOpen) if (!items.some((it) => it.item?.key === key)) whyOpen.delete(key);
   if (inboxAnswer && !items.some((it) => it.kind === 'ask' && it.job.id === inboxAnswer.id)) inboxAnswer = null;
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
@@ -4223,7 +4231,7 @@ function renderInboxPage() {
     const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
     const verdict = item ? backlogTriageSeen.get(item.raw) : null;
     const chip = item ? inboxTriageChip(verdict) : '';
-    const why = item ? inboxTriageWhy(ctx, verdict) : '';
+    const why = item ? inboxTriageWhy(ctx, verdict, item.key) : '';
     let title, meta, actions, extra = '';
     if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
@@ -4512,6 +4520,10 @@ $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
 // toggle does not bubble, so listen in the capture phase.
 $('inbox-list').addEventListener('toggle', (e) => {
+  if (e.target.matches('.inbox-why-full')) {
+    if (e.target.open) whyOpen.add(e.target.dataset.key);
+    else whyOpen.delete(e.target.dataset.key);
+  }
   if (!e.target.matches('.inbox-proposal-note')) return;
   if (e.target.open) proposalOpen.add(e.target.dataset.id);
   else proposalOpen.delete(e.target.dataset.id);
