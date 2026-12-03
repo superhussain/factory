@@ -294,6 +294,7 @@ fn run(home: &Path) -> Res<()> {
             }
         },
     );
+    fast.stop();
     fast.wait();
     mirror::unlisten(&home);
     if let Some(syncer) = syncer {

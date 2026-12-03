@@ -1,5 +1,6 @@
 //! The daemon's fast lane: one `pickup --actions` run per board change, beside any full pass.
 //! At most one run at a time; kicks that land during a run start exactly one more after it.
+//! A stopped lane starts no run.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use std::time::Duration;
 struct Inner {
     running: AtomicBool,
     again: AtomicBool,
+    stopped: AtomicBool,
     run: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -19,6 +21,7 @@ impl FastLane {
         FastLane(Arc::new(Inner {
             running: AtomicBool::new(false),
             again: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
             run: Box::new(run),
         }))
     }
@@ -29,17 +32,30 @@ impl FastLane {
         if self.0.running.swap(true, Ordering::SeqCst) {
             return;
         }
+        if self.0.stopped.load(Ordering::SeqCst) {
+            self.0.running.store(false, Ordering::SeqCst);
+            return;
+        }
         let inner = self.0.clone();
         std::thread::spawn(move || loop {
-            while inner.again.swap(false, Ordering::SeqCst) {
+            while !inner.stopped.load(Ordering::SeqCst) && inner.again.swap(false, Ordering::SeqCst)
+            {
                 (inner.run)();
             }
             inner.running.store(false, Ordering::SeqCst);
             // A kick between the last swap and the store saw running and started no thread.
-            if !inner.again.load(Ordering::SeqCst) || inner.running.swap(true, Ordering::SeqCst) {
+            if inner.stopped.load(Ordering::SeqCst)
+                || !inner.again.load(Ordering::SeqCst)
+                || inner.running.swap(true, Ordering::SeqCst)
+            {
                 return;
             }
         });
+    }
+
+    /// Makes later kicks no-ops and skips queued runs. A run already going finishes.
+    pub(crate) fn stop(&self) {
+        self.0.stopped.store(true, Ordering::SeqCst);
     }
 
     /// Returns once no run is going.
