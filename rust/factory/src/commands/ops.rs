@@ -716,12 +716,29 @@ fn workspace_leftovers(cwd: &str) -> Vec<String> {
             }
         }
     }
+    found
+}
+
+/// The first 20 leftover lines, plus an `and <n> more` line when there are more.
+fn cap_leftovers(mut found: Vec<String>) -> Vec<String> {
     let more = found.len().saturating_sub(20);
     found.truncate(20);
     if more > 0 {
         found.push(format!("and {more} more"));
     }
     found
+}
+
+/// Why the workspace stays: the first failed git call, else its unpushed commit count.
+fn keep_reason(lines: &[String]) -> Option<String> {
+    if let Some(failed) = lines.iter().find(|l| l.starts_with("git ")) {
+        return Some(failed.clone());
+    }
+    match lines.iter().filter(|l| l.starts_with("commit: ")).count() {
+        0 => None,
+        1 => Some("1 unpushed commit".into()),
+        n => Some(format!("{n} unpushed commits")),
+    }
 }
 
 /// Why an orchestrator workspace wks stays, or None once every job its agents ran is merged or closed.
@@ -805,7 +822,7 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             2,
         ));
     }
-    let (home, _slug, job_id) = r2_target(&call.args[0], true)?;
+    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let session = paseo_session();
     if let Some(reason) = early_reason(session.is_some(), paseo_bin().map(PathBuf::from).as_deref())
     {
@@ -935,20 +952,55 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         );
         return Ok(());
     }
-    let leftovers = workspace_leftovers(&cwd);
+    let all = workspace_leftovers(&cwd);
+    let keep = keep_reason(&all);
+    let uncommitted = all.iter().any(|l| l.starts_with("uncommitted: "));
+    let leftovers = cap_leftovers(all);
     if check {
+        let save_to = uncommitted.then(|| {
+            format!(
+                "{}/",
+                home.join("backups").join(&slug).join(&job_id).display()
+            )
+        });
         println!(
             "{}",
             dumps(
-                &json!({"archived": null, "would_archive": wks, "leftovers": leftovers}),
+                &json!({"archived": null, "would_archive": wks, "leftovers": leftovers,
+                        "save_to": save_to, "keep": keep}),
                 DEFAULT
             )
         );
         return Ok(());
     }
+    let kept = |why: &str| {
+        let reason = format!("workspace {wks} kept: {why}");
+        println!(
+            "{}",
+            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
+        );
+    };
+    if let Some(keep) = keep {
+        kept(&keep);
+        return Ok(());
+    }
+    let saved = if uncommitted {
+        match worktree::save_patch(&home, &slug, &job_id, Path::new(&cwd)) {
+            Ok(saved) => saved,
+            Err(e) => {
+                kept(&format!("leftovers not saved: {e}"));
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
     println!(
         "{}",
-        dumps(&json!({"archived": wks, "leftovers": leftovers}), DEFAULT)
+        dumps(
+            &json!({"archived": wks, "leftovers": leftovers, "saved": saved}),
+            DEFAULT
+        )
     );
     let _ = io::stdout().flush();
     let (code, _) = paseo_run(&["workspace", "archive", wks]);
@@ -1409,6 +1461,37 @@ mod tests {
         assert!(!is_context_scratch(" M .context/x"));
         assert!(!is_context_scratch("?? rust/.context/"));
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn keep_reason_counts_commits_and_failures() {
+        let lines = |l: &[&str]| -> Vec<String> { l.iter().map(|s| s.to_string()).collect() };
+        let dirty = lines(&["uncommitted:  M src/export.js", "uncommitted: ?? notes.txt"]);
+        assert_eq!(keep_reason(&dirty), None);
+        assert_eq!(keep_reason(&[]), None);
+        let one = lines(&["uncommitted: ?? notes.txt", "commit: abc1234 add export"]);
+        assert_eq!(keep_reason(&one).as_deref(), Some("1 unpushed commit"));
+        let two = lines(&["commit: abc1234 add export", "commit: def5678 fix export"]);
+        assert_eq!(keep_reason(&two).as_deref(), Some("2 unpushed commits"));
+        let failed = lines(&[
+            "commit: abc1234 add export",
+            "git status failed: exit 128",
+            "git log failed: exit 128",
+        ]);
+        assert_eq!(
+            keep_reason(&failed).as_deref(),
+            Some("git status failed: exit 128")
+        );
+    }
+
+    #[test]
+    fn cap_leftovers_keeps_twenty() {
+        let all: Vec<String> = (0..23).map(|n| format!("commit: {n:07} c")).collect();
+        let capped = cap_leftovers(all.clone());
+        assert_eq!(capped.len(), 21);
+        assert_eq!(capped[..20], all[..20]);
+        assert_eq!(capped[20], "and 3 more");
+        assert_eq!(cap_leftovers(all[..20].to_vec()), all[..20]);
     }
 
     #[test]
