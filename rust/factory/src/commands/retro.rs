@@ -5609,6 +5609,26 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_counts_job_person_messages() {
+        let s1 = digest_row(
+            "host-a",
+            S1,
+            "1017",
+            json!({"human_msgs": 2, "human_days": {day(1): 2}}),
+        );
+        let s2 = digest_row(
+            "host-a",
+            S2,
+            "ad-hoc",
+            json!({"human_msgs": 3, "human_days": {day(1): 3}}),
+        );
+        let routes = window(7, &[(0, vec![("host-a", lines(&[s1, s2]))])]);
+        let (_, agg) = aggregate_of("job-split", &routes, 7);
+        assert_eq!(agg["human_msgs"], 5);
+        assert_eq!(agg["human_msgs_jobs"], 2);
+    }
+
+    #[test]
     fn aggregate_lists_merged_jobs() {
         let inside = format!("{TODAY}T12:30:00Z");
         let earlier = format!("{}T08:00:00Z", day(2));
