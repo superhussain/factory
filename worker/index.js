@@ -1602,6 +1602,14 @@ async function explainHold(env, saved, input) {
   );
 }
 
+// Schedules explainHold after the reply for a stored hold that carries a model score.
+function explainLater(env, ctx, saved, source, triage, context) {
+  const { item, confidence } = saved?.record ?? {};
+  if (!env.AI || !Number.isInteger(confidence)) return;
+  const input = explainInput(source, triage.rules, item, context, confidence, triage.threshold);
+  ctx?.waitUntil(explainHold(env, saved, input).catch(() => {}));
+}
+
 // Marks each queued verdict whose line may repeat an open job of the project. The note is
 // advisory, so any failure leaves the verdicts as they are.
 async function flagDuplicates(env, slug, entries, verdicts) {
@@ -1643,15 +1651,7 @@ async function backlogTriage(request, env, ctx) {
     ? `pipeline:${slug}@${projectVersion}`
     : `pipeline:global@${globalVersion}`;
   const finish = async (verdict) => {
-    const saved = await storeTriageVerdict(env, item, verdict);
-    if (saved && env.AI && Number.isInteger(verdict.confidence))
-      ctx?.waitUntil(
-        explainHold(
-          env,
-          saved,
-          explainInput(source, triage.rules, item, context, verdict.confidence, threshold),
-        ).catch(() => {}),
-      );
+    explainLater(env, ctx, await storeTriageVerdict(env, item, verdict), source, triage, context);
     return json(verdict);
   };
   const lines = (context ?? "").split(/\r\n|\r|\n/);
@@ -1803,15 +1803,7 @@ async function backlogTriageBatch(request, env, ctx) {
   for (const [i, verdict] of verdicts.entries()) {
     if (!verdict.decision) continue;
     const { item, context } = items[i];
-    const saved = await storeTriageVerdict(env, item, verdict);
-    if (saved && env.AI && Number.isInteger(verdict.confidence))
-      ctx?.waitUntil(
-        explainHold(
-          env,
-          saved,
-          explainInput(source, triage.rules, item, context, verdict.confidence, threshold),
-        ).catch(() => {}),
-      );
+    explainLater(env, ctx, await storeTriageVerdict(env, item, verdict), source, triage, context);
   }
   return json({ verdicts });
 }

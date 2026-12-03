@@ -6130,6 +6130,7 @@ mod tests {
         assert_eq!(&run[15..17], "Z-");
     }
 
+    // Catches a local-date bug only when TZ is set far from UTC, as in TZ=Pacific/Kiritimati.
     #[test]
     fn utc_today_matches_the_digest_key_basis() {
         assert_eq!(utc_today(), format_stamp(unix_now())[..10].to_string());
