@@ -53,7 +53,7 @@ pub(super) fn pr_sync_patch(merged: bool, head: &Value) -> Value {
             github["head"] = head.into();
         }
         json!({"stage": "merged", "needs": null, "automerge": null, "babysit": null,
-               "claim": null, "note": MERGED_NOTE, "github": github})
+               "claim": null, "snooze": null, "note": MERGED_NOTE, "github": github})
     } else {
         json!({"close": {"reason": GITHUB_CLOSE_REASON, "at": now(), "via": "github"},
                "babysit": null})
