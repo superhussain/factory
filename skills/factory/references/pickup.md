@@ -509,6 +509,14 @@ daemon is the host's only pickup scheduler and no pickup timer exists.
   begin at least 30 s apart. It reads `paseo ls` at start and after a pass that
   launched, then every 15 s while a factory agent runs, backing off to every 60 s
   while nothing changes, and not at all once none runs.
+- On each board change the daemon also starts `factory pickup --actions` at
+  once, even while a full pass runs. It runs the halt check, the board read,
+  priority nudges, babysit, resolve, approved sends and launches of board-action
+  rows, and skips upkeep. One runs at a time, and a change that lands during one
+  starts one more after it. The day log shows
+  `pickup actions (changed board.json)` and `pickup actions exited <code>`. A
+  pass and an `--actions` run take `<home>/logs/daemon/actions.lock` before
+  acting on the board.
 - While the daemon cannot reach `/events/host`, it still runs a pass at start
   and then every 5 minutes. The 5-minute pass covers stale
   claims, takeover, `not before` schedules, retro and outcomes stamps and orphan
