@@ -156,8 +156,9 @@ Each run, in order:
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and
   changes nothing else. It skips a job that waits on a human, is paused, closing or held
-  by a live claim, or whose project pickup does not list this host. A dry run prints `would launch babysit ...` and
-  `skip babysit <id> <project>: <reason>`. A failed launch releases the claim. This
+  by a live claim, or whose project pickup does not list this host. A dry run prints `would launch babysit ...`, and
+  every run prints `skip babysit <id> <project>: <reason>` and, past the one launch,
+  `wait babysit <id> <project>: one babysit launch per run`. A failed launch releases the claim. This
   launch and babysat jobs do not count against `--limit` or the in-flight cap. The
   session follows [babysit](commands/babysit.md).
   Every babysit goes to the job's own linked Paseo agent. On this host's Paseo server an
@@ -178,6 +179,34 @@ Each run, in order:
   `--worktree-slug` after `run` for a `paseo` launcher with `--new-workspace` that lacks it.
   A live holder, such as a `running` agent skipped above, learns of the click from its
   next `hold`, which prints `babysit requested`.
+- Approved start send: right after the resolve step, an approved start goes to the job's
+  linked Paseo agent before pickup tries anything else. When that agent is `idle` or
+  `closed` on this host's server and holds the job's claim (this host's claim and the marker
+  `paseo-claims/<id>/<agent>`), pickup sends `/factory recover <id> --session <claim tag>`
+  with no new claim. An unclaimed approved start with such an agent is claimed under the
+  caps and holds as before, then sent with the new tag. Either prints
+  `sent <id> <project> to agent <agent> session <tag>`, and a dry run prints
+  `would send <id> <project> to agent <agent>`. A `running` agent, a pending permission or a
+  failed `paseo ls` skips the job (`skip <id> <project>: agent <agent> is running`). An agent
+  on another server, absent from `paseo ls`, or no link, launches as before. A failed send
+  to an `idle` agent releases any claim this pass made and the next run retries. A failed
+  send to a `closed` agent launches a new session. Sends do not count against `--limit`.
+- Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
+  resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
+  the linked agent's `workspaceId` from `paseo ls -a -g --json`, else that of the first agent
+  labelled `factory-job=<id>`, kept only when `paseo workspace ls --json` lists it. For a
+  `paseo run --new-workspace` launcher, pickup then drops `--new-workspace`,
+  `--worktree-mode`, `--worktree-slug`, `--new-branch`, `--base`, `--branch` and `--cwd` with
+  their values and inserts `--workspace <wks>` after `run`, so the agent starts in that
+  workspace's directory. The launched line ends `in workspace <wks>`. Pickup creates a
+  workspace only when the job has none. Each agents row pickup records carries `delivery`:
+  `sent` for a send, `workspace` (plus `workspace: <wks>`) for a reused workspace, or `new`.
+- Board-action lines: every run, dry or not, prints a line for each approved start, moved
+  job or prioritized idea it does not act on: its skip or hold line, or
+  `wait <id> <project>: <reason>` when it leaves the row for a later run. The reasons are
+  the project's pickup setting (`pickup does not list host <device>`), `no route`,
+  `host <device> in-flight cap full (3/3)`, `host <device> paused (max in flight 0)`,
+  `launch limit reached` and, for any other row left this run, `not picked this run`.
 - Auto-babysit: right before the Babysit step, in projects whose project file sets
   `auto_babysit: <1 to 9>`, sets `babysit` on a `pr-open` job whose PR has an open counted
   review thread, a merge conflict or a failing required check, so the Babysit step launches
