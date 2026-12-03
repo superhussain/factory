@@ -1104,13 +1104,22 @@ function pipelineReply(obj, version) {
   });
 }
 
-// Only a signed-in person saves, against the exact version they read. Every saved version
-// is also kept create-only under pipeline-history/, so nothing is ever lost or rewritten.
+const AGENT_SAVE_GLOBAL = "global pipeline settings are saved only by a signed-in person";
+const AGENT_SAVE_CONDITION = 'an agent save needs If-Match: "<etag>" of the version it read';
+const AGENT_SAVE_SUMMARY = "summary: an agent save needs X-Pipeline-Summary";
+
+// A signed-in person, or a bound host on a project scope, saves against the exact version they
+// read. A host save needs If-Match and a summary, is capped per scope per day, and is recorded as
+// "agent" with the host id. Every saved version is also kept create-only under pipeline-history/,
+// so nothing is ever lost or rewritten.
 async function pipelinePut(request, env, principal, scope) {
-  if (principal.kind !== "user")
+  const host = principal.kind === "user" ? null : await boundHost(env, principal);
+  if (principal.kind !== "user" && !host)
     return reply("pipeline configuration is saved only by a signed-in person", 403);
   const cond = strictCondition(request, "pipeline");
   if (cond instanceof Response) return cond;
+  if (host && scope === "global") return reply(AGENT_SAVE_GLOBAL, 403);
+  if (host && !cond.has("If-Match")) return reply(AGENT_SAVE_CONDITION, 428);
   if (
     !/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(
       request.headers.get("Content-Type") || "",
@@ -1138,10 +1147,23 @@ async function pipelinePut(request, env, principal, scope) {
       return reply(`${key}: set only in the all-projects scope`, 400);
   const summary = readSummary(request, "X-Pipeline-Summary");
   if (summary instanceof Response) return summary;
+  if (host && !summary) return reply(AGENT_SAVE_SUMMARY, 400);
   const current = await env.BUCKET.head(pipelineKey(scope));
   if (cond.has("If-Match") ? current?.httpEtag !== cond.get("If-Match") : current)
     return reply("precondition failed", 412);
-  return pipelineStore(env, scope, bytes, current, cond, { saved_by: principal.email, summary });
+  if (!host)
+    return pipelineStore(env, scope, bytes, current, cond, { saved_by: principal.email, summary });
+  const since = Date.now() - DAY_MS;
+  const recent = (await listVersions(env, `pipeline-history/${scope}/`, pipelineKey(scope))).filter(
+    (v) => v.saved_by === "agent" && Date.parse(v.saved_at) > since,
+  );
+  if (recent.length >= RETRO_EDITS_PER_DAY)
+    return reply(`agent save cap: ${RETRO_EDITS_PER_DAY} per scope per day`, 429);
+  return pipelineStore(env, scope, bytes, current, cond, {
+    saved_by: "agent",
+    summary,
+    host: host.id,
+  });
 }
 
 // Writes bytes as the next version of scope, conditional on cond, and copies it create-only
