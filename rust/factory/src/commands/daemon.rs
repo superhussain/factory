@@ -1248,6 +1248,7 @@ mod tests {
     /// Runs `serve` on its own thread with t on a fake clock until `passes` passes have started.
     /// Returns the driver, and the thread, which returns the passes' reasons. The passes counted
     /// from 1 in `launching` report a launch.
+    #[allow(clippy::too_many_arguments)]
     fn drive(
         home: &Path,
         origin: &str,
