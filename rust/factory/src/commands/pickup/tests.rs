@@ -13026,7 +13026,38 @@ mod approved_send_test {
             );
             assert!(p.sent().is_empty() && fx.job(APPROVED).get("claim").is_none());
         }
+    }
+
+    #[test]
+    fn approved_send_unclaimed_running_launches() {
         let (fx, p) = setup("running", json!({}));
+        let (code, out, err) = fx.pickup(&["--dry-run"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(
+            out.starts_with(&format!("would launch {APPROVED} alpha on primary")),
+            "{out}"
+        );
+        assert!(!out.contains("skip"), "{out}");
+        let (code, out, err) = fx.pickup(&[]);
+        let job = fx.job(APPROVED);
+        let tag = job["claim"]["session"].as_str().unwrap().to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert_eq!(fx.launched().len(), 1);
+        assert!(p.sent().is_empty());
+        assert_eq!(job["claim"]["device"], DEVICE);
+    }
+
+    #[test]
+    fn approved_send_own_claim_running_skips() {
+        let (fx, p) = setup("running", own_claim());
+        agent_marker(&fx);
         assert_eq!(
             fx.pickup(&[]),
             out_err(
@@ -13036,19 +13067,37 @@ mod approved_send_test {
             )
         );
         assert!(p.sent().is_empty() && fx.launched().is_empty());
-        assert!(fx.job(APPROVED).get("claim").is_none());
+        assert_eq!(fx.job(APPROVED)["claim"]["session"], "a1b2c3");
     }
 
     #[test]
     fn approved_send_guards() {
         let waits =
             format!("skip {APPROVED} alpha: agent synthetic-agent waits at a permission dialog\n");
-        for extra in [json!({}), own_claim()] {
-            let (fx, p) = setup("idle", extra);
+        {
+            let (fx, p) = setup("idle", own_claim());
             agent_marker(&fx);
             fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
             assert_eq!(fx.pickup(&[]), out_err(0, &waits, ""));
             assert!(p.sent().is_empty() && fx.launched().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", json!({}));
+            fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
         }
         {
             let (fx, p) = setup(
