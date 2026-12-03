@@ -14161,7 +14161,9 @@ mod notice_send_test {
             fx.pickup(&[]),
             out_err(
                 0,
-                &format!("stopped session synthetic-agent of {APPROVED} alpha: the job is paused\n"),
+                &format!(
+                    "stopped session synthetic-agent of {APPROVED} alpha: the job is paused\n"
+                ),
                 ""
             )
         );
@@ -14174,7 +14176,9 @@ mod notice_send_test {
         assert_eq!(fx.pickup(&[]), out_err(0, &sent("resume"), ""));
         assert_eq!(
             p.sent(),
-            notice("A person resumed pickup for factory job {id}. Continue with the next step now.")
+            notice(
+                "A person resumed pickup for factory job {id}. Continue with the next step now."
+            )
         );
         assert_row(&fx, "resume");
         assert!(!marker.exists());
@@ -14285,7 +14289,12 @@ mod one_launch_send_test {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(
                 status,
-                resolving(ID, "alpha", json!({"action": "rework", "note": "Keep the CSV header order."}), linked()),
+                resolving(
+                    ID,
+                    "alpha",
+                    json!({"action": "rework", "note": "Keep the CSV header order."}),
+                    linked(),
+                ),
             );
             assert_eq!(
                 fx.pickup(&["--dry-run"]),
@@ -14362,7 +14371,10 @@ mod one_launch_send_test {
         }
         let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
         let (_, out, _) = fx.pickup(&[]);
-        assert!(out.starts_with("sent deny notes 007-csv-export alpha"), "{out}");
+        assert!(
+            out.starts_with("sent deny notes 007-csv-export alpha"),
+            "{out}"
+        );
         assert_eq!(p.sent().len(), 1);
         assert_eq!(last_row(&fx, "007-csv-export")["role"], "deny-notes");
     }
