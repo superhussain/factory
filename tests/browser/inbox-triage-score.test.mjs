@@ -1,0 +1,176 @@
+// Triage chips on inbox backlog rows against one owned local Worker.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { prepareAssets } from "../../tools/assets.mjs";
+import { withBrowserFixture, seedProject } from "../support/browser-server.mjs";
+
+const wait = { polling: 50 };
+const BELOW_ITEM = "sample: Add billing totals to the CSV export";
+const DENY_ITEM = "sample: Rename the export button";
+const MEETS_ITEM = "sample: Add CSV export to the report page";
+const MISSING_ITEM = "sample: Add a footer";
+const MALFORMED_ITEM = "sample: Add a header";
+const BELOW_VERDICT = {
+  item: BELOW_ITEM,
+  decision: "hold",
+  confidence: 62,
+  threshold: 80,
+  reason: "Rated by clef-flash against the project rules.",
+  model: "@cf/cloudflare/clef-flash",
+  at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+};
+const MEETS_VERDICT = {
+  ...BELOW_VERDICT,
+  item: MEETS_ITEM,
+  confidence: 85,
+  reason: "it asks questions a person must answer",
+  choices: [
+    {
+      header: "Delimiter",
+      pick: "Comma",
+      confidence: 82,
+      options: [
+        { label: "Comma", chance: 82, reason: "It gives the item the most value." },
+        {
+          label: "Semicolon",
+          chance: 13,
+          reason: "It is the smallest change that solves the item.",
+        },
+        { label: "Tab", chance: 5, reason: "There is little reason to pick it." },
+      ],
+    },
+  ],
+};
+
+test("inbox triage score", { timeout: 180000 }, async (t) => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    const send = (method, path, body, headers = {}) =>
+      fetch(origin + path, {
+        method,
+        headers: { "Content-Type": "application/json", ...headers },
+        ...(body === undefined ? {} : { body }),
+      });
+    assert.equal(
+      (
+        await send(
+          "PUT",
+          "/api/pipeline/projects/sample",
+          '{"schema":1,"triage":{"enabled":true,"threshold":80,"rules":""}}',
+          { "If-None-Match": "*" },
+        )
+      ).status,
+      200,
+    );
+    const posted = await send(
+      "POST",
+      "/api/backlog/triage",
+      JSON.stringify({ item: DENY_ITEM, context: "Recommend: deny\nSynthetic reason." }),
+    );
+    assert.equal(posted.status, 200);
+    assert.equal((await posted.json()).decision, "hold");
+    const lines = [BELOW_ITEM, DENY_ITEM, MEETS_ITEM, MISSING_ITEM, MALFORMED_ITEM];
+    assert.equal(
+      (
+        await send(
+          "PUT",
+          "/api/backlog",
+          "# Backlog\n\n" + lines.map((l) => `- [ ] ${l}\n`).join(""),
+          { "If-None-Match": "*", "Content-Type": "text/markdown" },
+        )
+      ).status,
+      200,
+    );
+
+    const page = await (await browser.createBrowserContext()).newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.setRequestInterception(true);
+    page.on("request", async (request) => {
+      const url = new URL(request.url());
+      if (url.pathname !== "/api/backlog/triage/verdicts") return request.continue();
+      const body = request.postData();
+      const { items } = JSON.parse(body);
+      const real = await fetch(origin + url.pathname, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      const { verdicts } = await real.json();
+      items.forEach((item, i) => {
+        if (item === BELOW_ITEM) verdicts[i] = BELOW_VERDICT;
+        if (item === MEETS_ITEM) verdicts[i] = MEETS_VERDICT;
+        if (item === MALFORMED_ITEM) verdicts[i] = { bad: 1 };
+      });
+      await held;
+      return request.respond({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ verdicts }),
+      });
+    });
+    await page.goto(origin + "/#/inbox", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(
+      () => document.querySelectorAll("#inbox-list .inbox-item").length === 5,
+      wait,
+    );
+    const rows = () =>
+      page.$$eval("#inbox-list .inbox-item", (els) =>
+        els.map((li) => ({
+          title: li.querySelector(".inbox-title").textContent,
+          chip: li.querySelector(".inbox-triage")?.textContent ?? null,
+          text: li.textContent,
+        })),
+      );
+
+    await t.test("a late reply adds the chip", async () => {
+      assert.equal(await page.$$eval(".inbox-triage", (els) => els.length), 0);
+      release();
+      await page.waitForFunction(
+        () => document.querySelectorAll(".inbox-triage").length === 3,
+        wait,
+      );
+    });
+
+    await t.test("chips match the stored verdicts", async () => {
+      const shown = await rows();
+      assert.deepEqual(Object.fromEntries(shown.map((r) => [r.title, r.chip])), {
+        "Add billing totals to the CSV export": "Triage 62% · below 80%",
+        "Rename the export button": "Triage: deny, no score",
+        "Add CSV export to the report page": "Triage 85% · meets 80%",
+        "Add a footer": null,
+        "Add a header": null,
+      });
+      assert.deepEqual(
+        shown.filter((r) => /\b0%/.test(r.text)).map((r) => r.title),
+        [],
+      );
+    });
+
+    await t.test("the chip stays on one line on a phone", async () => {
+      await page.setViewport({ width: 390, height: 844 });
+      const layout = await page.evaluate(() => {
+        const chip = document.querySelector(".inbox-triage");
+        const kind = chip.parentElement.querySelector(".inbox-kind");
+        return {
+          gap: Math.abs(chip.getBoundingClientRect().top - kind.getBoundingClientRect().top),
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+      assert.ok(layout.gap <= 2, "chip and kind chip tops differ by " + layout.gap + " px");
+      assert.ok(layout.scrollWidth <= 390, "page scrolls sideways to " + layout.scrollWidth);
+    });
+
+    assert.deepEqual(errors, []);
+  });
+});
