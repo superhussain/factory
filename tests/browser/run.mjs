@@ -592,6 +592,22 @@ const CAPTURE_ARCHIVED_CLOSED = {
   updated: "2026-08-20T12:00:00Z",
   done: "2026-08-20T12:00:00Z",
 };
+// The made-up running example of a retro stage-note edit to the person-only global scope.
+const CAPTURE_PROPOSALS = [
+  {
+    id: "20261117T090000Z-a1b2c3-0",
+    scope: "global",
+    stage: "build",
+    note: "Read a file before your first Edit or Write to it.",
+    base_note: "",
+    summary: "Build note: read a file before the first edit",
+    finding: "Agents Edit or Write without a prior Read",
+    run: "20261117T090000Z-a1b2c3",
+    host: "host-a",
+    proposed_at: "2026-11-17T09:04:00Z",
+    current: "",
+  },
+];
 const CAPTURE_RECOVERY = {
   version: 1,
   slug: "sample",
@@ -727,6 +743,7 @@ async function capture(outdir, referencePath) {
     let auditBoard = false;
     let flagsHosts = false;
     let retrosBadge = false;
+    let proposalsInbox = false;
     let flagsAckAbort = false;
     let refusalBacklog = false;
     let leadAgentsBoard = false;
@@ -874,6 +891,12 @@ async function capture(outdir, referencePath) {
                     status: 200,
                     contentType: "application/json",
                     body: JSON.stringify(CAPTURE_RETROS),
+                  });
+                if (proposalsInbox && target.pathname === "/api/pipeline/proposals")
+                  return request.respond({
+                    status: 200,
+                    contentType: "application/json",
+                    body: JSON.stringify({ proposals: CAPTURE_PROPOSALS }),
                   });
                 if (flagsHosts && target.pathname === "/api/hosts")
                   return request.respond({
@@ -3037,6 +3060,36 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-lesson-1280", 1280, 900, "light", openInboxLesson);
     await view("inbox-lesson-390", 390, 844, "dark", openInboxLesson);
+    // The reference page has no proposal row, so its side centers the first backlog row, which
+    // the proposal row sits above.
+    const openInboxProposal = async (page, side) => {
+      await page.evaluate(() => {
+        location.hash = "#/inbox";
+      });
+      const kind = side === "after" ? "Pipeline proposal" : "Backlog decision";
+      await page.waitForFunction(
+        (k) =>
+          [...document.querySelectorAll("#inbox-list .inbox-kind")].some(
+            (c) => c.textContent === k,
+          ),
+        {},
+        kind,
+      );
+      await page.evaluate((k) => {
+        const row = [...document.querySelectorAll("#inbox-list .inbox-kind")]
+          .find((c) => c.textContent === k)
+          .closest("li");
+        row.querySelector("details")?.setAttribute("open", "");
+        row.scrollIntoView({ block: "center" });
+      }, kind);
+    };
+    proposalsInbox = true;
+    try {
+      await view("inbox-proposal-1280", 1280, 900, "light", openInboxProposal);
+      await view("inbox-proposal-390", 390, 844, "dark", openInboxProposal);
+    } finally {
+      proposalsInbox = false;
+    }
     // Both sides refuse the approve. Only the after side shows the link.
     const openRefusal = async (page) => {
       await page.click('.backlog-card[data-index="2"]');
