@@ -99,6 +99,16 @@ test("job snooze", { timeout: 180000 }, async (t) => {
       await page.click("#d-snooze");
       await page.waitForFunction(() => document.getElementById("snooze-dlg").open, wait);
     };
+    const snoozeFromCard = async (page) => {
+      await openCardMenu(page, "042-sample-export");
+      await page.click('#card-actions-menu [data-action="d-snooze"]');
+      await page.waitForFunction(() => document.getElementById("snooze-dlg").open, wait);
+      await page.$$eval("#snooze-dlg .ask-option input", (els) => els[1].click());
+      await page.focus("#snooze-save");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector('section.col.pr-open .card[data-id="042-sample-export"]', wait);
+      await page.waitForFunction(() => !document.getElementById("snooze-dlg").open, wait);
+    };
     const columnOf = (page, id) =>
       page.$$eval(`.card[data-id="${id}"]`, (els) =>
         els.map((e) => e.closest("section.col").className.split(" ")[1]),
@@ -125,6 +135,10 @@ test("job snooze", { timeout: 180000 }, async (t) => {
         await openCardMenu(board, "055-sample-snoozed");
         await shoot(board, "#board", "before-card-menu-desktop.png");
         await close(board);
+        const moved = await openPage("");
+        await snoozeFromCard(moved);
+        await moved.screenshot({ path: `${SHOTS}/before-snooze-focus-desktop.png` });
+        await close(moved);
       });
 
     const it = (name, fn) => t.test(name, { skip: BEFORE }, fn);
@@ -259,6 +273,20 @@ test("job snooze", { timeout: 180000 }, async (t) => {
       assert.equal("snooze" in (await boardJob("055-sample-snoozed")), false);
       await page.waitForSelector('section.col.needs-you .card[data-id="055-sample-snoozed"]', wait);
       assert.ok((await columnOf(page, "055-sample-snoozed")).includes("needs-you"));
+      await close(page);
+    });
+
+    await it("card menu snooze keeps focus on the moved card", async () => {
+      const page = await openPage("");
+      await snoozeFromCard(page);
+      assert.deepEqual(
+        await page.evaluate(() => [
+          document.activeElement.dataset.actions ?? document.activeElement.id,
+          !!document.activeElement.closest("section.col.pr-open"),
+        ]),
+        ["042-sample-export", true],
+      );
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/after-snooze-focus-desktop.png` });
       await close(page);
     });
 

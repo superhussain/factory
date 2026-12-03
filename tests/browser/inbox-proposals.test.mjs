@@ -383,7 +383,13 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         wait,
       );
       await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(() => /^#\/backlog\/[0-9a-f]{12}$/.test(location.hash), wait);
+      await page.waitForFunction(
+        () =>
+          /^#\/backlog\/[0-9a-f]{12}$/.test(location.hash) &&
+          document.querySelector("#d-title").textContent === "Backlog item" &&
+          document.activeElement.getAttribute("href") === location.hash,
+        wait,
+      );
       await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => location.hash === "#046-sample-human", wait);
       await page.browserContext().close();
