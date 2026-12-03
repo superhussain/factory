@@ -464,7 +464,9 @@ is off until the Worker has the `FACTORY_VAPID_KEY` secret (see
 [cloudflare.md](cloudflare.md) §7). The hourly cron also pushes "Stuck: <id>" once for a
 stuck spec, build, review or approve job whose claim went stale 240 minutes earlier.
 It also pushes "Still needs you: <id>" once for a job that has waited on you 1440 minutes
-since its last update.
+since its last update. It also pushes "Needs you again: <id>" once for a `pr-open` job whose
+snooze ended in the last hour and that waits on you, in place of that hour's "Still needs you"
+for the same job.
 
 ```mermaid
 sequenceDiagram

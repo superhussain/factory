@@ -97,9 +97,11 @@ export function validSubscription(body) {
 
 const asks = (s) => typeof s === "string" && s.trim() !== "";
 
+const SNOOZE_STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
 const snoozed = (j) =>
   j.stage === "pr-open" &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(j.snooze?.until)) &&
+  SNOOZE_STAMP.test(String(j.snooze?.until)) &&
   Date.parse(j.snooze.until) > Date.now();
 
 // Ports the dashboard's waitsOnYou. Change both together.
@@ -170,11 +172,29 @@ export function stalePushes(jobs, at) {
   return events;
 }
 
+/** The again events for pr-open jobs whose snooze ended in the hour ending at and that wait on you without it, so each snooze end is pushed by one hourly run. */
+export function snoozeEndPushes(jobs, at) {
+  const events = [];
+  for (const j of jobs.filter(hasId)) {
+    if (j.stage !== "pr-open" || !SNOOZE_STAMP.test(String(j.snooze?.until))) continue;
+    const until = Date.parse(j.snooze.until);
+    if (
+      until > at.getTime() - 3_600_000 &&
+      until <= at.getTime() &&
+      !parked(j) &&
+      waitsOnYou({ ...j, snooze: null })
+    )
+      events.push({ kind: "again", id: j.id, title: j.title });
+  }
+  return events;
+}
+
 const LINE = {
   needs: "Needs you: ",
   merged: "Merged: ",
   stuck: "Stuck: ",
   stale: "Still needs you: ",
+  again: "Needs you again: ",
 };
 const line = (e) =>
   (e.kind === "spend" ? `Spend ${e.threshold}%: ` : LINE[e.kind]) + String(e.id).slice(0, 80);

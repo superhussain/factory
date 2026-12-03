@@ -44,6 +44,7 @@ import {
   boardPushes,
   pushKey,
   sendPushes,
+  snoozeEndPushes,
   stalePushes,
   stuckPushes,
   validSubscription,
@@ -3328,14 +3329,17 @@ async function spendEvents(env, at, hourly) {
   }
 }
 
-// The hourly stuck, stale and spend push. A scheduled env has no config, so it is read here for VAPID.
+// The hourly stuck, stale, snooze-end and spend push. A scheduled env has no config, so it is read here for VAPID.
 // Spend state is recorded only after a device accepts the push.
 async function pushHourly(env, at, hourly) {
   const spend = await spendEvents(env, at, hourly);
   const jobs = jobsOf((await hourly).board) ?? [];
+  const again = snoozeEndPushes(jobs, at);
+  const againIds = new Set(again.map((e) => e.id));
   const delivered = await sendPushes({ ...env, config: readServerConfig(env) }, [
     ...stuckPushes(jobs, at),
-    ...stalePushes(jobs, at),
+    ...stalePushes(jobs, at).filter((e) => !againIds.has(e.id)),
+    ...again,
     ...spend.events,
   ]);
   if (spend.events.length && delivered > 0) await recordSpendNudges(env, spend.state);
