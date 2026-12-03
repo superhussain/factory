@@ -149,7 +149,7 @@ After failure two, end the run for orchestrator reassessment. Identify expected
 test-authoring red checks separately; never relabel a candidate failure afterward.
 
 **build.md.** Write it on the first run and add a section per builder run, including
-respawns within a round. Start each section with a routing record: your actual
+respawns within a round. Fill the scaffolded run section (SCAFFOLD_ROUTING marks it). Never add another ## Run heading. Start each section with a routing record: your actual
 runtime and model, and the tier, source, and reason the orchestrator gave in your
 prompt. Report them as given; do not guess them.
 Each section holds what changed (with commit hashes),

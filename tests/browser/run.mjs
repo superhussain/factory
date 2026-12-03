@@ -501,7 +501,9 @@ const CAPTURE_AUDIT_FLAGS = [
   flags,
   target,
   paseo: { server: "srv-a", agent: "agent-build" },
+  severity: flags[0] === "recursive-delete" ? "low" : "high",
   ...(flags[0] === "force-push" && { ack: "2026-11-11T09:00:00Z" }),
+  ...(flags.includes("denied") && { auto: "denied", ack: "2026-11-11T09:00:00Z" }),
   ...(flags[0] === "recursive-delete" && {
     backlog: "- [ ] sample: Red flag: recursive-delete via Bash",
   }),
@@ -2532,6 +2534,11 @@ async function capture(outdir, referencePath) {
     try {
       await view("retros-flags-desktop", 1440, 900, "light", openRetrosFlags);
       await view("retros-flags-mobile", 390, 844, "dark", openRetrosFlags);
+      await view("retros-flags-acked-desktop", 1440, 900, "light", async (page, side) => {
+        await openRetrosFlags(page, side);
+        await page.click("#audit-flags-show-acked");
+        await page.waitForSelector("#audit-flags-rows tr.acked");
+      });
       await view("retros-flags-web-hidden-desktop", 1440, 900, "light", async (page, side) => {
         await page.evaluate(() => localStorage.setItem("factory-hidden-drawer-links", "web"));
         await page.reload({ waitUntil: "networkidle0" });
@@ -3074,7 +3081,8 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-lesson-1280", 1280, 900, "light", openInboxLesson);
     await view("inbox-lesson-390", 390, 844, "dark", openInboxLesson);
-    const openInboxTriage = async (page) => {
+    // The after side opens the row's full reason.
+    const openInboxTriage = async (page, side) => {
       await page.evaluate(() => {
         location.hash = "#/inbox";
       });
@@ -3085,12 +3093,13 @@ async function capture(outdir, referencePath) {
             t.textContent.includes("Synthetic follow-on slice"),
           ),
       );
-      await page.evaluate(() =>
-        [...document.querySelectorAll("#inbox-list .inbox-title")]
+      await page.evaluate((open) => {
+        const row = [...document.querySelectorAll("#inbox-list .inbox-title")]
           .find((t) => t.textContent.includes("Synthetic follow-on slice"))
-          .closest("li")
-          .scrollIntoView({ block: "center" }),
-      );
+          .closest("li");
+        if (open) row.querySelector(".inbox-why-full > summary").click();
+        row.scrollIntoView({ block: "center" });
+      }, side === "after");
     };
     await view("inbox-triage-1280", 1280, 900, "light", openInboxTriage);
     await view("inbox-triage-390", 390, 844, "dark", openInboxTriage);

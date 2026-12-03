@@ -61,7 +61,8 @@ usage:
   factory prompt <project-slug>/<job-id> <role> [--round N] [--port P] [--out <path>]
                                             print a role's full agent prompt (spec, build, review-security,
                                             review-ux, review-ui, review-code, approve), or write it to
-                                            <path> with mode 600 and print the path
+                                            <path> with mode 600 and print the path; build also claims a
+                                            dev_ports port and scaffolds build.md's next run section
   factory wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]
                                             print each finished job file's first line, checking once a
                                             second for up to S seconds (default 60); exit 3 while one is
@@ -131,7 +132,8 @@ usage:
   factory stop <worktree>                   stop processes running out of a worktree
   factory cleanup <project-slug>/<job-id> | --all
                                             stop the job's processes, remove its worktree and merged
-                                            branch without forcing, print what was left as JSON;
+                                            branch without forcing, release its board port, print what
+                                            was left as JSON;
                                             --all does this for every merged or closed board job this host still holds,
                                             first saving a dirty worktree as a patch under <home>/backups
   factory clean <project-slug>/<job-id> node_modules | scratch <name> | temp

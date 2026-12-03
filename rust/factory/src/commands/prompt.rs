@@ -6,6 +6,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
+use crate::commands::build_scaffold::scaffold;
+use crate::commands::dev_port::{claim_port, port_range};
 use crate::shared::board::{lead_of, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
@@ -513,6 +515,24 @@ fn trial_champion(home: &Path, trial: &Value) -> Res<String> {
     Ok(note.and_then(Value::as_str).unwrap_or_default().to_string())
 }
 
+/// The build prompt's dev port: `--port` when given, else one claimed from the project's
+/// `dev_ports`, else None.
+fn build_port(
+    home: &Path,
+    meta: &[(String, String)],
+    project_file: &Path,
+    job_id: &str,
+    given: Option<String>,
+) -> Res<Option<String>> {
+    if given.is_some() {
+        return Ok(given);
+    }
+    let Some(range) = port_range(meta, project_file)? else {
+        return Ok(None);
+    };
+    Ok(Some(claim_port(home, job_id, range)?.to_string()))
+}
+
 /// Write the prompt to out, refusing a link below home and making missing folders 0700.
 fn write_out(home: &Path, out: &Path, text: &str) -> Res<()> {
     for node in out.ancestors() {
@@ -672,7 +692,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         }
     } else if role == "build" {
         lines.push(format!("Builder name: builder-{job_id}"));
-        if let Some(port) = &options.port {
+        if let Some(port) = build_port(&home, &meta, &project_file, &job_id, options.port)? {
             lines.push(format!("Dev-server port: {port}"));
         }
         if let Some(round_folder) = &round_folder {
@@ -684,7 +704,13 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 worktrees.join(stacked).display()
             ));
         }
-        if let Some(block) = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))? {
+        let steer = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))?;
+        let run = scaffold(&folder)?;
+        lines.push(format!(
+            "Run section: ## Run {run} in {}, scaffolded; fill in each heading",
+            folder.join("build.md").display()
+        ));
+        if let Some(block) = steer {
             lines.extend(["".into(), block]);
         }
     } else if review {
@@ -818,5 +844,81 @@ mod tests {
         assert_eq!(e.code, 6);
         assert!(e.stderr.contains("symlink or junction"));
         assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+    }
+
+    /// A board of rows on pc-a holding ports, served for one read then a write, and a home whose
+    /// config names device pc-a.
+    fn claim_home(
+        name: &str,
+        jobs: Value,
+    ) -> (
+        PathBuf,
+        std::sync::Arc<std::sync::Mutex<Vec<crate::shared::http::tests::Seen>>>,
+    ) {
+        use crate::shared::http::tests::{home_for, serve};
+        use crate::shared::pyjson::{dumps, COMPACT};
+        let board = dumps(
+            &json!({"updated": "2026-12-03T00:00:00Z", "jobs": jobs}),
+            COMPACT,
+        );
+        let board: &'static str = Box::leak(board.into_boxed_str());
+        let patchable = vec![("ETag", "\"e1\""), ("Accept-Patch", "application/json")];
+        let (origin, seen) = serve(vec![(200, board, patchable), (200, "ok", vec![])]);
+        let home = home_for(name, &origin);
+        fs::write(
+            home.join("config.md"),
+            format!("---\napi_url: {origin}\ndevice: pc-a\n---\n"),
+        )
+        .unwrap();
+        (home, seen)
+    }
+
+    fn dev_ports() -> Vec<(String, String)> {
+        vec![("dev_ports".into(), "8220-8249".into())]
+    }
+
+    #[test]
+    fn prompt_build_claims_lowest_port() {
+        let jobs = json!([
+            {"id": "2535-a", "stage": "build", "port": 8220, "claim": {"device": "pc-a", "session": "s"}},
+            {"id": "2537-b", "stage": "build"},
+        ]);
+        let (home, seen) = claim_home("prompt-claim-port", jobs);
+        let file = home.join("projects").join("sample.md");
+        let port = build_port(&home, &dev_ports(), &file, "2537-b", None).unwrap();
+        assert_eq!(port.as_deref(), Some("8221"));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[1].method, "PATCH");
+        let body = loads(std::str::from_utf8(&seen[1].body).unwrap()).unwrap();
+        assert_eq!(body["rows"][0]["id"], "2537-b");
+        assert_eq!(body["rows"][0]["row"]["port"], 8221);
+        // --port wins and a project without dev_ports claims nothing.
+        let given = build_port(&home, &dev_ports(), &file, "2537-b", Some("9001".into()));
+        assert_eq!(given.unwrap().as_deref(), Some("9001"));
+        assert_eq!(build_port(&home, &[], &file, "2537-b", None).unwrap(), None);
+        assert_eq!(seen.len(), 2);
+    }
+
+    #[test]
+    fn prompt_build_claims_full_exits_4() {
+        let jobs: Vec<Value> = (8220..=8249)
+            .map(|p| json!({"id": format!("{p}-x"), "stage": "build", "port": p}))
+            .chain([json!({"id": "2537-b", "stage": "build"})])
+            .collect();
+        let (home, seen) = claim_home("prompt-claim-full", Value::from(jobs));
+        let file = home.join("projects").join("sample.md");
+        let e = build_port(&home, &dev_ports(), &file, "2537-b", None).unwrap_err();
+        assert_eq!(e.code, 4);
+        assert_eq!(
+            e.stderr,
+            "no free dev port in 8220-8249 on pc-a: open jobs on this host hold all 30. Run factory cleanup on a finished job. Nothing was written.\n"
+        );
+        let methods: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.method.clone())
+            .collect();
+        assert_eq!(methods, ["GET"]);
     }
 }

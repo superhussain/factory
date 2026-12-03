@@ -1370,7 +1370,10 @@ pub fn usage_cmd(call: &Call) -> Res<()> {
 const OUTCOME_DAYS: i64 = 90;
 const OUTCOME_RESULTS: [&str; 4] = ["held", "reworked", "reverted", "unknown"];
 const OUTCOME_FIX_DAYS: i64 = 7;
-static OUTCOME_SUBJECT: Pattern = Pattern::new("(?:fix|revert)", Flags::I);
+static OUTCOME_SUBJECT: Pattern = Pattern::new(
+    r"(?<![\w-])(?:fix(?:es|ed|ing)?|revert(?:s|ed)?)(?![\w-])",
+    Flags::I,
+);
 static GH_PR_PARTS: Pattern = Pattern::new(
     r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d{1,9})",
     Flags::ASCII,
@@ -1449,6 +1452,71 @@ fn outcomes_change(
     Ok((Some(dump_board(&data)), changed))
 }
 
+/// Whether commit sha changes or deletes, in paths, a line that a commit in own last wrote, blaming
+/// only the commits after merge commit oid's first parent. It reads a `--- ` path only between
+/// `diff --git` and the file's first hunk.
+fn fix_edits_own_lines(
+    checkout: &Path,
+    oid: &str,
+    sha: &str,
+    paths: &[&str],
+    own: &BTreeSet<String>,
+) -> bool {
+    let before = format!("{sha}^");
+    let args: Vec<&str> = [
+        "--literal-pathspecs",
+        "diff-tree",
+        "-p",
+        "-U0",
+        "--no-renames",
+        "--no-color",
+        &before,
+        sha,
+        "--",
+    ]
+    .into_iter()
+    .chain(paths.iter().copied())
+    .collect();
+    let diff = git(checkout, &args);
+    let mut ranges: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut path: Option<&str> = None;
+    let mut header = false;
+    for line in diff.lines() {
+        if line.starts_with("diff --git ") {
+            header = true;
+            path = None;
+        } else if let (true, Some(old)) = (header, line.strip_prefix("--- ")) {
+            path = old.strip_prefix("a/");
+        } else if let Some(hunk) = line.strip_prefix("@@ -") {
+            header = false;
+            let Some(p) = path else { continue };
+            let old = hunk.split(' ').next().unwrap_or("");
+            let (start, count) = old.split_once(',').unwrap_or((old, "1"));
+            if count.parse::<u64>().is_ok_and(|n| n > 0) {
+                ranges
+                    .entry(p)
+                    .or_default()
+                    .push(format!("{start},+{count}"));
+            }
+        }
+    }
+    let span = format!("{oid}^1..{before}");
+    ranges.iter().any(|(path, lines)| {
+        let mut args = vec!["blame", "--porcelain"];
+        for l in lines {
+            args.extend(["-L", l]);
+        }
+        args.extend([span.as_str(), "--", path]);
+        git(checkout, &args).lines().any(|line| {
+            let tokens: Vec<&str> = line.split(' ').collect();
+            tokens.len() >= 3
+                && tokens[0].len() == 40
+                && tokens[0].bytes().all(|b| b.is_ascii_hexdigit())
+                && own.contains(tokens[0])
+        })
+    })
+}
+
 /// (result, evidence) for one merge commit, read from the commits on origin/<base> after it. An unknown
 /// result's evidence is its one reason.
 fn outcome_of(
@@ -1515,6 +1583,7 @@ fn outcome_of(
         .iter()
         .map(|i| format!("rework-of {i}"))
         .collect();
+    let mut own: Option<BTreeSet<String>> = None;
     for c in &commits {
         let at: i64 = c[1].parse().unwrap_or(i64::MIN);
         let subject = c[2].split('\n').next().unwrap_or("");
@@ -1524,7 +1593,17 @@ fn outcome_of(
             && OUTCOME_SUBJECT.search(subject).is_some()
             && !touched.is_disjoint(&files)
         {
-            evidence.push(format!("commit {}", short(&c[0])));
+            let shared: Vec<&str> = touched.intersection(&files).copied().collect();
+            let own = own.get_or_insert_with(|| {
+                let commits = git(checkout, &["rev-list", &format!("{parent}..{oid}")]);
+                splitlines(&commits, false)
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            });
+            if fix_edits_own_lines(checkout, oid, &c[0], &shared, own) {
+                evidence.push(format!("commit {}", short(&c[0])));
+            }
         }
     }
     evidence.sort();
@@ -3035,6 +3114,114 @@ mod tests {
                 &merge[..12]
             )]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_skips_fix_inside_a_word() {
+        let dir = crate::shared::fs::temp_dir("outcome-word");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n", "start");
+        let merge = commit("a.py", "2\n", "the change");
+        commit("a.py", "3\n", "Drop the factory.py: prefix");
+        commit("a.py", "4\n", "Add the bench fixture");
+        commit("a.py", "5\n", "Add the fix-ci reading");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("held".into(), vec![])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_skips_a_fix_to_lines_the_job_did_not_write() {
+        let dir = crate::shared::fs::temp_dir("outcome-other-lines");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n2\n", "start");
+        let merge = commit("a.py", "1\nX\n", "the change");
+        commit("a.py", "Y\nX\n", "Fix line one");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("held".into(), vec![])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_cites_a_fix_to_a_branch_commit_line() {
+        let dir = crate::shared::fs::temp_dir("outcome-branch-line");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n2\n", "start");
+        let trunk = run(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        run(&["checkout", "-q", "-b", "topic"]);
+        commit("a.py", "1\nB\n", "branch work");
+        commit("b.py", "b\n", "more");
+        run(&["checkout", "-q", &trunk]);
+        commit("c.py", "c\n", "main moved");
+        run(&[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "Merge pull request #7",
+            "topic",
+        ]);
+        let merge = run(&["rev-parse", "HEAD"]);
+        let fix = commit("a.py", "1\nF\n", "Fix the branch line");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("reworked".into(), vec![format!("commit {}", &fix[..12])])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_reads_hunks_after_a_deleted_dash_dash_line() {
+        let dir = crate::shared::fs::temp_dir("outcome-dash-dash");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.sql", "-- note\nkeep\n2\n", "start");
+        let merge = commit("a.sql", "-- note\nkeep\nX\n", "the change");
+        let fix = commit("a.sql", "keep\nF\n", "Fix the change");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("reworked".into(), vec![format!("commit {}", &fix[..12])])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]

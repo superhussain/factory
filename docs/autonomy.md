@@ -763,23 +763,23 @@ Each cell is measured against these thresholds, which the report prints. Thresho
 
 | Metric | Formula | Threshold | Source |
 | --- | --- | --- | --- |
-| scanned | held + reworked + reverted | at least 20 | starting guess |
+| scanned | held + reworked + reverted | at least 30 | tuned 2026-12-03 |
 | reverts | count of `reverted` | 0 | starting guess |
-| rework | reworked / scanned | at most 10% | starting guess |
+| rework | reworked / scanned | at most 10% | checked 2026-12-03 |
 | rounds | mean `len(rounds)` | at most 1.8 | tuned 2026-12-03 |
 | changes | `CHANGES` / (`PASS` + `CHANGES`) over every round | at most 11% | tuned 2026-12-03 |
 
 - Any revert, or any metric over its threshold, means `hold`.
-- Fewer than 20 scanned jobs means `collect`.
+- Fewer than 30 scanned jobs means `collect`.
 - Otherwise the cell gets `automerge`. A project gets `merge auto` only when every one of its cells is `automerge`.
 
-Synthetic project `alpha`, with 20 internal jobs and 6 visible jobs, one of them reverted:
+Synthetic project `alpha`, with 40 internal jobs and 6 visible jobs, one of them reverted:
 
 ```text
 earned autonomy for jobs merged in the last 90 days
-thresholds: 20 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.8, CHANGES at most 11%
+thresholds: 30 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.8, CHANGES at most 11%
 project  class     jobs  held  reworked  reverted  unscanned  rounds  changes  recommend
-alpha    internal    20    19         1         0          0     1.2       8%  automerge
+alpha    internal    40    38         2         0          0     1.2       8%  automerge
 alpha    visible      6     4         1         1          0     2.0      25%  hold
 alpha visible hold: reverted 1019-add-z; rework 17% over 10%; rounds 2.0 over 1.8; changes 25% over 11%
 alpha: recommend merge human until every class shows automerge
@@ -794,30 +794,43 @@ Measured from the live board on 2026-12-03:
 | --- | --- |
 | Merged jobs in 90 days | 2,140, oldest merged 2026-10-23 |
 | With review rounds | 1,428 in 14 cells |
-| Scanned outcomes | 1,167: 270 held, 897 reworked, 0 reverted |
-| Outcomes recorded | 2026-11-23 to 2026-12-03 |
 
-| Cell (20 or more jobs) | Jobs | Rounds | CHANGES | Rework |
-| --- | --- | --- | --- | --- |
-| `factory` visible | 835 | 1.50 | 4.5% | 88% |
-| `factory` internal | 113 | 1.30 | 2.3% | 71% |
-| project B visible | 170 | 1.35 | 6.2% | 61% |
-| project C visible | 160 | 1.34 | 6.0% | 81% |
-| project D visible | 75 | 1.55 | 8.3% | 38% |
-| project E visible | 33 | 2.03 | 13.4% | 88% |
+| Cell (20 or more jobs) | Jobs | Rounds | CHANGES |
+| --- | --- | --- | --- |
+| `factory` visible | 835 | 1.50 | 4.5% |
+| `factory` internal | 113 | 1.30 | 2.3% |
+| project B visible | 170 | 1.35 | 6.2% |
+| project C visible | 160 | 1.34 | 6.0% |
+| project D visible | 75 | 1.55 | 8.3% |
+| project E visible | 33 | 2.03 | 13.4% |
 
 - Find the largest gap between neighboring sorted values and use its midpoint. Rounds round to 0.05 and CHANGES to 1 point.
 - Rounds: the gap runs from 1.55 to 2.03 with midpoint 1.79, so the limit is 1.8. CHANGES: the gap runs from 8.3% to 13.4% with midpoint 10.9%, so the limit is 11%.
 
-Kept as guesses: 20 scanned jobs, no reverts and rework at most 10%.
+Rework and scanned jobs were tuned on 2026-12-03 from outcomes re-recorded with the tightened detector.
 
-- 889 of the 897 reworked verdicts rest only on commit evidence. Only 8 carry a `rework-of` ref.
-- Across the board, 508 commits are cited 12,596 times. One commit is cited by 321 jobs, because `OUTCOME_SUBJECT` matches `fix` inside `prefix`.
-- A rate measured with that much noise would set a meaningless limit, so 10% stays as a guess.
-- Reverts: 0 of 1,167 scanned jobs were reverted. With no reverts there is nothing to tune, so the rule stays.
-- Scanned: the minimum sets how much clean evidence `automerge` needs. It can only be tuned against a trustworthy rework rate, so 20 stays.
+| Cell | Scanned | Rework now | Rework before |
+| --- | --- | --- | --- |
+| `factory` visible | 589 | 4.6% | 88% |
+| `factory` internal | 119 | 5.0% | 71% |
+| project D visible | 78 | 7.7% | 38% |
+| project C visible | 160 | 44.4% | 81% |
 
-Re-tune rework and scanned jobs once the rework detector is tightened.
+- The cells split at 4.6% to 7.7% and 44.4%. Any limit from 8% to 44% gives the same verdicts.
+- The 2121 gap rule gives 26%. A class could then merge alone while one job in four needs a fix, so it is rejected.
+- 10% is the smallest round limit that passes the three low cells with at least 2 points to spare.
+
+| Scanned, 0 reworked | 95% bound on true rework | Under 10%? |
+| --- | --- | --- |
+| 20 | 15% | no |
+| 30 | 10% | yes |
+
+- Rule of three: 0 reworked in n jobs bounds the true rate below 3/n. So n = 3 / 0.10 = 30.
+- No live cell has 20 to 29 scanned jobs, so no live verdict changes.
+
+Projects B and E were not re-recorded and are left out.
+
+Reverts: the board holds no reverted job, so the no-revert rule stays a guess.
 
 ## Earned autonomy hold
 
@@ -855,13 +868,13 @@ A person restores the class:
 
 ## Earned autonomy promotion
 
-`autonomy promote <slug> <class>` lifts a hold only after the class earns it. `restore` stays the ungated override. The example is synthetic: `1019-add-z` in `alpha` was reverted at `2026-10-23T10:00:00Z`, then 20 `visible` jobs merged, all `held`, and the time is `2026-11-22T10:00:00Z`.
+`autonomy promote <slug> <class>` lifts a hold only after the class earns it. `restore` stays the ungated override. The example is synthetic: `1019-add-z` in `alpha` was reverted at `2026-10-23T10:00:00Z`, then 40 `visible` jobs merged, all `held`, and the time is `2026-11-22T10:00:00Z`.
 
 | Gate | Rule | Example |
 | --- | --- | --- |
 | held | `autonomy_holds(data)` has `("alpha", "visible")` | yes |
 | since | latest `outcome.at` (else `done`) of the held reverts | `2026-10-23T10:00:00Z` |
-| jobs | `autonomy_cell` of cell jobs with `done` after since gives `automerge` | 20 scanned, passes |
+| jobs | `autonomy_cell` of cell jobs with `done` after since gives `automerge` | 40 scanned, passes |
 | time at level | whole days since `since` at least 7 | 30 |
 | cooldown | now past `promoted["alpha/visible"].until` | no record |
 | person | types `alpha visible` at a terminal | yes |
@@ -872,14 +885,14 @@ Promote on the example:
 | --- | --- |
 | prompt | `Type alpha visible to promote alpha visible so its APPROVE PRs merge without a person: ` |
 | `restored["alpha/visible"]` | `2026-11-22T10:00:00Z` |
-| `promoted["alpha/visible"]` | `{"at": "2026-11-22T10:00:00Z", "by": "<device>", "jobs": 20, "days": 30, "until": "2026-12-06T10:00:00Z"}` |
+| `promoted["alpha/visible"]` | `{"at": "2026-11-22T10:00:00Z", "by": "<device>", "jobs": 40, "days": 30, "until": "2026-12-06T10:00:00Z"}` |
 | stderr | `alpha visible promoted. PRs already held keep their needs line until a person merges them.` |
 
 Refusals change nothing:
 
 | Case | Exit | stderr |
 | --- | --- | --- |
-| 12 scanned | 3 | `alpha visible cannot be promoted yet: needs 8 more scanned jobs; nothing was changed` |
+| 12 scanned | 3 | `alpha visible cannot be promoted yet: needs 18 more scanned jobs; nothing was changed` |
 | 3 days at hold | 3 | `alpha visible cannot be promoted yet: 3 days held, needs 7; nothing was changed` |
 | not held | 3 | `alpha visible is not held, so there is nothing to promote; nothing was changed` |
 | no TTY, typo, bad class | 2 | the usual terminal and usage text |

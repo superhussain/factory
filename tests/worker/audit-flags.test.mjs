@@ -465,7 +465,7 @@ const TRIAGED = [
   call(2, "factory-builder", "Bash", ["pr-merge"], "python3 - <<'EOF'", { severity: "low" }),
   call(3, "factory-builder", "Bash", ["recursive-delete"], "T=/tmp/factory-factory-1017-add-x", {
     severity: "low",
-    auto: "scratch",
+    auto: "denied",
   }),
   call(4, "main", "Bash", ["recursive-delete", "denied"], "rm -rf ~/dev/app", {
     severity: "low",
@@ -483,7 +483,7 @@ test("a push keeps severity and auto and acknowledges auto rows", async () => {
     rows.map((r) => [r.time.slice(-1), r.severity, r.auto, "ack" in r]),
     [
       ["4", "low", "denied", true],
-      ["3", "low", "scratch", true],
+      ["3", "low", "denied", true],
       ["2", "low", undefined, false],
       ["1", "high", undefined, false],
     ],
@@ -524,11 +524,16 @@ test("a bad severity or auto is dropped", async () => {
     call(1, "main", "Bash", ["sudo"], "sudo a", { severity: "urgent", auto: "denied" }),
     call(2, "main", "Bash", ["sudo"], "sudo b", { severity: "low", auto: "x" }),
     call(3, "main", "Bash", ["force-push"], "git push -f", { severity: "high", auto: "denied" }),
+    call(4, "main", "Bash", ["recursive-delete"], "rm -rf /tmp/x", {
+      severity: "low",
+      auto: "scratch",
+    }),
   ];
   assert.equal((await s.put(rows)).status, 200);
   assert.deepEqual(
     (await s.flags()).map((r) => [r.target, r.severity, "auto" in r, "ack" in r]),
     [
+      ["rm -rf /tmp/x", "low", false, false],
       ["git push -f", "high", false, false],
       ["sudo b", "low", false, false],
       ["sudo a", undefined, false, false],

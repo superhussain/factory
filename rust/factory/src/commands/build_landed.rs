@@ -2,6 +2,7 @@
 //! and the job folder.
 
 use crate::cli::Call;
+use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
 use crate::commands::claims::hold_target;
 use crate::commands::sync::push_target;
 use crate::shared::exit::{fail, Res};
@@ -75,7 +76,7 @@ pub fn build_landed(call: &Call) -> Res<()> {
 
 /// ("Run N", a line of the section under the last `## Run N` heading, up to the next `## `
 /// line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`, else its first non-empty
-/// line.
+/// line. None when that first line is still the scaffold's routing placeholder.
 pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let (at, run) = lines.iter().enumerate().rev().find_map(|(i, line)| {
@@ -88,6 +89,9 @@ pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
         .map(|l| l.trim())
         .filter(|l| !l.is_empty())
         .collect();
+    if section.first() == Some(&SCAFFOLD_ROUTING) {
+        return None;
+    }
     let line = section
         .iter()
         .find(|l| l.starts_with("BLOCKED:") || l.starts_with("BLOCKED-ENV:"))
@@ -98,6 +102,13 @@ pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::latest_run_line;
+    use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
+
+    #[test]
+    fn scaffold_only_run_has_no_line() {
+        let text = format!("## Run 1\n\nRouting: one.\n\n## Run 2\n\n{SCAFFOLD_ROUTING}\n\n### Tasks and commits\n");
+        assert_eq!(latest_run_line(&text), None);
+    }
 
     #[test]
     fn build_landed_picks_the_last_run() {

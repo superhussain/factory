@@ -1893,7 +1893,9 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         "repeated_cmds": patterns(&rows, |r| r.get("repeated_cmds")),
         "subagents": subagents, "review_rounds": rounds, "agent_prompts": summed("agent_prompts"),
         "human_msgs": in_window("human_days", "human_msgs"),
-        "interrupts": in_window("interrupt_days", "interrupts"), "pipeline": pipeline,
+        "interrupts": in_window("interrupt_days", "interrupts"),
+        "human_msgs_jobs": job_rows.iter().map(|r| window_total(r, "human_days", "human_msgs", first, last)).sum::<i64>(),
+        "pipeline": pipeline,
         "documents": documents,
     });
     let mut merged: Vec<Value> = board["jobs"]
@@ -2960,6 +2962,19 @@ fn env_secret(home: &Path, text: &str) -> Res<Option<String>> {
         .map(|(k, _)| k))
 }
 
+/// The fixed rows a run uploads: each fixed finding, then each did-not-stick finding, that has a theme.
+fn remembered(fixed: &[Fixed], stuck: &[Stuck]) -> Vec<Value> {
+    let fixed = fixed.iter().map(|(_, f, job, at)| (f, job, at));
+    let stuck = stuck.iter().map(|(_, f, job, at, _)| (f, job, at));
+    fixed
+        .chain(stuck)
+        .filter_map(|(f, job, at)| {
+            let theme = f.get("theme")?;
+            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
+        })
+        .collect()
+}
+
 /// PUT the run's checked findings and logged cards as a factory.retro-run/1 record. kept holds each reply
 /// finding in order, None where admission rejected it or a merged job fixed it; rejected counts the
 /// findings that failed checks; links holds each card's finding number or list of numbers. Errors print to
@@ -3051,13 +3066,7 @@ fn upload(
     }
     let mut record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
                         "sessions": host_sessions(agg), "rejected": rejected, "findings": findings, "cards": loose});
-    let themed: Vec<Value> = fixed
-        .iter()
-        .filter_map(|(_, f, job, at)| {
-            let theme = f.get("theme")?;
-            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
-        })
-        .collect();
+    let themed = remembered(fixed, stuck);
     if !themed.is_empty() {
         record["fixed"] = json!(themed);
     }
@@ -5547,7 +5556,7 @@ mod tests {
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
                 "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
-                "interrupts": 0,
+                "interrupts": 0, "human_msgs_jobs": 2,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
                              "projects/sample-tools": {"version": 0, "stage_notes": {}}},
@@ -5606,6 +5615,26 @@ mod tests {
         let (_, agg) = aggregate_of("in-window", &routes, 7);
         assert_eq!(agg["human_msgs"], 5);
         assert_eq!(agg["interrupts"], 1);
+    }
+
+    #[test]
+    fn aggregate_counts_job_person_messages() {
+        let s1 = digest_row(
+            "host-a",
+            S1,
+            "1017",
+            json!({"human_msgs": 2, "human_days": {day(1): 2}}),
+        );
+        let s2 = digest_row(
+            "host-a",
+            S2,
+            "ad-hoc",
+            json!({"human_msgs": 3, "human_days": {day(1): 3}}),
+        );
+        let routes = window(7, &[(0, vec![("host-a", lines(&[s1, s2]))])]);
+        let (_, agg) = aggregate_of("job-split", &routes, 7);
+        assert_eq!(agg["human_msgs"], 5);
+        assert_eq!(agg["human_msgs_jobs"], 2);
     }
 
     #[test]
@@ -6446,6 +6475,31 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Fixed by:"), "{text}");
+    }
+
+    #[test]
+    fn remembered_keeps_did_not_stick_fixes() {
+        let merged = json!([{"id": "1700-guard-the-ls", "project": "sample-tools",
+                             "title": "Guard the ls alias", "merged": "2026-11-12T08:00:00Z"}]);
+        let mut starts = Map::new();
+        starts.insert(REF.into(), json!("2026-11-14T09:00:00Z"));
+        let f = finding(json!({"fixed_by": "1700-guard-the-ls", "theme": "ls-alias"}));
+        let bare = finding(json!({"fixed_by": "1700-guard-the-ls"}));
+        let stuck: Vec<Stuck> = [(1, &f), (2, &bare)]
+            .into_iter()
+            .map(|(n, f)| {
+                let (job, at, after) = did_not_stick(f, &merged, &json!([]), &starts).unwrap();
+                (n, f, job, at, after)
+            })
+            .collect();
+        assert_eq!(
+            remembered(&[], &stuck),
+            vec![
+                json!({"theme": "ls-alias", "title": "ls alias crashes in non-interactive shells",
+                        "project": "sample-tools", "job": "1700-guard-the-ls",
+                        "merged": "2026-11-12T08:00:00Z"})
+            ]
+        );
     }
 
     #[test]
