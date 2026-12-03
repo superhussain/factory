@@ -49,6 +49,14 @@ const RETRO_DENIALS: &[&str] = &[
     "doesn't want to proceed",
     "Blocked:",
 ];
+/// Openers of user lines that tools and daemons send, not a person.
+const RETRO_INJECTED: &[&str] = &[
+    "Factory daemon check ",
+    "The owner prioritized factory job ",
+    "You were interrupted by a usage limit",
+    "Your Claude usage limit has reset",
+    "This session is being continued from a previous conversation",
+];
 const RETRO_ENV_NOISE: &[(&str, &str)] = &[
     ("winsize_crash", "undefined method `winsize'"),
     ("command_not_found", "command not found: "),
@@ -560,7 +568,27 @@ fn scan_set() -> &'static RegexSet {
     })
 }
 
+/// Whether a user line came from a tool, a daemon or another agent rather than a person.
+fn injected(e: &Map<String, Value>, text: &str) -> bool {
+    truthy(e.get("isCompactSummary"))
+        || text.contains("<paseo-message")
+        || RETRO_INJECTED.iter().any(|opener| text.starts_with(opener))
+        || (text.starts_with("Factory job ")
+            && text.contains(" shows no commit, file or board change"))
+        || (text.starts_with("Agent ") && text.contains(") finished.") && text.contains("Server: "))
+}
+
+/// Add one to total and to its date's count, when the line has a date.
+fn tally(total: &mut i64, days: &mut Map<String, Value>, date: Option<String>) {
+    *total += 1;
+    if let Some(date) = date {
+        count(days, date);
+    }
+}
+
 /// One transcript reduced to digest fields. main=false also counts isSidechain lines.
+/// human_msgs skips the launch prompt and injected lines; an interrupt marker counts only when a
+/// person message or the session end follows it.
 #[allow(clippy::unnecessary_unwrap)]
 fn scan(path: &Path, main: bool) -> io::Result<Value> {
     let (mut usage, mut usage_at) = (Vec::<[i64; 4]>::new(), HashMap::<String, usize>::new());
@@ -570,6 +598,8 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
     let mut results: Vec<(String, Value, String, bool)> = Vec::new();
     let (mut start, mut end): (Option<String>, Option<String>) = (None, None);
     let (mut human, mut interrupts, mut seen_assistant) = (0i64, 0i64, false);
+    let (mut human_days, mut interrupt_days) = (Map::new(), Map::new());
+    let (mut launched, mut pending): (bool, Option<Option<String>>) = (false, None);
     let mut round_max: Option<String> = None;
     let (mut prompt_count, mut prompt_chars) = (0i64, 0i64);
     let mut polls = [0i64; 3];
@@ -674,7 +704,6 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
             }
         } else if kind == Some("user") {
             let text = text_of(content);
-            interrupts += i64::from(text.contains("[Request interrupted"));
             let is_result = |b: &&Map<String, Value>| {
                 b.get("type").and_then(Value::as_str) == Some("tool_result")
             };
@@ -694,10 +723,29 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
                 && !text.is_empty()
                 && !text.starts_with('<')
             {
-                human += 1;
+                let date = e
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .map(|stamp| cut(stamp, 10))
+                    .filter(|d| is_date(d));
+                if !launched {
+                    launched = true;
+                } else if injected(&e, &text) {
+                    pending = None;
+                } else if text.contains("[Request interrupted") {
+                    pending = Some(date);
+                } else {
+                    tally(&mut human, &mut human_days, date);
+                    if let Some(at) = pending.take() {
+                        tally(&mut interrupts, &mut interrupt_days, at);
+                    }
+                }
             }
         }
     })?;
+    if let Some(at) = pending {
+        tally(&mut interrupts, &mut interrupt_days, at);
+    }
     let (mut errors, mut benign, mut error_patterns) = (0i64, 0i64, Map::new());
     let (mut denials, mut blocked_sleep, mut denial_patterns) = (0i64, 0i64, Map::new());
     let mut noise = [0i64; 4];
@@ -752,6 +800,7 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
     };
     Ok(json!({
         "start": start, "end": end, "turns": usage.len(), "human_msgs": human, "interrupts": interrupts,
+        "human_days": human_days, "interrupt_days": interrupt_days,
         "models": models.into_iter().collect::<Vec<_>>(), "tools": ranked(tools), "tokens": tokens,
         "context": {"first_turn": contexts.first().copied().unwrap_or(0), "mean_per_turn": mean},
         "first_turn_attachments": attachments,
@@ -1092,6 +1141,35 @@ fn sum_into(total: &mut Map<String, Value>, counts: Option<&Value>) {
 /// `host/session` for a digest row.
 fn session_ref(row: &Value) -> String {
     format!("{}/{}", py_str(&row["host"]), py_str(&row["session"]))
+}
+
+/// One row per host and session: the one with the latest `end`, the later row on a tie, in
+/// first-seen order.
+fn latest_rows(rows: Vec<Value>) -> Vec<Value> {
+    let (mut out, mut at) = (Vec::<Value>::new(), HashMap::<String, usize>::new());
+    for row in rows {
+        match at.get(&session_ref(&row)) {
+            Some(&i) if row["end"].as_str() >= out[i]["end"].as_str() => out[i] = row,
+            Some(_) => {}
+            None => {
+                at.insert(session_ref(&row), out.len());
+                out.push(row);
+            }
+        }
+    }
+    out
+}
+
+/// The row's days_key counts dated first..last, or its total_key when it has no days_key map.
+fn window_total(row: &Value, days_key: &str, total_key: &str, first: &str, last: &str) -> i64 {
+    match dict_of(row.get(days_key)) {
+        Some(days) => days
+            .iter()
+            .filter(|(date, _)| (first..=last).contains(&date.as_str()))
+            .map(|(_, n)| int_of(Some(n)))
+            .sum(),
+        None => int_of(row.get(total_key)),
+    }
 }
 
 /// refs without repeats, in first-seen order, at most limit of them.
@@ -1601,6 +1679,7 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
             }
         }
     }
+    let rows = latest_rows(rows);
     if rows.is_empty() {
         return Err(fail(
             format!("no host pushed a retro digest from {first} to {last}"),
@@ -1721,12 +1800,14 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         .filter(|(_, h)| h["latest"] != json!(last))
         .map(|(n, _)| n.clone())
         .collect();
-    let total = |key: &str, field: Option<&str>| -> i64 {
+    let total = |key: &str, field: &str| -> i64 {
         rows.iter()
-            .map(|r| match field {
-                Some(f) => int_of(dict_of(r.get(key)).and_then(|d| d.get(f))),
-                None => int_of(r.get(key)),
-            })
+            .map(|r| int_of(dict_of(r.get(key)).and_then(|d| d.get(field))))
+            .sum()
+    };
+    let in_window = |days_key: &str, total_key: &str| -> i64 {
+        rows.iter()
+            .map(|r| window_total(r, days_key, total_key, first, last))
             .sum()
     };
     let summed = |key: &str| {
@@ -1791,13 +1872,14 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         "context": {"first_turn_median": median(first_turns),
                     "mean_per_turn_median": mean_per_turn_median},
         "attachments_median": attachments_median, "env_noise": summed("env_noise"), "polls": summed("polls"),
-        "denials": {"count": total("denials", Some("count")), "blocked_sleep": total("denials", Some("blocked_sleep")),
+        "denials": {"count": total("denials", "count"), "blocked_sleep": total("denials", "blocked_sleep"),
                     "patterns": patterns(&rows, |r| dict_of(r.get("denials")).and_then(|d| d.get("patterns")))},
-        "errors": {"count": total("errors", Some("count")), "benign": total("errors", Some("benign")),
+        "errors": {"count": total("errors", "count"), "benign": total("errors", "benign"),
                    "patterns": patterns(&rows, |r| dict_of(r.get("errors")).and_then(|d| d.get("patterns")))},
         "repeated_cmds": patterns(&rows, |r| r.get("repeated_cmds")),
         "subagents": subagents, "review_rounds": rounds, "agent_prompts": summed("agent_prompts"),
-        "human_msgs": total("human_msgs", None), "interrupts": total("interrupts", None), "pipeline": pipeline,
+        "human_msgs": in_window("human_days", "human_msgs"),
+        "interrupts": in_window("interrupt_days", "interrupts"), "pipeline": pipeline,
         "documents": documents,
     });
     let mut merged: Vec<Value> = board["jobs"]
@@ -4517,9 +4599,90 @@ mod tests {
         );
         assert_eq!(
             (&scan["human_msgs"], &scan["interrupts"]),
-            (&json!(3), &json!(1))
+            (&json!(1), &json!(1))
         );
-        assert_eq!(digest_of(&projects, 1.0)[0]["human_msgs"], 1);
+        let row = &digest_of(&projects, 1.0)[0];
+        assert_eq!(
+            (
+                &row["human_msgs"],
+                &row["human_days"],
+                &row["interrupt_days"]
+            ),
+            (&json!(0), &json!({}), &json!({}))
+        );
+    }
+
+    fn said(text: &str) -> Value {
+        json!({"type": "user", "message": {"content": text}})
+    }
+
+    #[test]
+    fn digest_skips_injected_messages() {
+        let scan = scan_of(
+            &projects("injected"),
+            &[
+                said("Build factory job 1017-add-x."),
+                assistant("a1", &[]),
+                said("ship it"),
+                said("Factory daemon check at 10:00: job 1017-add-x is idle."),
+                said("The owner prioritized factory job 1017-add-x. Work on it next."),
+                said("You were interrupted by a usage limit. Continue."),
+                said("Your Claude usage limit has reset. Continue."),
+                said("This session is being continued from a previous conversation that ran out of context."),
+                said("Factory job 1017-add-x shows no commit, file or board change in 20 minutes."),
+                said("Agent 3ae1fc86 (Build x) finished. Last message: done. Server: srv-a"),
+                said("<paseo-message from=\"agent-a\">hello</paseo-message>"),
+                json!({"type": "user", "isCompactSummary": true, "message": {"content": "Summary of the work so far."}}),
+            ],
+        );
+        assert_eq!(
+            (&scan["human_msgs"], &scan["interrupts"]),
+            (&json!(1), &json!(0))
+        );
+    }
+
+    #[test]
+    fn digest_interrupt_needs_a_person_reply() {
+        let marker = "[Request interrupted by user]";
+        let scan = scan_of(
+            &projects("interrupt"),
+            &[
+                said("Build factory job 1017-add-x."),
+                assistant("a1", &[]),
+                said(marker),
+                said("Factory daemon check at 10:00: job 1017-add-x is idle."),
+                said(marker),
+                said("stop and use the other branch"),
+                said(marker),
+            ],
+        );
+        assert_eq!(
+            (&scan["human_msgs"], &scan["interrupts"]),
+            (&json!(1), &json!(2))
+        );
+        assert_eq!(scan["interrupt_days"], json!({"2026-11-10": 2}));
+    }
+
+    #[test]
+    fn digest_counts_person_messages_by_day() {
+        let at = |stamp: &str, text: &str| json!({"type": "user", "timestamp": stamp, "message": {"content": text}});
+        let scan = scan_of(
+            &projects("by-day"),
+            &[
+                at("2026-11-10T08:00:00Z", "Build factory job 1017-add-x."),
+                assistant("a1", &[]),
+                at("2026-11-10T09:00:00Z", "ship it"),
+                at("2026-11-11T09:00:00Z", "approve"),
+                at("2026-11-11T10:00:00Z", "continue"),
+                at("not a date", "one more"),
+            ],
+        );
+        assert_eq!(scan["human_msgs"], 4);
+        assert_eq!(
+            scan["human_days"],
+            json!({"2026-11-10": 1, "2026-11-11": 2})
+        );
+        assert_eq!(scan["interrupt_days"], json!({}));
     }
 
     #[test]
@@ -5251,6 +5414,37 @@ mod tests {
                     "factory/runbook.md": {"version": 1, "text": "# Runbook\n"}},
                 "merged": [], "fixes": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
         );
+    }
+
+    #[test]
+    fn aggregate_keeps_latest_row_per_session() {
+        let pushed: Vec<(i64, Vec<(&str, String)>)> = [2, 1, 0]
+            .into_iter()
+            .map(|back| {
+                let row = digest_row("host-a", S1, "1017", json!({"human_msgs": 5}));
+                (back, vec![("host-a", lines(&[row]))])
+            })
+            .collect();
+        let (printed, agg) = aggregate_of("latest-row", &window(3, &pushed), 3);
+        assert_eq!(agg["human_msgs"], 5);
+        assert_eq!(agg["hosts"]["host-a"]["sessions"], 1);
+        assert_eq!(printed["sessions"], 1);
+    }
+
+    #[test]
+    fn aggregate_counts_person_messages_in_window() {
+        let s1 = digest_row(
+            "host-a",
+            S1,
+            "1017",
+            json!({"human_msgs": 6, "human_days": {day(9): 4, day(1): 2},
+                   "interrupts": 2, "interrupt_days": {day(9): 1, day(1): 1}}),
+        );
+        let s2 = digest_row("host-a", S2, "1017", json!({"human_msgs": 3}));
+        let routes = window(7, &[(0, vec![("host-a", lines(&[s1, s2]))])]);
+        let (_, agg) = aggregate_of("in-window", &routes, 7);
+        assert_eq!(agg["human_msgs"], 5);
+        assert_eq!(agg["interrupts"], 1);
     }
 
     #[test]
