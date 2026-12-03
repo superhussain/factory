@@ -534,6 +534,7 @@ async function boardRefusal(
         checkSpecApproval(stored.jobs, data.jobs, principal) ??
         checkResolve(stored.jobs, data.jobs, principal) ??
         checkSteer(stored.jobs, data.jobs, principal) ??
+        checkSnooze(stored.jobs, data.jobs) ??
         checkTrials(stored.doc, data) ??
         (await checkTrialSettle(env, stored, data)))
       : null)
@@ -3527,6 +3528,31 @@ function checkSteer(storedJobs, jobs, principal) {
         storedRow.steer.length > 0
       )
         return `a board write from a device cannot remove ${quoteIdCut(id, QUOTED_ID_MAX)} while it is open and holds steering notes: close or merge the job first. Nothing was written.`;
+  }
+  return null;
+}
+
+const SNOOZE_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+// A changed snooze is null or {until, at} in UTC seconds, with until at most 366 days ahead.
+// A row whose snooze matches the stored row passes. An error message, or null.
+function checkSnooze(storedJobs, jobs) {
+  const stored = new Map();
+  for (const j of storedJobs)
+    if (typeof j?.id === "string" && !stored.has(j.id)) stored.set(j.id, j);
+  for (const row of jobs) {
+    if (typeof row !== "object" || row === null || typeof row.id !== "string") continue;
+    const s = row.snooze;
+    if (s === undefined || s === null || sameJson(s, stored.get(row.id)?.snooze)) continue;
+    const time = (v) => (typeof v === "string" && SNOOZE_AT.test(v) ? Date.parse(v) : NaN);
+    const valid =
+      typeof s === "object" &&
+      !Array.isArray(s) &&
+      Object.keys(s).sort().join() === "at,until" &&
+      !Number.isNaN(time(s.at)) &&
+      time(s.until) <= Date.now() + 366 * 86400000;
+    if (!valid)
+      return `snooze on ${quoteIdCut(row.id, QUOTED_ID_MAX)} must be null or {"until": <UTC time>, "at": <UTC time>} with until at most 366 days ahead. Nothing was written.`;
   }
   return null;
 }
