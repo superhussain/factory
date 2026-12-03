@@ -12994,6 +12994,34 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_once() {
+        let (fx, p) = setup("idle", own_claim());
+        agent_marker(&fx);
+        let sent = |tag: &str| {
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session {tag}\n"),
+                "",
+            )
+        };
+        let skip = format!(
+            "skip {APPROVED} alpha: recover already sent to agent synthetic-agent session a1b2c3\n"
+        );
+        assert_eq!(fx.pickup(&[]), sent("a1b2c3"));
+        assert_eq!(
+            fx.pickup(&["--dry-run"]),
+            out_err(0, &format!("{skip}host {DEVICE}: would launch 0\n"), "")
+        );
+        assert_eq!(fx.pickup(&[]), out_err(0, &skip, ""));
+        assert_eq!(p.sent().len(), 1);
+        assert!(fx.launched().is_empty());
+        assert_eq!(fx.job(APPROVED)["agents"].as_array().unwrap().len(), 1);
+        fx.state.borrow_mut().board["jobs"][0]["claim"]["session"] = json!("d4e5f6");
+        assert_eq!(fx.pickup(&[]), sent("d4e5f6"));
+        assert_eq!(p.sent().len(), 2);
+    }
+
+    #[test]
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
@@ -13152,6 +13180,31 @@ mod approved_send_test {
             );
         }
     }
+}
+
+#[test]
+fn pick_workspace_checks_label() {
+    let active = [json!("wks_a"), json!("wks_b")];
+    let agent = |id: &str, wks: &str, label: Option<&str>| {
+        let mut a = json!({"id": id, "workspaceId": wks});
+        if let Some(label) = label {
+            a["labels"] = json!({"factory-job": label});
+        }
+        a
+    };
+    let pick = |linked_label: Option<&str>, other_label: Option<&str>| {
+        let agents = [
+            agent("synthetic-agent", "wks_a", linked_label),
+            agent("other-agent", "wks_b", other_label),
+        ];
+        pick_workspace(APPROVED, Some("synthetic-agent"), &active, &agents)
+    };
+    assert_eq!(
+        pick(Some("999-other"), Some(APPROVED)),
+        Some("wks_b".into())
+    );
+    assert_eq!(pick(Some(APPROVED), Some(APPROVED)), Some("wks_a".into()));
+    assert_eq!(pick(None, None), None);
 }
 
 #[cfg(unix)]

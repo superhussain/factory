@@ -192,10 +192,15 @@ Each run, in order:
   on another server, absent from `paseo ls`, or no link, launches as before. A failed send
   to an `idle` agent releases any claim this pass made and the next run retries. A failed
   send to a `closed` agent launches a new session. Sends do not count against `--limit`.
+  Pickup sends once per claim. When the job's agents already hold an `orchestrator` row with
+  `delivery` `sent`, the claim tag and this agent's link, pickup prints
+  `skip <id> <project>: recover already sent to agent <agent> session <tag>` and sends
+  nothing, dry run or not. The idle nudge takes over an agent that stays quiet.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
   resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
-  the linked agent's `workspaceId` from `paseo ls -a -g --json`, else that of the first agent
-  labelled `factory-job=<id>`, kept only when `paseo workspace ls --json` lists it. For a
+  the `workspaceId` from `paseo ls -a -g --json` of the linked agent, when that agent is
+  labelled `factory-job=<id>`, else that of the first agent labelled `factory-job=<id>`,
+  kept only when `paseo workspace ls --json` lists it. For a
   `paseo run --new-workspace` launcher, pickup then drops `--new-workspace`,
   `--worktree-mode`, `--worktree-slug`, `--new-branch`, `--base`, `--branch` and `--cwd` with
   their values and inserts `--workspace <wks>` after `run`, so the agent starts in that
