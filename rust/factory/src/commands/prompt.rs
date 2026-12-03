@@ -692,6 +692,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         }
     } else if role == "build" {
         lines.push(format!("Builder name: builder-{job_id}"));
+        let steer = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))?;
         if let Some(port) = build_port(&home, &meta, &project_file, &job_id, options.port)? {
             lines.push(format!("Dev-server port: {port}"));
         }
@@ -704,7 +705,6 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 worktrees.join(stacked).display()
             ));
         }
-        let steer = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))?;
         let run = scaffold(&folder)?;
         lines.push(format!(
             "Run section: ## Run {run} in {}, scaffolded; fill in each heading",
