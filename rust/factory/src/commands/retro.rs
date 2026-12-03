@@ -2960,6 +2960,19 @@ fn env_secret(home: &Path, text: &str) -> Res<Option<String>> {
         .map(|(k, _)| k))
 }
 
+/// The fixed rows a run uploads: each fixed finding, then each did-not-stick finding, that has a theme.
+fn remembered(fixed: &[Fixed], stuck: &[Stuck]) -> Vec<Value> {
+    let fixed = fixed.iter().map(|(_, f, job, at)| (f, job, at));
+    let stuck = stuck.iter().map(|(_, f, job, at, _)| (f, job, at));
+    fixed
+        .chain(stuck)
+        .filter_map(|(f, job, at)| {
+            let theme = f.get("theme")?;
+            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
+        })
+        .collect()
+}
+
 /// PUT the run's checked findings and logged cards as a factory.retro-run/1 record. kept holds each reply
 /// finding in order, None where admission rejected it or a merged job fixed it; rejected counts the
 /// findings that failed checks; links holds each card's finding number or list of numbers. Errors print to
@@ -3051,13 +3064,7 @@ fn upload(
     }
     let mut record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
                         "sessions": host_sessions(agg), "rejected": rejected, "findings": findings, "cards": loose});
-    let themed: Vec<Value> = fixed
-        .iter()
-        .filter_map(|(_, f, job, at)| {
-            let theme = f.get("theme")?;
-            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
-        })
-        .collect();
+    let themed = remembered(fixed, stuck);
     if !themed.is_empty() {
         record["fixed"] = json!(themed);
     }
@@ -6446,6 +6453,31 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Fixed by:"), "{text}");
+    }
+
+    #[test]
+    fn remembered_keeps_did_not_stick_fixes() {
+        let merged = json!([{"id": "1700-guard-the-ls", "project": "sample-tools",
+                             "title": "Guard the ls alias", "merged": "2026-11-12T08:00:00Z"}]);
+        let mut starts = Map::new();
+        starts.insert(REF.into(), json!("2026-11-14T09:00:00Z"));
+        let f = finding(json!({"fixed_by": "1700-guard-the-ls", "theme": "ls-alias"}));
+        let bare = finding(json!({"fixed_by": "1700-guard-the-ls"}));
+        let stuck: Vec<Stuck> = [(1, &f), (2, &bare)]
+            .into_iter()
+            .map(|(n, f)| {
+                let (job, at, after) = did_not_stick(f, &merged, &json!([]), &starts).unwrap();
+                (n, f, job, at, after)
+            })
+            .collect();
+        assert_eq!(
+            remembered(&[], &stuck),
+            vec![
+                json!({"theme": "ls-alias", "title": "ls alias crashes in non-interactive shells",
+                        "project": "sample-tools", "job": "1700-guard-the-ls",
+                        "merged": "2026-11-12T08:00:00Z"})
+            ]
+        );
     }
 
     #[test]
