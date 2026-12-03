@@ -1811,6 +1811,7 @@ function refreshBacklog() {
   tracerSettingRead = loadTracerSetting();
   loadHalt();
   loadProposals();
+  refreshAuditFlags();
   const version = boardReadVersion;
   // The backlog read never holds the board. It re-renders only when the list changed, so a poll still draws once.
   const seen = backlog.map((b) => b.raw).join('\n');
@@ -3765,9 +3766,8 @@ async function auditFlagsKeyed(rows) {
   return rows;
 }
 
-async function loadAuditFlags() {
-  auditFlagsPage = 0;
-  renderAuditFlags();
+// Every poll rereads the index, so the Inbox lists new high rows; only opening Retros resets its pager.
+async function refreshAuditFlags() {
   try {
     const r = await fetch('./api/audit-flags', { cache: 'no-store' });
     if (r.status === 404) { discardBody(r); auditFlags = []; }
@@ -3776,7 +3776,28 @@ async function loadAuditFlags() {
     auditFlagsFailed = false;
   } catch { auditFlags = null; auditFlagsFailed = true; }
   renderAuditFlags();
+  renderInboxPage();
 }
+
+async function loadAuditFlags() {
+  auditFlagsPage = 0;
+  renderAuditFlags();
+  await refreshAuditFlags();
+}
+
+// Sets or clears one row's acknowledgement and returns the index the Worker sends back, or throws its text.
+async function sendAuditFlagAck(row, ack) {
+  const r = await fetch('./api/audit-flags/ack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ row, ack }),
+  });
+  if (r.status !== 200) throw new Error(await r.text());
+  return auditFlagsKeyed((await r.json()).rows);
+}
+
+// A row's identity across rereads of the index.
+const auditFlagRowKey = (row) => JSON.stringify([row.time, row.job, row.host, row.agent, row.tool, row.target]);
 
 function renderAuditFlags() {
   const all = auditFlags ?? [], open = all.filter((row) => !row.ack), hidden = all.length - open.length;
@@ -3885,14 +3906,9 @@ async function auditFlagsAck(row, ack, button) {
   err.hidden = true;
   button.disabled = true;
   try {
-    const r = await fetch('./api/audit-flags/ack', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ row, ack }),
-    });
-    if (r.status !== 200) throw new Error(await r.text());
-    auditFlags = await auditFlagsKeyed((await r.json()).rows);
+    auditFlags = await sendAuditFlagAck(row, ack);
     renderAuditFlags();
+    renderInboxPage();
     const box = $('audit-flags-show-acked');
     (box.parentElement.parentElement.hidden ? $('audit-flags-wrap') : box).focus();
   } catch (x) {
@@ -4116,6 +4132,7 @@ let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
 const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
 const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
+const flagBusy = new Set();  // auditFlagRowKey values with an Acknowledge in flight
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4489,6 +4506,27 @@ async function inboxProposalDecide(id, decision, button) {
   inboxReport(message);
   // Another tab may have decided it, so reread the list to match the Worker.
   if (refused) loadProposals();
+}
+
+// Acknowledge one red flag row, then say so, or show the Worker's answer and reread the index.
+async function inboxFlagAck(key, button) {
+  const row = auditFlags?.find((r) => auditFlagRowKey(r) === key);
+  if (!row || flagBusy.has(key)) return;
+  flagBusy.add(key);
+  button.disabled = true;
+  inboxReport('');
+  let message, failed = false;
+  try {
+    auditFlags = await sendAuditFlagAck(row, true);
+    renderAuditFlags();
+    message = 'Acknowledged the ' + row.flags.join(', ') + ' call in ' + row.job + '. Retros lists it under Show acknowledged.';
+  } catch (x) {
+    message = failText(x, 'Could not acknowledge: ');
+    failed = true;
+  }
+  flagBusy.delete(key);
+  inboxReport(message);
+  if (failed) refreshAuditFlags();
 }
 
 $('inbox-list').addEventListener('click', (e) => {
