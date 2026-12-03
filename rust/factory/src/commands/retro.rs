@@ -1893,7 +1893,9 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         "repeated_cmds": patterns(&rows, |r| r.get("repeated_cmds")),
         "subagents": subagents, "review_rounds": rounds, "agent_prompts": summed("agent_prompts"),
         "human_msgs": in_window("human_days", "human_msgs"),
-        "interrupts": in_window("interrupt_days", "interrupts"), "pipeline": pipeline,
+        "interrupts": in_window("interrupt_days", "interrupts"),
+        "human_msgs_jobs": job_rows.iter().map(|r| window_total(r, "human_days", "human_msgs", first, last)).sum::<i64>(),
+        "pipeline": pipeline,
         "documents": documents,
     });
     let mut merged: Vec<Value> = board["jobs"]
@@ -5554,7 +5556,7 @@ mod tests {
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
                 "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
-                "interrupts": 0,
+                "interrupts": 0, "human_msgs_jobs": 2,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
                              "projects/sample-tools": {"version": 0, "stage_notes": {}}},
@@ -5613,6 +5615,26 @@ mod tests {
         let (_, agg) = aggregate_of("in-window", &routes, 7);
         assert_eq!(agg["human_msgs"], 5);
         assert_eq!(agg["interrupts"], 1);
+    }
+
+    #[test]
+    fn aggregate_counts_job_person_messages() {
+        let s1 = digest_row(
+            "host-a",
+            S1,
+            "1017",
+            json!({"human_msgs": 2, "human_days": {day(1): 2}}),
+        );
+        let s2 = digest_row(
+            "host-a",
+            S2,
+            "ad-hoc",
+            json!({"human_msgs": 3, "human_days": {day(1): 3}}),
+        );
+        let routes = window(7, &[(0, vec![("host-a", lines(&[s1, s2]))])]);
+        let (_, agg) = aggregate_of("job-split", &routes, 7);
+        assert_eq!(agg["human_msgs"], 5);
+        assert_eq!(agg["human_msgs_jobs"], 2);
     }
 
     #[test]

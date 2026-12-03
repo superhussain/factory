@@ -688,6 +688,18 @@ fn checks_loop(
             return Err(fail("gh api graphql never gave a usable check list", 5));
         }
         if checks.is_empty() && problem.is_none() && waited >= CHECKS_REGISTER as f64 {
+            let state = gh_pr_view(
+                h,
+                pr,
+                &["--json", "mergeStateStatus", "--jq", ".mergeStateStatus"],
+            )?;
+            if strip(&state) == "DIRTY" {
+                let n = pr.rsplit('/').next().unwrap();
+                return Err(fail(
+                    format!("PR #{n} conflicts with {base}, so GitHub ran no checks: merge {base} into the branch and push"),
+                    6,
+                ));
+            }
             writeln!(out, "no checks reported").ok();
             return Ok(sha);
         }
@@ -2589,7 +2601,10 @@ mod tests {
         timeout: u64,
         behind: &[(u64, &str)],
     ) -> ((i32, String, String), Fake) {
-        let mut fake = behind_fake(behind, polls, reply(0, "", ""));
+        let mut fake = behind_fake(behind, polls, reply(0, "", "")).on(
+            &["pr", "view", PR, "--json", "mergeStateStatus"],
+            vec![ok("CLEAN\n")],
+        );
         (run_loop(&mut fake, timeout), fake)
     }
 
@@ -2708,6 +2723,23 @@ mod tests {
     fn no_checks_after_120_seconds() {
         let (result, fake) = checks(vec![listed(&[])], 540, &up_to_date());
         assert_eq!(result, got(0, "no checks reported\n", ""));
+        assert_eq!(fake.now, 120.0);
+    }
+
+    #[test]
+    fn no_checks_on_a_conflicting_pr_exits_6() {
+        let mut fake = behind_fake(&up_to_date(), vec![listed(&[])], reply(0, "", "")).on(
+            &["pr", "view", PR, "--json", "mergeStateStatus"],
+            vec![ok("DIRTY\n")],
+        );
+        let (code, out, err) = run_loop(&mut fake, 540);
+        assert_eq!(code, 6);
+        assert_eq!(out, "");
+        assert!(err.contains("PR #"), "{err}");
+        assert!(
+            err.contains("conflicts with main, so GitHub ran no checks"),
+            "{err}"
+        );
         assert_eq!(fake.now, 120.0);
     }
 
