@@ -562,6 +562,8 @@ function fakeUI(fetch) {
     script.slice(0, script.indexOf("paintCached().then(")) +
       `
     renderBoard = () => {}; syncDetail = () => {}; renderDetail = () => {}; writeHash = () => {}; loadTracerSetting = async () => {};
+    // poll() rereads the Red flags table, which this fake DOM does not model.
+    refreshAuditFlags = async () => {};
     // setConnection() reads pollEvery(), which the page declares after this slice ends.
     function pollEvery() { return 0; }
     let liveOpen = false;
