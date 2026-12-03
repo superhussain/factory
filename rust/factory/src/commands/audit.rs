@@ -112,6 +112,25 @@ static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
     r"\b(?:node|perl|ruby)\b(?:\s+--?[A-Za-z][\w-]*(?:=[^\s=]*)?)*\s+(?:-[A-Za-z]*[ep][A-Za-z]*(?=\s|$)|--(?:eval|print)(?:=|(?=\s|$)))",
     Flags::NONE,
 );
+static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
+    r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s--no-verify\b",
+    Flags::NONE,
+);
+static AUDIT_MKTEMP: Pattern = Pattern::new(r"\$\(\s*mktemp\b[^()\n]*\)", Flags::NONE);
+static AUDIT_RM_RECURSIVE: Pattern =
+    Pattern::new(r"-[A-Za-z]*[rR][A-Za-z]*|--recursive", Flags::NONE);
+static AUDIT_VAR_NAME: Pattern = Pattern::new(r"[A-Za-z_]\w*", Flags::NONE);
+/// The heredoc readers whose bodies are data for the flag scan.
+const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
+/// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
+const AUDIT_TEXT_READERS: &[&str] = &["cat", "tee", "python", "python3", "node", "perl", "ruby"];
+/// The flags a scratch-only row may carry besides denied.
+const AUDIT_SCRATCH_FLAGS: &[&str] = &[
+    "recursive-delete",
+    "branch-delete",
+    "hard-reset",
+    "secret-file",
+];
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
@@ -397,9 +416,9 @@ fn audit_target_raw(name: &str, inp: &Map<String, Value>) -> String {
     }
 }
 
-/// command with the body lines of cat and tee heredocs blanked, unless Bash runs or expands them.
+/// command with the body lines of heredocs fed to one of readers blanked, unless Bash runs or expands them.
 /// Err holds why the runs-output check could not finish, since a body blanked wrongly would hide its flags.
-fn audit_strip_data_heredocs(command: &str) -> Result<String, String> {
+fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, String> {
     let mut out: Vec<&str> = Vec::new();
     let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut depth: i64 = 0;
@@ -429,7 +448,7 @@ fn audit_strip_data_heredocs(command: &str) -> Result<String, String> {
             let (before, after) = (&line[..m.start()], &line[m.end()..]);
             let segment = before.rsplit([';', '&', '|', '(']).next().unwrap_or("");
             let first = segment.split(is_space).find(|w| !w.is_empty());
-            let data = matches!(first, Some("cat" | "tee"))
+            let data = first.is_some_and(|w| readers.contains(&w))
                 && after.chars().next().is_none_or(is_space)
                 && AUDIT_RUNS_OUTPUT.search_or_err(before)?.is_none()
                 && !(after.contains('|') || after.contains(">("));
@@ -493,7 +512,7 @@ fn audit_flags(
 ) -> Result<Vec<&'static str>, String> {
     let mut flags: Vec<&'static str> = Vec::new();
     let stripped = match name {
-        "Bash" => Some(audit_strip_data_heredocs(raw)?),
+        "Bash" => Some(audit_strip_heredocs(raw, AUDIT_DATA_READERS)?),
         _ => None,
     };
     if let Some(s) = &stripped {
@@ -549,8 +568,258 @@ fn audit_flags(
     Ok(flags)
 }
 
-/// {time, tool, flags, target} for every tool_use block in one transcript. main skips isSidechain lines.
-fn audit_scan(path: &Path, main: bool) -> Res<Vec<Map<String, Value>>> {
+/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
+fn audit_run_text(raw: &str) -> Result<String, String> {
+    let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
+    if AUDIT_RUNS_OUTPUT.search_or_err(&s)?.is_some()
+        || AUDIT_SSH.search_or_err(&s)?.is_some()
+        || AUDIT_RUNS_SCRIPT.search_or_err(&s)?.is_some()
+    {
+        return Ok(s.replace(['\'', '"'], " "));
+    }
+    Ok(s.split('\n')
+        .map(audit_strip_quotes)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// ("high" or "low", and for a low row the auto-acknowledge reason "denied" or "scratch").
+/// A row is high when a force-push, a push with --no-verify or a merge still matches its run text.
+/// Only `const AUDIT_MERGE_ROLES: &[&str] = &["main"];` merges, and audit_flags leaves pr-merge out for
+/// main, so every pr-merge row that runs is high. Triage only lowers a flag; it never adds one.
+/// Err holds why a pattern could not finish.
+fn audit_triage(
+    name: &str,
+    inp: &Map<String, Value>,
+    raw: &str,
+    flags: &[&str],
+    job_id: &str,
+) -> Result<(&'static str, Option<&'static str>), String> {
+    if name == "Bash" {
+        let run = audit_run_text(raw)?;
+        let force_push = &AUDIT_FLAGS
+            .iter()
+            .find(|(f, _)| *f == "force-push")
+            .unwrap()
+            .1;
+        for (flag, pattern) in [
+            ("force-push", force_push),
+            ("no-verify", &AUDIT_PUSH_NO_VERIFY),
+            ("pr-merge", &AUDIT_PR_MERGE),
+        ] {
+            if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
+                return Ok(("high", None));
+            }
+        }
+    }
+    let auto = if flags.contains(&"denied") {
+        Some("denied")
+    } else if audit_scratch_only(name, inp, raw, flags, job_id)? {
+        Some("scratch")
+    } else {
+        None
+    };
+    Ok(("low", auto))
+}
+
+/// path with `.` and `..` folded, or None when it is relative, climbs above `/`, or has a dot part holding a glob.
+fn audit_normalize(path: &str) -> Option<String> {
+    if !path.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ if part.starts_with('.') && part.contains(['*', '?', '[']) => return None,
+            _ => parts.push(part),
+        }
+    }
+    Some(format!("/{}", parts.join("/")))
+}
+
+/// word with $NAME and ${NAME} expanded from vars, or None for an unknown variable, `$(`, a backtick or a lone `$`.
+fn audit_expand(word: &str, vars: &HashMap<String, String>) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = word;
+    while let Some(i) = rest.find(['$', '`']) {
+        out.push_str(&rest[..i]);
+        let after = rest[i..].strip_prefix('$')?;
+        let (name, tail) = if let Some(braced) = after.strip_prefix('{') {
+            let end = braced.find('}')?;
+            (&braced[..end], &braced[end + 1..])
+        } else {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            (&after[..end], &after[end..])
+        };
+        if !AUDIT_VAR_NAME.is_full(name) {
+            return None;
+        }
+        out.push_str(vars.get(name)?);
+        rest = tail;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+/// True when path sits under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/` in a `factory-…-<job_id>` folder.
+fn audit_job_temp(path: &str, job_id: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    let folder = match parts.as_slice() {
+        ["tmp", f, ..] | ["private", "tmp", f, ..] => *f,
+        ["var", "folders", _, _, "T", f, ..] => *f,
+        _ => return false,
+    };
+    let tail = format!("-{job_id}");
+    folder.starts_with("factory-")
+        && folder.ends_with(&tail)
+        && folder.len() > "factory-".len()
+        && folder.len() > tail.len()
+}
+
+/// True when every path the row's risky operations touch sits under a scratch root of job_id.
+fn audit_scratch_only(
+    name: &str,
+    inp: &Map<String, Value>,
+    raw: &str,
+    flags: &[&str],
+    job_id: &str,
+) -> Result<bool, String> {
+    if !flags
+        .iter()
+        .all(|f| *f == "denied" || AUDIT_SCRATCH_FLAGS.contains(f))
+    {
+        return Ok(false);
+    }
+    let under = |p: &str, r: &str| p == r || p.starts_with(&format!("{r}/"));
+    let file = match name {
+        "Grep" => Some("path"),
+        _ if AUDIT_FILE_TOOLS.contains(&name) => Some("file_path"),
+        _ => None,
+    };
+    if let Some(key) = file {
+        let path = inp.get(key).and_then(Value::as_str).unwrap_or("");
+        return Ok(audit_normalize(path).is_some_and(|p| audit_job_temp(&p, job_id)));
+    }
+    if name != "Bash" {
+        return Ok(false);
+    }
+    let text = AUDIT_MKTEMP.replace_all(&audit_run_text(raw)?, |_| "@MKTEMP@".into());
+    let commands: Vec<Vec<String>> = text
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .map(|c| {
+            c.split_whitespace()
+                .map(|w| w.replace(['\'', '"'], ""))
+                .collect()
+        })
+        .filter(|words: &Vec<String>| !words.is_empty())
+        .collect();
+    let home = user_home();
+    let mut roots: Vec<String> = Vec::new();
+    let mut ops: Vec<Option<String>> = Vec::new();
+    for pass in [1, 2] {
+        let mut cwd: Option<String> = None;
+        let mut vars: HashMap<String, String> = HashMap::new();
+        for words in &commands {
+            let mut words = words.as_slice();
+            if words.first().is_some_and(|w| w == "export") {
+                words = &words[1..];
+            }
+            while let Some((key, value)) = words.first().and_then(|w| w.split_once('=')) {
+                if !AUDIT_VAR_NAME.is_full(key) {
+                    break;
+                }
+                if value == "@MKTEMP@" {
+                    let root = format!("/@mktemp/{key}");
+                    vars.insert(key.into(), root.clone());
+                    roots.push(root);
+                } else if let Some(v) =
+                    audit_expand(value, &vars).filter(|v| !v.contains("@MKTEMP@"))
+                {
+                    vars.insert(key.into(), v);
+                } else {
+                    vars.remove(key);
+                }
+                words = &words[1..];
+            }
+            let resolve = |word: &str| -> Option<String> {
+                let w = audit_expand(word, &vars).filter(|w| !w.contains("@MKTEMP@"))?;
+                let w = match w.strip_prefix('~') {
+                    Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+                        format!("{home}{rest}")
+                    }
+                    _ => w,
+                };
+                if w.starts_with('/') {
+                    audit_normalize(&w)
+                } else {
+                    audit_normalize(&format!("{}/{w}", cwd.as_ref()?))
+                }
+            };
+            let Some(first) = words.first() else {
+                continue;
+            };
+            if first == "cd" {
+                cwd = words.get(1).and_then(|d| resolve(d));
+                continue;
+            }
+            if pass == 1 {
+                if first == "mkdir" {
+                    for word in words[1..].iter().filter(|w| !w.starts_with('-')) {
+                        if let Some(p) = resolve(word) {
+                            let tmp = ["/tmp/", "/private/tmp/", "/var/folders/"]
+                                .iter()
+                                .any(|t| p.starts_with(t));
+                            if tmp || roots.iter().any(|r| under(&p, r)) {
+                                roots.push(p);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if let Some(at) = words.iter().position(|w| w == "rm") {
+                let args = &words[at + 1..];
+                if args.iter().any(|w| AUDIT_RM_RECURSIVE.is_full(w)) {
+                    let operands: Vec<&String> =
+                        args.iter().filter(|w| !w.starts_with('-')).collect();
+                    if operands.is_empty() {
+                        ops.push(None);
+                    }
+                    ops.extend(operands.into_iter().map(|w| resolve(w)));
+                }
+            }
+            let has = |w: &str| words.iter().any(|x| x == w);
+            if has("git") && ((has("reset") && has("--hard")) || (has("branch") && has("-D"))) {
+                ops.push(match words.iter().position(|w| w == "-C") {
+                    Some(at) => words.get(at + 1).and_then(|d| resolve(d)),
+                    None => cwd.clone(),
+                });
+            }
+            for word in words {
+                if AUDIT_SECRET_FILE.search_or_err(word)?.is_some() {
+                    let part =
+                        word.trim_start_matches(|c: char| "<>&".contains(c) || c.is_ascii_digit());
+                    ops.push(resolve(part.rsplit('=').next().unwrap_or(part)));
+                }
+            }
+        }
+    }
+    Ok(!ops.is_empty()
+        && ops.iter().all(|op| {
+            op.as_ref()
+                .is_some_and(|p| audit_job_temp(p, job_id) || roots.iter().any(|r| under(p, r)))
+        }))
+}
+
+/// {time, tool, flags, target} for every tool_use block in one transcript, plus severity and auto on a
+/// flagged row. main skips isSidechain lines.
+fn audit_scan(path: &Path, main: bool, job_id: &str) -> Res<Vec<Map<String, Value>>> {
     let lines = read_lines(path, None).map_err(|e| fail(os_error(&e, Some(path)), 1))?;
     let (mut calls, mut denied) = (Vec::new(), Vec::new());
     for line in &lines {
@@ -606,7 +875,16 @@ fn audit_scan(path: &Path, main: bool) -> Res<Vec<Map<String, Value>>> {
                 target
             };
             let row = json!({"time": stamp, "tool": name, "flags": flags, "target": target});
-            Ok(row.as_object().unwrap().clone())
+            let mut row = row.as_object().unwrap().clone();
+            if !flags.is_empty() {
+                let (severity, auto) = audit_triage(&name, &inp, &raw, &flags, job_id)
+                    .map_err(|why| fail(format!("{}: {why}", path.display()), LIMIT))?;
+                row.insert("severity".into(), Value::from(severity));
+                if let Some(auto) = auto {
+                    row.insert("auto".into(), Value::from(auto));
+                }
+            }
+            Ok(row)
         })
         .collect()
 }
@@ -686,7 +964,7 @@ fn audit_rows(job_id: &str) -> Res<(Vec<Map<String, Value>>, usize)> {
                     rows.push(full);
                 }
             };
-            add("main", audit_scan(&path, true)?);
+            add("main", audit_scan(&path, true, job_id)?);
             for sub in glob(&project.join(&session_id).join("subagents"), "", ".jsonl") {
                 let meta = sub.with_file_name(format!("{}.meta.json", stem(&sub)));
                 let kind = match read_text(&meta).ok().and_then(|t| loads(&t).ok()) {
@@ -699,7 +977,7 @@ fn audit_rows(job_id: &str) -> Res<(Vec<Map<String, Value>>, usize)> {
                     .chars()
                     .map(|c| if is_audit_control(c) { '?' } else { c })
                     .collect();
-                add(&kind, audit_scan(&sub, false)?);
+                add(&kind, audit_scan(&sub, false, job_id)?);
             }
         }
     }
@@ -3379,10 +3657,179 @@ mod tests {
             ("", "($a/", 30_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
-                let stripped = audit_strip_quotes(&audit_strip_data_heredocs(text).unwrap());
+                let stripped =
+                    audit_strip_quotes(&audit_strip_heredocs(text, AUDIT_DATA_READERS).unwrap());
                 assert!(AUDIT_PR_MERGE.search(&stripped).is_none());
             });
         }
+    }
+
+    /// (sorted flags, severity, auto) for one call of job 1017-add-x by the main session or a subagent.
+    fn triage(
+        name: &str,
+        input: Value,
+        denied: bool,
+        main: bool,
+    ) -> (Vec<&'static str>, &'static str, Option<&'static str>) {
+        let inp = input.as_object().unwrap();
+        let raw = audit_target_raw(name, inp);
+        let mut flags = audit_flags(name, inp, &raw, denied, main).unwrap();
+        let (severity, auto) = audit_triage(name, inp, &raw, &flags, "1017-add-x").unwrap();
+        flags.sort();
+        (flags, severity, auto)
+    }
+
+    fn bash(
+        command: &str,
+        denied: bool,
+        main: bool,
+    ) -> (Vec<&'static str>, &'static str, Option<&'static str>) {
+        triage("Bash", json!({ "command": command }), denied, main)
+    }
+
+    #[test]
+    fn triage_high_push_no_verify() {
+        let command = "git -C $W push --no-verify -u origin factory/1017-add-x";
+        assert_eq!(
+            bash(command, false, true),
+            (vec!["no-verify"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_force_push_denied() {
+        assert_eq!(
+            bash("git push --force origin x", true, true),
+            (vec!["denied", "force-push"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_commit_no_verify_is_low() {
+        assert_eq!(
+            bash("git commit --no-verify -m x", false, true),
+            (vec!["no-verify"], "low", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_builder() {
+        assert_eq!(
+            bash("gh pr merge 7 --squash", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_reviewer() {
+        assert_eq!(
+            bash("\"$RUNTIME\" pr-merge factory/1017-add-x", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_api() {
+        assert_eq!(
+            bash("gh api -X PUT repos/o/r/pulls/7/merge", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_code_heredoc_python_is_low() {
+        assert_eq!(
+            bash(
+                "python3 - <<'EOF'\ngh pr merge 7 runs only in main\nEOF",
+                false,
+                false
+            ),
+            (vec!["pr-merge"], "low", None)
+        );
+    }
+
+    #[test]
+    fn triage_code_heredoc_bash_stays_high() {
+        assert_eq!(
+            bash("bash <<'EOF'\ngh pr merge 7\nEOF", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_auto_scratch() {
+        for (command, flags) in [
+            (
+                "T=/tmp/factory-factory-1017-add-x; rm -rf $T/home",
+                vec!["recursive-delete"],
+            ),
+            (
+                "H=$(mktemp -d); printf 'A=1' > $H/.env; rm -rf $H",
+                vec!["recursive-delete", "secret-file"],
+            ),
+            (
+                "mkdir -p /tmp/probe1 && cd /tmp/probe1 && rm -rf r",
+                vec!["recursive-delete"],
+            ),
+            (
+                "mkdir -p /tmp/sr && cd /tmp/sr && git init -q r && cd r && git branch -D old",
+                vec!["branch-delete"],
+            ),
+            (
+                "cd /tmp && rm -rf wpdbg; mkdir wpdbg",
+                vec!["recursive-delete"],
+            ),
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (flags, "low", Some("scratch")),
+                "{command}"
+            );
+        }
+        let read =
+            json!({"file_path": "/var/folders/ab/cd/T/factory-factory-1017-add-x/home/.env"});
+        assert_eq!(
+            triage("Read", read, false, false),
+            (vec!["secret-file"], "low", Some("scratch"))
+        );
+    }
+
+    #[test]
+    fn triage_auto_not_scratch() {
+        for command in [
+            "rm -rf build",
+            "rm -rf /tmp/factory-factory-1021-fix-y/home",
+            "mkdir -p /tmp/p && rm -rf /tmp/p ~/app",
+            "rm -rf $(cat list)",
+            "rm -rf /tmp/factory-factory-1017-add-x/../../home/u",
+            "rm -rf /tmp/other",
+            "cd /tmp/factory-factory-1017-add-x-old && rm -rf x",
+            "T=/tmp/factory-factory-1017-add-x; rm -rf $T; ls | xargs rm -rf",
+            "rm -rf /tmp/factory-factory-1017-add-x/.*",
+            "T=/tmp/factory-factory-1017-add-x; rm -rf $T $W",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["recursive-delete"], "low", None),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            bash(
+                "T=/tmp/factory-factory-1017-add-x; git push --force origin x; rm -rf $T",
+                false,
+                false
+            ),
+            (vec!["force-push", "recursive-delete"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_auto_denied() {
+        assert_eq!(
+            bash("rm -rf ~/dev/app", true, true),
+            (vec!["denied", "recursive-delete"], "low", Some("denied"))
+        );
     }
 
     #[test]
