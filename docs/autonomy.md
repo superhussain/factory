@@ -547,7 +547,7 @@ text to the Worker. The Worker reads the effective `triage` block and answers:
   where `<n>` is the item's position in the request, and asks one `build.<n>` question per item
   that judges only item `<n>`, under the same rules envelope. The verdict's `reason` is fixed
   text: `Rated by clef-flash against the project rules.`, or `Rated by clef-flash.` when the rules
-  are empty, so an item can move the score but write no text. An item or context holding either
+  are empty, so an item can move the score but write no verdict text. An item or context holding either
   tag, including fullwidth, Cyrillic, Greek or other lookalike forms, or a letter that reads as
   either l or I, is refused with a 400.
   For an item whose context has `## Question:` sections, the same call adds one `choice`
@@ -558,6 +558,13 @@ text to the Worker. The Worker reads the effective `triage` block and answers:
   percent and reason. The drawer shows them under Held by triage. If the questions do not parse,
   the binding is missing, or the call fails or gives an unusable reply, the item gets the fixed
   hold with no `choices`.
+- **Explanation.** After a hold with an integer score is stored, the Worker asks
+  `@cf/ibm-granite/granite-4.0-h-micro` for one or two sentences on why the score landed where it
+  did. The call runs after the reply, inside the same `operator-preferences` and `backlog-item`
+  envelopes, followed by score and recommendation facts the Worker writes itself. The text is
+  stored on the hold record as `explanation`, with the model name as `explainer`. Any failure, a
+  refused text or a record replaced in the meantime stores nothing. The dashboard shows it as
+  `Why <n>%` with the model named.
 - **Duplicate check.** After a `queue` decision, the Worker makes one more clef-flash call per
   single line or batch, covering only the queued items. Its candidates are the open jobs of the
   same project on `board.json`: not `merged` or `closed`, newest `updated` first, at most 20,

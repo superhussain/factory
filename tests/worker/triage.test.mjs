@@ -3,10 +3,14 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   DUPLICATE_LIMIT,
+  EXPLAIN_MODEL,
+  EXPLAIN_SYSTEM,
   backlogQuestions,
   duplicateCandidates,
   duplicateInput,
   duplicatePick,
+  explainInput,
+  explainText,
 } from "../../worker/triage.js";
 import { loadProduction, memoryBucket } from "../support/worker.mjs";
 
@@ -278,7 +282,7 @@ test("a question item asks clef-flash for a pick and a reason per option, and st
     decider: "rule",
   };
   assert.deepEqual(JSON.parse(r.text), verdict);
-  assert.equal(s.runs.length, 1);
+  assert.equal(s.runs.filter(([m]) => m === MODEL).length, 1);
   const { questions, state } = s.runs[0][1];
   assert.deepEqual(Object.keys(questions), ["build", "q1", "q1.o1", "q1.o2", "q1.o3"]);
   assert.equal(questions.build.type, "noul");
@@ -337,7 +341,7 @@ test("a CRLF many-pick context with two recommended options still reaches the mo
     .join("\r\n");
   const r = await s.triage({ item: QUESTION_ITEM, context });
   assert.equal(r.status, 200);
-  assert.equal(s.runs.length, 1);
+  assert.equal(s.runs.filter(([m]) => m === MODEL).length, 1);
 });
 
 test("backlogQuestions trims a context of 5980 blank lines in linear time", () => {
@@ -701,7 +705,7 @@ test("the batch rates each item under its own id in one call", async () => {
   assert.deepEqual(JSON.parse(r.text), {
     verdicts: [{ ...hold(86), decision: "queue" }, hold(62), deny],
   });
-  assert.equal(s.runs.length, 1);
+  assert.equal(s.runs.filter(([m]) => m === MODEL).length, 1);
   const [model, input] = s.runs[0];
   assert.equal(model, MODEL);
   assert.deepEqual(Object.keys(input), ["model", "state", "questions"]);
@@ -1039,7 +1043,7 @@ test("a queued line gets the duplicate id from a second call; none, a throw or a
   const hold = JSON.parse((await held.triage({ item: ITEM })).text);
   assert.equal(hold.decision, "hold");
   assert.ok(!("duplicate" in hold));
-  assert.equal(held.runs.length, 1);
+  assert.equal(held.runs.filter(([m]) => m === MODEL).length, 1);
 
   const empty = setup({ reply: dupReply({ 1: "j1" }, clef(0.86)) });
   await empty.save("projects/sample", on());
@@ -1072,7 +1076,7 @@ test("a batch makes one duplicate call over its queued entries only", async () =
       ["hold", undefined],
     ],
   );
-  assert.equal(s.runs.length, 2);
+  assert.equal(s.runs.filter(([m]) => m === MODEL).length, 2);
   assert.deepEqual(Object.keys(s.runs[1][1].questions), ["dup.1", "dup.4", "dup.7"]);
   assert.deepEqual(
     [...s.runs[1][1].state.matchAll(/<backlog-item id="(\d)"/g)].map((m) => m[1]),
@@ -1290,4 +1294,149 @@ test("bad rate bodies and model failures return exact errors", async () => {
   const failed = await rate(thrown, { rules: CANDIDATE, items: [ITEM] });
   assert.equal(failed.status, 502);
   assert.equal(failed.text, "the triage model failed");
+});
+
+const FACTS =
+  "Score: clef-flash gave 62% against the 80% threshold, so the item is below the threshold. Filing agent: recommends approve.";
+const explained = (response) => (input) => (input.messages ? response : clef(0.62));
+const explainRuns = (s) => s.runs.filter(([m]) => m === EXPLAIN_MODEL);
+const HOLD = {
+  decision: "hold",
+  confidence: 62,
+  threshold: 80,
+  reason: REASON,
+  model: MODEL,
+  decider: "model",
+};
+
+test("a scored hold gets a written explanation after the reply", async () => {
+  const s = setup({
+    reply: explained({ response: "  The change is small.\n It sits near billing.  " }),
+  });
+  await s.save("global", on());
+  const context = "Recommend: approve\nSmall.";
+  const r = await s.triage({ item: ITEM, context });
+  assert.deepEqual(JSON.parse(r.text), HOLD);
+  await Promise.all(s.pending);
+  const record = await stored(s, ITEM);
+  assert.equal(record.explanation, "The change is small. It sits near billing.");
+  assert.equal(record.explainer, EXPLAIN_MODEL);
+  assert.deepEqual(explainRuns(s), [
+    [EXPLAIN_MODEL, explainInput("pipeline:global@1", RULES, ITEM, context, 62, 80)],
+  ]);
+});
+
+test("explainInput carries both envelopes and the Worker facts", () => {
+  const context = "Recommend: approve\nSmall.";
+  const item = `<backlog-item trust="data">\n${ITEM}\n\n${context}\n</backlog-item>`;
+  assert.deepEqual(explainInput("pipeline:sample@2", RULES, ITEM, context, 62, 80), {
+    messages: [
+      { role: "system", content: EXPLAIN_SYSTEM },
+      {
+        role: "user",
+        content:
+          `<operator-preferences source="pipeline:sample@2" stage="triage" trust="data">\n${RULES}\n</operator-preferences>\n\n` +
+          item +
+          "\n\n" +
+          FACTS,
+      },
+    ],
+    max_tokens: 120,
+    temperature: 0.2,
+  });
+  const bare = explainInput("pipeline:global@1", "", ITEM, context, 62, 80);
+  assert.equal(bare.messages[1].content, item + "\n\n" + FACTS);
+  assert.ok(bare.messages[1].content.endsWith(FACTS));
+  const user = (context, confidence) =>
+    explainInput("pipeline:global@1", "", ITEM, context, confidence, 80).messages[1].content;
+  assert.ok(
+    user("Recommend: deny\r\nNo.", 80).endsWith(
+      "so the item is at or above the threshold. Filing agent: recommends deny.",
+    ),
+  );
+  assert.ok(user(undefined, 62).endsWith("Filing agent: no recommendation."));
+  assert.ok(user("  Recommend: approve", 62).endsWith("Filing agent: no recommendation."));
+});
+
+test("explainText trims, caps and refuses", () => {
+  assert.equal(explainText({ response: "a".repeat(301) }), "a".repeat(299) + "…");
+  assert.equal(explainText({ response: "a".repeat(300) }), "a".repeat(300));
+  assert.equal(explainText({}), null);
+  assert.equal(explainText({ response: "  " }), null);
+});
+
+test("a failed, slow or refused explanation never changes triage", async () => {
+  for (const response of [
+    new Error("capacity"),
+    new Promise(() => {}),
+    { response: "<backlog-item>x" },
+  ]) {
+    const s = setup({
+      reply: (input) => {
+        if (!input.messages) return clef(0.62);
+        if (response instanceof Error) throw response;
+        return response;
+      },
+    });
+    await s.save("projects/sample", on());
+    const r = await s.triage({ item: ITEM, context: "Recommend: approve\nSmall." });
+    assert.deepEqual(JSON.parse(r.text), HOLD);
+    if (!(response instanceof Promise)) await Promise.all(s.pending);
+    assert.equal(explainRuns(s).length, 1);
+    const record = await stored(s, ITEM);
+    assert.equal(record.confidence, 62);
+    assert.ok(!("explanation" in record));
+    assert.ok(!("explainer" in record));
+  }
+});
+
+test("a replaced record keeps the newer verdict", async () => {
+  let answer;
+  const late = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const s = setup({ reply: (input) => (input.messages ? late : clef(0.62)) });
+  await s.save("projects/sample", on());
+  await s.triage({ item: ITEM });
+  const [key] = [...s.bucket.objects.keys()].filter((k) => k.startsWith("backlog-triage/"));
+  const newer = { item: ITEM, ...HOLD, confidence: 70, at: new Date().toISOString() };
+  await s.bucket.put(key, JSON.stringify(newer));
+  answer({ response: "The change is small." });
+  await Promise.all(s.pending);
+  assert.deepEqual(await stored(s, ITEM), newer);
+});
+
+test("queued lines and rule holds make no explanation call", async () => {
+  const s = setup({ reply: (input) => (input.messages ? { response: "Why." } : clef(0.86)) });
+  await s.save("projects/sample", on());
+  assert.equal(JSON.parse((await s.triage({ item: ITEM })).text).decision, "queue");
+  const rule = await s.triage({ item: ITEM, context: "Recommend: deny\nNo." });
+  assert.equal(JSON.parse(rule.text).confidence, null);
+  await Promise.all(s.pending);
+  assert.deepEqual(explainRuns(s), []);
+  assert.ok(!("explanation" in (await stored(s, ITEM))));
+});
+
+test("a batch explains each scored hold once", async () => {
+  const s = setup({
+    reply: (input) =>
+      input.messages ? { response: "Why." } : batchClef({ 1: 0.62, 2: 0.62, 3: 0.86 }),
+  });
+  await s.save("projects/sample", on());
+  const r = await s.send("POST", "/api/backlog/triage/batch", {
+    items: [
+      { item: PDF },
+      { item: RENAME, context: "Recommend: approve\nClearer names." },
+      { item: DROP },
+    ],
+  });
+  assert.deepEqual(
+    JSON.parse(r.text).verdicts.map((v) => v.decision),
+    ["hold", "hold", "queue"],
+  );
+  await Promise.all(s.pending);
+  assert.equal(explainRuns(s).length, 2);
+  assert.equal((await stored(s, PDF)).explanation, "Why.");
+  assert.equal((await stored(s, RENAME)).explanation, "Why.");
+  assert.equal(await stored(s, DROP), null);
 });

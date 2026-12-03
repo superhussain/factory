@@ -368,6 +368,40 @@ test("backlog triage section", { timeout: 180000 }, async (t) => {
       assert.equal(verdictReads.length, 4);
     });
 
+    await t.test("the drawer labels each signal and explains the score", async () => {
+      const why =
+        "The change is small and limited to the export. Billing totals sit near the billing work the rules hold.";
+      const seed = (explanation) =>
+        page.evaluate(
+          (line, verdict) => {
+            const item = backlog.find((b) => b.raw === "- [ ] " + line);
+            item.context = "Recommend: approve\nSynthetic reason.";
+            backlogTriageSeen.set(item.raw, verdict);
+          },
+          MODEL_ITEM,
+          { ...MODEL_VERDICT, explanation, explainer: "@cf/ibm-granite/granite-4.0-h-micro" },
+        );
+      await seed(why);
+      await open(FIXED_ITEM);
+      await open(MODEL_ITEM);
+      const shown = await page.$eval("#backlog-triage", (el) => ({
+        agent: el.querySelector(".triage-agent")?.textContent ?? null,
+        disagree: el.querySelector(".triage-disagree")?.textContent ?? null,
+        why: el.querySelector(".triage-why")?.textContent ?? null,
+      }));
+      assert.deepEqual(shown, {
+        agent: "Filing agent recommends approve.",
+        disagree:
+          "Signals disagree The filing agent recommends approve, but clef-flash scored 62%, below the 80% threshold.",
+        why: "Why 62%, written by granite-4.0-h-micro: " + why,
+      });
+      await seed("a".repeat(301));
+      await open(FIXED_ITEM);
+      await open(MODEL_ITEM);
+      assert.equal(await page.$("#backlog-triage .triage-why"), null);
+      assert.notEqual(await page.$("#backlog-triage .triage-disagree"), null);
+    });
+
     assert.equal(itemReads, 0);
     assert.deepEqual(errors, []);
   });
