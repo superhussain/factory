@@ -174,6 +174,7 @@ test("approve spec", { timeout: 240000 }, async (t) => {
             "065-sample-held",
             [
               ["BUTTON", "Babysit PR #65"],
+              ["BUTTON", "Snooze…"],
               ["A", "Open PR #65", PR65],
               ["A", "Open job", "#065-sample-held"],
             ],

@@ -344,6 +344,7 @@ test("inbox page", { timeout: 180000 }, async (t) => {
       ]);
       assert.deepEqual(await controls(await rowOf(page, "Export the sample report")), [
         ["BUTTON", "Babysit PR #44", null],
+        ["BUTTON", "Snooze…", null],
         ["A", "Open PR #44", "https://github.com/example/sample/pull/44"],
         ["A", "Open job", "#042-sample-export"],
       ]);

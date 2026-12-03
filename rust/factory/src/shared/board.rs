@@ -10,7 +10,7 @@ use super::consts::{BATCH_REF, IDEA, TERMINAL};
 use super::exit::{fail, Res};
 use super::pyjson::{dumps, loads, COMPACT};
 use super::pyval::{py_str, truthy};
-use super::time::now;
+use super::time::{now, parse_stamp, unix_now};
 
 pub fn load_board(text: Option<&str>) -> Res<Value> {
     match text.filter(|t| !t.is_empty()) {
@@ -245,6 +245,15 @@ pub fn draft_pr(j: &Value) -> bool {
     get_str(j, "stage") == Some("pr-open") && j.get("draft") == Some(&Value::Bool(true))
 }
 
+/// True for a `pr-open` job a person snoozed until a later time.
+pub fn snoozed(j: &Value) -> bool {
+    get_str(j, "stage") == Some("pr-open")
+        && j.pointer("/snooze/until")
+            .and_then(Value::as_str)
+            .and_then(parse_stamp)
+            .is_some_and(|until| until > unix_now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +287,16 @@ mod tests {
             dumps(&data["jobs"][1], COMPACT).split(',').next(),
             Some(r#"{"id":"2-b""#)
         );
+    }
+
+    #[test]
+    fn snoozed_reads_a_future_until_on_pr_open() {
+        let job = |stage: &str, until: &str| json!({"stage": stage, "snooze": {"until": until, "at": "2000-01-01T00:00:00Z"}});
+        assert!(snoozed(&job("pr-open", "2999-01-01T00:00:00Z")));
+        assert!(!snoozed(&job("pr-open", "2000-01-01T00:00:00Z")));
+        assert!(!snoozed(&job("pr-open", "tomorrow")));
+        assert!(!snoozed(&job("needs-human", "2999-01-01T00:00:00Z")));
+        assert!(!snoozed(&json!({"stage": "pr-open"})));
     }
 
     #[test]

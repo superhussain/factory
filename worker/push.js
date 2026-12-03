@@ -97,10 +97,16 @@ export function validSubscription(body) {
 
 const asks = (s) => typeof s === "string" && s.trim() !== "";
 
+const snoozed = (j) =>
+  j.stage === "pr-open" &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(j.snooze?.until)) &&
+  Date.parse(j.snooze.until) > Date.now();
+
 // Ports the dashboard's waitsOnYou. Change both together.
 export function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === "pr-open" && j.draft === true) return false;
+  if (snoozed(j)) return false;
   return (
     j.stage === "needs-human" ||
     asks(j.needs) ||
