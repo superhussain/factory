@@ -796,7 +796,7 @@
         ],
         "POST /api/pipeline/proposals": [
           429,
-          "retro proposal cap: 20 open; a person decides some first"
+          "retro proposal cap: 20 open from host host-a; a person decides some first"
         ],
         "PUT /api/board": [200, ""],
         "PUT /api/retros/edit-global": [200, "ok"]
@@ -1175,6 +1175,7 @@
             "X-Project-Version": "5"
           }
         ],
+        "POST /api/pipeline/proposals": [200, {"id": "doc-unlisted-0", "added": true}],
         "PUT /api/retros/doc-unlisted": [200, "ok"]
       },
       "exit": 0,
