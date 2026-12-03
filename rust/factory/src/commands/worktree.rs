@@ -2525,6 +2525,19 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_all_removes_a_scratch_only_job() {
+        let t = Checkout::new("wt-all-scratch");
+        fs::create_dir(t.wt.join(".context")).unwrap();
+        fs::write(t.wt.join(".context/x.md"), "scratch\n").unwrap();
+        let (removed, saved, _, skipped) = all_of(&t, "closed");
+        assert_eq!(
+            (removed, saved, skipped),
+            (vec![t.shown_wt()], vec![], vec![])
+        );
+        assert!(!t.wt.exists() && !t.home.join("backups").exists());
+    }
+
+    #[test]
     fn save_patch_skips_context() {
         let t = Checkout::new("wt-save-context");
         fs::create_dir(t.wt.join(".context")).unwrap();
