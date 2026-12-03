@@ -20,6 +20,7 @@ fn role_reads_red_flags() {
         &role(),
         &[
             "`red_flags`",
+            "high-severity",
             "`Red flag: <flag> via <tool>`",
             "never copy `target` into any string",
             "denials, classifier friction and recurring red flags",
