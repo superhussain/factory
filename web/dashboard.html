@@ -2298,6 +2298,9 @@ const SNOOZE_STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 function snoozed(j) {
   return j.stage === 'pr-open' && SNOOZE_STAMP.test(String(j.snooze?.until)) && Date.parse(j.snooze.until) > Date.now();
 }
+function snoozeLocal(ms) {
+  return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
 
 // A job waiting on you. Terminal jobs, draft PRs and snoozed PRs never wait. The note prefix matches the runtime's
 // escalated(), which covers jobs from before the escalated field. Change both together with
@@ -2524,7 +2527,7 @@ function card(j, inNeeds, archived = false) {
   const dupOnBoard = dup !== null && jobs.some((x) => x.id === dup);
   const paused = backpressureState(j);
   const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), auto = autoBabysit(j);
-  const snoozeLocal = snoozed(j) ? new Date(j.snooze.until).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
     (inNeeds ? '<span class="chip">' + esc(j.stage) + '</span>' : '') +
@@ -2536,7 +2539,7 @@ function card(j, inNeeds, archived = false) {
     (paused ? '<span class="chip backpressure" title="' + esc(paused.title) + '">' + esc(paused.text) + '</span>' : '') +
     (held ? '<span class="chip held" title="' + esc(held.title) + '">' + esc(held.text) + '</span>' : '') +
     (later ? '<span class="chip not-before" title="' + esc(later.title) + '">' + esc(later.text) + '</span>' : '') +
-    (snoozeLocal ? '<span class="chip" title="' + esc('Back in Needs you at ' + snoozeLocal + ' (' + j.snooze.until + ').') + '">' + esc('Snoozed until ' + snoozeLocal) + '</span>' : '') +
+    (snoozeAt ? '<span class="chip" title="' + esc('Back in Needs you at ' + snoozeAt + ' (' + j.snooze.until + ').') + '">' + esc('Snoozed until ' + snoozeAt) + '</span>' : '') +
     (j.babysit?.at ? '<span class="chip" title="' + esc(auto ? auto.title : prLink(j) ? 'An agent is working PR #' + prLink(j).n + ' as the Babysit note asks' : 'An agent is working this PR as the Babysit note asks') + '">' + esc(auto ? auto.text : 'Babysitting') + '</span>' : '');
   const btn = '<button class="card' + (inNeeds ? ' needs-you' : '') + (archived ? ' archived' : '') +
     (j.id === openId ? ' selected' : '') + '" data-id="' + esc(j.id) + '"' + (archived ? '' : ' aria-keyshortcuts="a ."') + '>' +
@@ -4377,13 +4380,13 @@ $('inbox-list').addEventListener('click', (e) => {
     if (inboxAnswer?.id === id) {
       inboxAnswer = null;
       renderInboxPage();
+      $('inbox-list').querySelector('[data-inbox-snooze="' + CSS.escape(id) + '"]')?.focus();
     } else {
       const n = prLink(jobs.find((x) => x.id === id)).n;
-      const local = (days) => new Date(Date.now() + days * 86400000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       const question = {
         kind: 'question', index: 0, header: 'Snooze', pick: 'one',
         prompt: 'Hide PR #' + n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
-        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + local(o.days) })),
+        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
       };
       const el = document.createElement('div');
       el.id = 'inbox-answer';
@@ -4391,6 +4394,8 @@ $('inbox-list').addEventListener('click', (e) => {
       el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
         '<p class="muted">In Other, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
         '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
+      el.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
+      el.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
       inboxAnswer = { kind: 'snooze', id, el, f: null, answersFile: null, saving: false };
       inboxSnoozeBar();
       renderInboxPage();
@@ -9380,7 +9385,7 @@ async function snoozeAction(ctx) {
       if (message) throw new Error(message);
     });
     await poll();
-    if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + new Date(ctx.until).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. It waits in PR open until then.');
+    if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + snoozeLocal(Date.parse(ctx.until)) + '. It waits in PR open until then.');
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {

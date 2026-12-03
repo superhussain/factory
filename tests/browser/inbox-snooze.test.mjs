@@ -184,7 +184,15 @@ test("inbox snooze", { timeout: 180000 }, async (t) => {
           ["radio", "1 month", "Back in Needs you Feb 1, 12:00 PM"],
         ],
       );
-      assert.equal(await form.$$eval("textarea.ask-other", (els) => els.length), 1);
+      assert.deepEqual(
+        await form.$$eval(".ask-other-label", (els) =>
+          els.map((el) => [
+            el.firstChild.textContent,
+            el.querySelector("textarea.ask-other").placeholder,
+          ]),
+        ),
+        [["Other time", "3 days, 2 weeks, 6 hours or 2026-12-24"]],
+      );
       assert.equal(await form.$eval("[type=submit]", (b) => b.textContent), "Snooze PR #44");
       assert.equal(await form.$eval("[type=submit]", (b) => b.disabled), true);
       assert.equal(
@@ -195,6 +203,13 @@ test("inbox snooze", { timeout: 180000 }, async (t) => {
       assert.equal(await form.$eval("[type=submit]", (b) => b.disabled), false);
       assert.equal(await form.$eval(".inbox-snooze-status", (el) => el.textContent), "");
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/after-inbox-snooze-desktop.png` });
+      await (await rowOf(page, "042-sample-export")).$eval("[data-inbox-snooze]", (b) => b.focus());
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => !document.getElementById("inbox-answer"), wait);
+      assert.equal(
+        await page.evaluate(() => document.activeElement.dataset.inboxSnooze),
+        "042-sample-export",
+      );
       await close(page);
       if (!SHOTS) return;
       const phone = await openInbox(PHONE, "dark");
