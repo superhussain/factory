@@ -1397,7 +1397,10 @@ fn outcome_of(
         .parse()
         .unwrap_or(0);
     let parent = format!("{oid}^1");
-    let diff = git(checkout, &["diff", "--name-only", &parent, oid]);
+    let diff = git(
+        checkout,
+        &["diff-tree", "-r", "-M", "--name-only", &parent, oid],
+    );
     let touched: BTreeSet<&str> = splitlines(&diff, false).into_iter().collect();
     let range = format!("{oid}..refs/remotes/origin/{base}");
     let log = git(
