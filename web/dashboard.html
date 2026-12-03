@@ -317,6 +317,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-title, .inbox-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .inbox-title { margin-top: 4px; }
   .retro-meta, .inbox-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .retro-chip-ref { font-weight: 400; white-space: pre; }
@@ -4022,7 +4023,8 @@ function renderRetrosPage() {
         : '<span class="chip retro-chip is-none">No card</span>';
       return '<li class="retro-finding" id="retro-' + esc(run.run) + '-' + f.rank + '"' + (open ? ' aria-current="true"' : '') + '>' +
         '<span class="retro-rank">' + f.rank + '</span>' +
-        '<div class="retro-main"><p class="retro-title">' + esc(f.title) + '</p><p class="retro-meta">' + esc(f.category) + ' · ' + esc(f.project) + '</p></div>' +
+        '<div class="retro-main"><p class="retro-title">' + esc(f.title) + '</p><p class="retro-meta">' + esc(f.category) + ' · ' + esc(f.project) + '</p>' +
+        (f.did_not_stick ? '<p class="retro-stuck">Did not stick · ' + esc(retroRef(f.did_not_stick.job)) + ' merged ' + esc(retroDay(f.did_not_stick.merged)) + '</p>' : '') + '</div>' +
         '<div class="retro-share"><span class="retro-share-value">' + esc(shares[i].text) + '</span><span class="retro-share-label"> of estimated cost</span>' +
         '<span class="retro-share-bar" aria-hidden="true"><span style="width:' + shares[i].width + '"></span></span></div>' +
         '<div class="retro-cards">' + cards + '</div>' +
