@@ -198,7 +198,8 @@ Each run, in order:
   nothing, dry run or not. The idle nudge takes over an agent that stays quiet.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
   resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
-  the linked agent's `workspaceId` from `paseo ls -a -g --json`, else that of the first agent
+  the linked agent's `workspaceId` when that agent is labelled `factory-job=<id>` from
+  `paseo ls -a -g --json`, else that of the first agent
   labelled `factory-job=<id>`, kept only when `paseo workspace ls --json` lists it. For a
   `paseo run --new-workspace` launcher, pickup then drops `--new-workspace`,
   `--worktree-mode`, `--worktree-slug`, `--new-branch`, `--base`, `--branch` and `--cwd` with

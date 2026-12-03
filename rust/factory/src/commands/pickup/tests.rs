@@ -13182,6 +13182,31 @@ mod approved_send_test {
     }
 }
 
+#[test]
+fn pick_workspace_checks_label() {
+    let active = [json!("wks_a"), json!("wks_b")];
+    let agent = |id: &str, wks: &str, label: Option<&str>| {
+        let mut a = json!({"id": id, "workspaceId": wks});
+        if let Some(label) = label {
+            a["labels"] = json!({"factory-job": label});
+        }
+        a
+    };
+    let pick = |linked_label: Option<&str>, other_label: Option<&str>| {
+        let agents = [
+            agent("synthetic-agent", "wks_a", linked_label),
+            agent("other-agent", "wks_b", other_label),
+        ];
+        pick_workspace(APPROVED, Some("synthetic-agent"), &active, &agents)
+    };
+    assert_eq!(
+        pick(Some("999-other"), Some(APPROVED)),
+        Some("wks_b".into())
+    );
+    assert_eq!(pick(Some(APPROVED), Some(APPROVED)), Some("wks_a".into()));
+    assert_eq!(pick(None, None), None);
+}
+
 #[cfg(unix)]
 mod job_workspace_test {
     use super::*;
