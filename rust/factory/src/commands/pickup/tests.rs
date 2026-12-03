@@ -13099,6 +13099,46 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_ls_failed() {
+        {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([approved(json!({}))]));
+            let p = Paseo::install(&fx, None);
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    ""
+                )
+            );
+            assert_eq!(fx.launched().len(), 1);
+            assert!(p.sent().is_empty());
+        }
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([approved(own_claim())]));
+        agent_marker(&fx);
+        let p = Paseo::install(&fx, None);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip {APPROVED} alpha: paseo ls failed\n"),
+                "pickup skips idle checks: paseo did not answer\n"
+            )
+        );
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+        assert_eq!(fx.job(APPROVED)["claim"]["session"], "a1b2c3");
+    }
+
+    #[test]
     fn approved_send_guards() {
         let waits =
             format!("skip {APPROVED} alpha: agent synthetic-agent waits at a permission dialog\n");
