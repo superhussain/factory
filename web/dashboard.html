@@ -4324,7 +4324,8 @@ function renderInboxPage() {
       meta = [projectName({ project: jobs.find((x) => x.id === flag.job)?.project }), flag.agent, flag.tool, hostName(flag.host), flag.time];
       extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
-        (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' + link(href, 'Open job');
+        (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
+        (retroJobStatus(flag.job).href ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const slug = p.scope.slice('projects/'.length);
