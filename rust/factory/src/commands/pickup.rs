@@ -136,6 +136,7 @@ struct Fakes {
     paseo_statuses: Option<Rc<dyn Fn() -> Option<Vec<(Value, Value)>>>>,
     paseo_send: Option<Rc<dyn Fn(&str, &str) -> bool>>,
     awaits_permission: Option<Rc<dyn Fn(&str) -> Option<bool>>>,
+    job_workspace: Option<Rc<dyn Fn(&str, Option<&str>) -> Option<String>>>,
     usage_totals: Option<Rc<dyn Fn(&Path, &str, &str) -> Result<Value, String>>>,
     auto_babysit_pass: Option<Rc<dyn Fn(&mut Io, &Path) -> Res<()>>>,
     auto_babysit_limit: Option<usize>,

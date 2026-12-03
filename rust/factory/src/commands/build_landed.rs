@@ -109,6 +109,15 @@ mod tests {
     }
 
     #[test]
+    fn build_landed_accepts_text_after_the_number() {
+        assert_eq!(
+            latest_run_line("## Run 1 (2026-12-03)\n\nRouting: one.\n"),
+            Some(("Run 1".to_string(), "Routing: one.".to_string()))
+        );
+        assert_eq!(latest_run_line("## Run 1x\n\nRouting: one.\n"), None);
+    }
+
+    #[test]
     fn build_landed_needs_a_run_heading() {
         assert_eq!(latest_run_line("# Build\n\nRouting: one.\n"), None);
     }
