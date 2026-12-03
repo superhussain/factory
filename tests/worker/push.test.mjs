@@ -9,6 +9,7 @@ import {
   encryptWith,
   pushKey,
   pushMessage,
+  snoozeEndPushes,
   stalePushes,
   stuckPushes,
   validSubscription,
@@ -187,6 +188,39 @@ test("snoozed PRs do not push", () => {
   assert.deepEqual(boardPushes([row("042-sample-export", "build")], [snoozed]), []);
   assert.deepEqual(stalePushes([snoozed], at("06:17")), []);
   assert.equal(stalePushes([ended], at("06:17")).length, 1);
+});
+
+test("snoozeEndPushes pushes an ended snooze once, in its window", () => {
+  const ending = row("042-sample-export", "pr-open", {
+    escalated: true,
+    needs: "review and merge PR #44",
+    snooze: { until: SEEN, at: DAY_BEFORE },
+    updated: DAY_BEFORE,
+  });
+  const again = { kind: "again", id: "042-sample-export", title: "Synthetic 042-sample-export" };
+  assert.deepEqual(snoozeEndPushes([ending], at("05:17")), []);
+  assert.deepEqual(snoozeEndPushes([ending], at("06:17")), [again]);
+  assert.deepEqual(snoozeEndPushes([ending], at("07:17")), []);
+  // The window is after its start and at or before its end.
+  assert.equal(snoozeEndPushes([ending], at("05:40")).length, 1);
+  assert.equal(snoozeEndPushes([ending], at("06:40")).length, 0);
+  for (const skipped of [
+    { ...ending, draft: true },
+    { ...ending, paused: { at: SEEN } },
+    { ...ending, escalated: false, needs: "" },
+    { ...ending, snooze: { until: "tomorrow", at: DAY_BEFORE } },
+    { ...ending, stage: "needs-human" },
+  ])
+    assert.deepEqual(snoozeEndPushes([skipped], at("06:17")), []);
+  assert.deepEqual(
+    pushMessage([{ kind: "again", id: "042-sample-export", title: "Synthetic export job" }]),
+    {
+      title: "Needs you again: 042-sample-export",
+      body: "Synthetic export job",
+      tag: "factory-again-042-sample-export",
+      url: "/#042-sample-export",
+    },
+  );
 });
 
 test("pushMessage builds the needs, merged and summary payloads", () => {
@@ -611,6 +645,41 @@ test("the hourly cron pushes 042-sample-retry once when its claim goes stale", a
     url: "/#042-sample-retry",
   });
   await run("11:17");
+  assert.equal(sent.length, 1);
+});
+
+test("the hourly cron pushes 042-sample-export once when its snooze ends", async (t) => {
+  const sent = stubFetch(t);
+  const { env, call } = setup();
+  const phone = await browser("https://fcm.googleapis.com/fcm/send/sample-cron");
+  await call("/api/push/subscriptions", { method: "PUT", body: phone.body });
+  const job = row("042-sample-export", "pr-open", {
+    title: "Synthetic export job",
+    escalated: true,
+    needs: "review and merge PR #44",
+    snooze: { until: SEEN, at: DAY_BEFORE },
+    updated: DAY_BEFORE,
+  });
+  await env.BUCKET.put("board.json", JSON.stringify({ jobs: [job] }));
+  const { scheduled } = (await loadProduction()).default;
+  const cronEnv = { ...serverEnv, BUCKET: env.BUCKET, FACTORY_VAPID_KEY: env.FACTORY_VAPID_KEY };
+  const run = async (hhmm) => {
+    const pending = [];
+    scheduled({ scheduledTime: at(hhmm).getTime() }, cronEnv, {
+      waitUntil: (p) => pending.push(p),
+    });
+    await Promise.allSettled(pending);
+  };
+  await run("06:17");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, phone.body.endpoint);
+  assert.deepEqual(await decrypt(phone, sent[0].body), {
+    title: "Needs you again: 042-sample-export",
+    body: "Synthetic export job",
+    tag: "factory-again-042-sample-export",
+    url: "/#042-sample-export",
+  });
+  await run("07:17");
   assert.equal(sent.length, 1);
 });
 
