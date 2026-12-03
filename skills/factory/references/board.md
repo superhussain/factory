@@ -100,7 +100,7 @@ Approving a backlog line turns each `Depends on: <slug>: <feature>` context line
 `automerge` marks an APPROVE PR waiting to merge. `board` refuses `automerge` true
 unless the local decision.md opens with APPROVE, and refuses stage `approve` unless
 the last `rounds` entry is all PASS or SKIPPED; factory says it cannot move to
-approve. `checked_head` is the PR head that `factory checks` last saw pass, or saw with no checks. `factory checks` writes it. `factory pr-merge` merges only that head, and exits 3 `unchecked` for any other. `resumes` counts consecutive
+approve. `checked_head` is the PR head that `factory checks` last saw pass, or saw with no checks on a `ci: none` project. `factory checks` writes it. `factory pr-merge` merges only that head, and exits 3 `unchecked` for any other. `resumes` counts consecutive
 scheduled resumes without progress, and only `factory stuck` writes it.
 `refs` links a job to the jobs it came from, and the dashboard shows them on the
 card and as links in the job panel. The drawer's Add follow-up idea item saves a
