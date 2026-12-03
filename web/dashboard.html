@@ -268,6 +268,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
+  .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
   .inbox-answer { grid-column: 2 / -1; margin-top: 12px; }
@@ -4141,7 +4143,7 @@ function syncInboxLink() {
 // An inbox backlog row's meta parts. A lesson card says what its one-click Approve does.
 function inboxBacklogMeta(item, ctx) {
   return [projectName(item)]
-    .concat(ctx ? 'Agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
+    .concat(ctx ? 'Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
     .concat(isLessonCard(item) ? 'Approve adds the lesson to ' + item.project + '/notes.md. No job starts.' : []);
 }
 
@@ -4155,7 +4157,35 @@ function inboxTriageChip(v) {
   const meets = v.confidence >= v.threshold;
   return '<span class="chip inbox-triage ' + (meets ? 'meets' : 'below') + '" title="' +
     esc('clef-flash gives a ' + v.confidence + '% chance this can be built without review. The threshold is ' + v.threshold + '%.') + '">' +
-    esc('Triage ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+    esc('clef-flash ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+}
+
+// True when the filing agent's recommendation and the clef-flash score point different ways.
+function triageDisagree(ctx, v) {
+  return Number.isInteger(v?.confidence) && Number.isInteger(v.threshold) &&
+    (ctx?.recommend === 'approved' ? v.confidence < v.threshold : ctx?.recommend === 'denied' && v.confidence >= v.threshold);
+}
+
+const triageDisagreeText = (ctx, v) => ctx.recommend === 'approved'
+  ? 'The filing agent recommends approve, but clef-flash scored ' + v.confidence + '%, below the ' + v.threshold + '% threshold.'
+  : 'The filing agent recommends deny, but clef-flash scored ' + v.confidence + '%, at or above the ' + v.threshold + '% threshold.';
+
+// The model-written reason for a scored hold, or '' when it is missing or malformed.
+function triageExplanation(v) {
+  const text = v?.explanation;
+  return typeof text === 'string' && text.length && [...text].length <= 300 && typeof v.explainer === 'string' && Number.isInteger(v.confidence) ? text : '';
+}
+
+// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters.
+function inboxTriageWhy(ctx, v) {
+  const disagree = triageDisagree(ctx, v);
+  const text = triageExplanation(v);
+  if (!disagree && !text) return '';
+  const points = [...text];
+  const short = points.length > 120 ? points.slice(0, 119).join('') + '\u2026' : text;
+  return '<p class="inbox-why">' +
+    (disagree ? '<span class="chip inbox-disagree" title="' + esc(triageDisagreeText(ctx, v)) + '">Signals disagree</span>' : '') +
+    (text ? '<span title="' + esc(text) + '">' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + '</p>';
 }
 
 function renderInboxPage() {
@@ -4182,7 +4212,10 @@ function renderInboxPage() {
   const html = items.map((it, i) => {
     const { kind, job: j, item, proposal: p } = it;
     const href = inboxHref(it);
-    const chip = item ? inboxTriageChip(backlogTriageSeen.get(item.raw)) : '';
+    const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
+    const verdict = item ? backlogTriageSeen.get(item.raw) : null;
+    const chip = item ? inboxTriageChip(verdict) : '';
+    const why = item ? inboxTriageWhy(ctx, verdict) : '';
     let title, meta, actions, extra = '';
     if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
@@ -4196,7 +4229,6 @@ function renderInboxPage() {
       actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
         '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
     } else if (item) {
-      const ctx = item.context === undefined ? null : parseBacklogContext(item.context);
       const busy = backlogBusy.has(item.raw) ? ' disabled' : '';
       title = item.text;
       meta = inboxBacklogMeta(item, ctx);
@@ -4220,7 +4252,7 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' +
+      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
       '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
@@ -4234,6 +4266,7 @@ function renderInboxPage() {
   const at = inboxAnswer?.el.contains(active) ? controls().indexOf(active) : -1;
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
+  const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4243,7 +4276,11 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  if (row >= 0) (list.children[Math.min(row, list.children.length - 1)]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  if (row >= 0) {
+    const li = list.children[Math.min(row, list.children.length - 1)];
+    const same = li?.querySelectorAll('.inbox-actions .btn')[slot];
+    (same && !same.disabled ? same : li?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  }
   if (current >= 0 && step === inboxHref(items[current])) {
     [...list.children[current].querySelectorAll('a.btn')].find((a) => a.getAttribute('href') === step).focus({ preventScroll: true });
   }
@@ -10075,7 +10112,7 @@ function openBacklogItem(item) {
   $('d-gallery').hidden = true;
   $('d-files').replaceChildren();
   $('d-files').hidden = true;
-  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw))));
+  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw), item.context === undefined ? null : parseBacklogContext(item.context))));
   updateBacklogBar();
   renderBoard();
   refreshPicker();
@@ -10111,9 +10148,14 @@ async function fetchReworkHistory(item) {
 }
 
 // A question item's verdict adds choices: the model's pick and a fixed reason for each option.
-function backlogTriageHtml(v) {
+// Both kinds add the filing agent's recommendation, any disagreement and the model-written reason.
+function backlogTriageHtml(v, ctx) {
   if (typeof v?.reason !== 'string' || typeof v.at !== 'string' || !Number.isInteger(v.threshold) || !(v.confidence === null || Number.isInteger(v.confidence))) return '';
-  const checked = '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
+  const text = triageExplanation(v);
+  const signals = (ctx?.recommend ? '<p class="triage-agent">' + esc('Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') + '.') + '</p>' : '') +
+    (triageDisagree(ctx, v) ? '<p class="triage-disagree"><span class="chip inbox-disagree">Signals disagree</span> ' + esc(triageDisagreeText(ctx, v)) + '</p>' : '') +
+    (text ? '<p class="triage-why"><strong>' + esc('Why ' + v.confidence + '%') + '</strong>' + esc(', written by ' + v.explainer.split('/').pop() + ': ' + text) + '</p>' : '');
+  const checked = signals + '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
   if (v.choices !== undefined) {
     const str = (x) => typeof x === 'string';
     const ok = Number.isInteger(v.confidence) && Array.isArray(v.choices) && v.choices.length && v.choices.every((c) =>
@@ -10162,7 +10204,7 @@ async function fetchBacklogTriage(items) {
     } catch {}
     for (const b of chunk) backlogTriageLoading.delete(b.raw);
     const open = chunk.find((b) => b.raw === openBacklogRaw);
-    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw)) : '';
+    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw), open.context === undefined ? null : parseBacklogContext(open.context)) : '';
     const section = $('backlog-triage');
     if (html && section && section.hidden) {
       section.innerHTML = html;

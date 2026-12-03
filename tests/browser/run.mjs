@@ -450,6 +450,9 @@ const CAPTURE_TRIAGE = {
   reason: "Rated by clef-flash against the project rules.",
   model: "@cf/cloudflare/clef-flash",
   at: "2026-10-27T10:00:00Z",
+  explanation:
+    "The change is small and limited to the export, which helps. Billing totals sit near the billing work the rules hold, which keeps it below 80%.",
+  explainer: "@cf/ibm-granite/granite-4.0-h-micro",
 };
 const CAPTURE_SPEC =
   "# Synthetic spec\n\nCapture fixture content, not real job data.\n\n## Tasks\n\n1. **Parse the fixture**\n   - Files: `sample.md`\n   - Check: synthetic\n2. **Render the list**\n   - Files: `sample.html`\n3. **Ship it**\n   - Check: synthetic\n\n```mermaid\ngraph LR; Alpha-->Beta\n```\n";
@@ -3022,6 +3025,17 @@ async function capture(outdir, referencePath) {
     await view("jumper-archive-failed", 1280, 900, "light", openArchiveFailed);
     await view("backlog-triage-desktop", 1440, 900, "light", openTriage);
     await view("backlog-triage-mobile", 390, 844, "dark", openTriage);
+    const disagree = (page) =>
+      page.evaluate(() => {
+        backlog.find((b) => b.raw.includes("Synthetic follow-on slice")).context =
+          "Recommend: approve\n\nSynthetic follow-on reason.";
+      });
+    const openTriageDisagree = async (page) => {
+      await disagree(page);
+      await openTriage(page);
+    };
+    await view("backlog-triage-disagree-desktop", 1440, 900, "light", openTriageDisagree);
+    await view("backlog-triage-disagree-mobile", 390, 844, "dark", openTriageDisagree);
     await view("backlog-triage-open-desktop", 1440, 900, "light", openTriagePrefetched);
     await view("backlog-triage-open-mobile", 390, 844, "dark", openTriagePrefetched);
     await view("backlog-decide-desktop", 1440, 900, "light", openDecision);
@@ -3080,6 +3094,12 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-triage-1280", 1280, 900, "light", openInboxTriage);
     await view("inbox-triage-390", 390, 844, "dark", openInboxTriage);
+    const openInboxDisagree = async (page) => {
+      await disagree(page);
+      await openInboxTriage(page);
+    };
+    await view("inbox-triage-disagree-1280", 1280, 900, "light", openInboxDisagree);
+    await view("inbox-triage-disagree-390", 390, 844, "dark", openInboxDisagree);
     // The reference page has no proposal row, so its side centers the first backlog row, which
     // the proposal row sits above.
     const openInboxProposal = async (page, side) => {
