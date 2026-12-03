@@ -54,7 +54,7 @@ const AUTONOMY_DEFAULT: &str = r#"{"paused": true, "projects": [], "self": []}"#
 const AUTONOMY_MAX_CHANGES: f64 = 0.11;
 const AUTONOMY_MAX_REWORK: f64 = 0.10;
 const AUTONOMY_MAX_ROUNDS: f64 = 1.8;
-const AUTONOMY_MIN_JOBS: usize = 20;
+const AUTONOMY_MIN_JOBS: usize = 30;
 const AUTONOMY_PROMOTE_DAYS: i64 = 7;
 const BACKLOG_CONTEXT_EXAMPLE: &str = "a context file looks like this:\nRecommend: approve\n\nWhy this line is worth building, in one or more lines.\n\n## Question: Which option?\nWhat the person decides.\nPick: one\n- Option A (recommended): what it does\n- Option B: what it does";
 const BACKLOG_DECIDE_USAGE: &str = "usage: backlog decide <key> <approve|deny|rework> [--answers <file>] [--notes-file <file>] --chat-file <file>";
@@ -6753,7 +6753,7 @@ mod tests {
 
     #[test]
     fn tty_promote_writes_record() {
-        let board = held_board(20, "2026-10-23T10:00:00Z", "");
+        let board = held_board(30, "2026-10-23T10:00:00Z", "");
         let (got, asked, puts) = run_autonomy(
             "tty-promote",
             vec![ok(ALPHA), ok(&board), ok(&board), ok("")],
@@ -6763,7 +6763,7 @@ mod tests {
         assert!(got.is_ok());
         assert_eq!(asked, ["Type alpha visible to promote alpha visible so its APPROVE PRs merge without a person: "]);
         let promoted = &puts[0]["autonomy"]["promoted"]["alpha/visible"];
-        assert_eq!(promoted["jobs"], 20);
+        assert_eq!(promoted["jobs"], 30);
         assert_eq!(promoted["by"], device_of_test_home());
     }
 
@@ -6782,14 +6782,14 @@ mod tests {
         );
         let e = got.unwrap_err();
         assert_eq!(e.code, 3);
-        assert!(e.stderr.contains("needs 8 more scanned jobs"));
+        assert!(e.stderr.contains("needs 18 more scanned jobs"));
         assert!(asked.is_empty());
     }
 
     #[test]
     fn tty_not_held() {
         let board = held_board(
-            20,
+            30,
             "2026-10-23T10:00:00Z",
             &format!(
                 r#", "autonomy": {{"restored": {{"alpha/visible": "{}"}}}}"#,
@@ -6810,7 +6810,7 @@ mod tests {
         let at = format_stamp(unix_now() - 20 * 86_400);
         let until = format_stamp(unix_now() - 6 * 86_400);
         let board = held_board(
-            20,
+            30,
             "2026-10-23T10:00:00Z",
             &format!(
                 r#", "autonomy": {{"promoted": {{"alpha/visible": {{"at": "{at}", "until": "{until}"}}}}}}"#
@@ -6832,7 +6832,7 @@ mod tests {
 
     #[test]
     fn tty_prompt_refusals() {
-        let board = held_board(20, "2026-10-23T10:00:00Z", "");
+        let board = held_board(30, "2026-10-23T10:00:00Z", "");
         let (got, asked, puts) = run_autonomy(
             "tty-prompt",
             vec![ok(ALPHA), ok(&board)],
@@ -6844,8 +6844,8 @@ mod tests {
 
     #[test]
     fn tty_gate_rechecked_inside_write() {
-        let good = held_board(20, "2026-10-23T10:00:00Z", "");
-        let recent = held_board(20, "2999-01-01T00:00:00Z", "");
+        let good = held_board(30, "2026-10-23T10:00:00Z", "");
+        let recent = held_board(30, "2999-01-01T00:00:00Z", "");
         let (got, asked, puts) = run_autonomy(
             "tty-recheck",
             vec![ok(ALPHA), ok(&good), ok(&recent)],
@@ -6858,7 +6858,7 @@ mod tests {
     #[test]
     fn tty_malformed_promoted_map() {
         let board = held_board(
-            20,
+            30,
             "2026-10-23T10:00:00Z",
             r#", "autonomy": {"promoted": {"alpha/internal": {"at": "x"}}}"#,
         );
