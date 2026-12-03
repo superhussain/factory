@@ -9377,7 +9377,7 @@ function showSnoozeErr(text) {
 
 $('snooze-cancel').addEventListener('click', dismissSnoozeDialog);
 $('snooze-dlg').addEventListener('cancel', (e) => { e.preventDefault(); dismissSnoozeDialog(); });
-for (const type of ['input', 'change']) $('snooze-form').addEventListener(type, () => { if (snoozeDialog) snoozeDialogBar(); });
+for (const type of ['input', 'change']) $('snooze-form').addEventListener(type, () => { if (snoozeDialog) { showSnoozeErr(''); snoozeDialogBar(); } });
 $('snooze-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const d = snoozeDialog;

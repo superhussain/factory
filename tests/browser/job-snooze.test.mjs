@@ -232,6 +232,8 @@ test("job snooze", { timeout: 180000 }, async (t) => {
         [true, false, BAD_TEXT],
       );
       assert.equal("snooze" in (await boardJob("042-sample-export")), false);
+      await page.type("#snooze-dlg textarea", "!");
+      assert.equal(await page.$eval("#snooze-err", (el) => el.hidden), true);
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => !document.getElementById("snooze-dlg").open, wait);
       assert.equal(await page.evaluate(() => document.activeElement.id), "d-actions");
