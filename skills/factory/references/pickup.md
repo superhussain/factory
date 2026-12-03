@@ -194,10 +194,12 @@ Each run, in order:
   on another server, absent from `paseo ls`, or no link, launches as before. A failed send
   to an `idle` agent releases any claim this pass made and the next run retries. A failed
   send to a `closed` agent launches a new session. Sends do not count against `--limit`.
-  Pickup sends once per claim. When the job's agents already hold an `orchestrator` row with
-  `delivery` `sent`, the claim tag and this agent's link, pickup prints
-  `skip <id> <project>: recover already sent to agent <agent> session <tag>` and sends
-  nothing, dry run or not. The idle nudge takes over an agent that stays quiet.
+  Pickup sends once per claim, and the marker applies only for an idle agent. When the
+  job's agents already hold an `orchestrator` row with `delivery` `sent`, the claim tag and
+  this agent's link, pickup prints
+  `skip <id> <project>: recover already sent to agent <agent> session <tag>` for an `idle`
+  agent and sends nothing, dry run or not. A `closed` agent is sent again, and a failed
+  send launches a new session. The idle nudge takes over an agent that stays quiet.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
   resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
   the `workspaceId` from `paseo ls -a -g --json` of the linked agent, when that agent is
@@ -507,6 +509,14 @@ daemon is the host's only pickup scheduler and no pickup timer exists.
   begin at least 30 s apart. It reads `paseo ls` at start and after a pass that
   launched, then every 15 s while a factory agent runs, backing off to every 60 s
   while nothing changes, and not at all once none runs.
+- On each board change the daemon also starts `factory pickup --actions` at
+  once, even while a full pass runs. It runs the halt check, the board read,
+  priority nudges, babysit, resolve, approved sends and launches of board-action
+  rows, and skips upkeep. One runs at a time, and a change that lands during one
+  starts one more after it. The day log shows
+  `pickup actions (changed board.json)` and `pickup actions exited <code>`. A
+  pass and an `--actions` run take `<home>/logs/daemon/actions.lock` before
+  acting on the board.
 - While the daemon cannot reach `/events/host`, it still runs a pass at start
   and then every 5 minutes. The 5-minute pass covers stale
   claims, takeover, `not before` schedules, retro and outcomes stamps and orphan
@@ -764,6 +774,7 @@ Numbers use `,` thousands separators. The last three lines go to stderr. A real 
 - Candidates are grouped by repo. Each repo gets one `gh api graphql` call that reads `state` for up to 100 pull requests in board order. With more, it prints `pickup syncs the first 100 of <n> pull requests in <repo>` on stderr.
 - When the call fails, it prints `pickup skips the PR sync for <repo>: <why>` on stderr and the run goes on: gh is not installed, timed out after 60 seconds, exited non-zero (check `gh auth status`), or returned no repository (check the project file's `repo` and `gh auth status`). A non-zero exit whose answer still holds `data.repository` syncs the pull requests that resolved.
 - `MERGED`: the pass's board write moves the job to `merged`, sets the note to `merged on GitHub` and `github = {merged, head}`, with `github.head` the PR's `headRefOid`, and removes `needs`, `automerge`, `babysit` and `claim`. It prints `synced <id> <project>: merged on GitHub`. The close cleanup then runs `cleanup` on each host that holds the worktree or branch, as for a closed job.
+- Close-out of a merge: right after each `synced` line for a merge, pickup runs feature.md steps 9 and 10 without an agent's judgment. It also runs after the idle PR check's merge. When `decision.md` already has a `## Follow-ups` line, it skips the queuing. Otherwise it reads the `### Left open` bullets of `build.md`'s last run and the `### Follow-up` bullets of each final-round review whose verdict is not `SKIPPED`, drops exact duplicates, and queues them as one backlog line, `<slug>: Triage the open items <id> left when a person merged PR #<n> (follow-up-of <id>)`, whose context lists each item with its source file. It prints `queued <k> open items of <id> <project> as one follow-up`, or `open items of <id> <project> already queued` when the backlog holds the line. It appends `## Follow-ups` to `decision.md` as an Item, Source and Outcome table, or `None.` with no open items, and writes nothing when `decision.md` is missing. A failure prints `pickup could not queue the open items of <id>: exit <code>; queue them as feature.md step 9 says` on stderr and is not retried. When this host has the job's transcripts, it then records usage and pushes the audit. A dry run does none of this.
 - `CLOSED`: the pass's board write queues `close = {reason: "PR closed on GitHub", at, via: "github"}` and removes `babysit`. It prints `synced <id> <project>: PR closed on GitHub`. The close pass in the same run closes the job without calling `gh pr`, and `decision.md` starts `CLOSED: PR closed on GitHub` and says GitHub reported the close.
 - The pass puts every row it syncs in one run into a single board write. That write re-checks every candidate condition and the same `pr` for each row, so a second host that read the same state writes nothing for it.
 - An open PR, or one GitHub does not return, changes nothing and prints nothing.
