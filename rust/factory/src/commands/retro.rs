@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read};
@@ -1639,7 +1639,7 @@ fn fixes(get: &mut Get) -> Res<Vec<Value>> {
 /// Pull every host's digest for the last days into <home>/retro/<run>/ for the retro agent.
 fn aggregate(days: i64) -> Res<()> {
     let home = factory_home()?;
-    let summary = aggregate_in(&home, &local_today(), &run_name(), days, &mut |p, ok| {
+    let summary = aggregate_in(&home, &utc_today(), &run_name(), days, &mut |p, ok| {
         api(&home, "GET", p, None, ok, &[])
     })?;
     println!("{summary}");
@@ -1815,18 +1815,28 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         rows.iter().for_each(|r| sum_into(&mut out, r.get(key)));
         out
     };
-    let mut rounds = Map::new();
-    for row in &rows {
-        if row.get("review_round_max").is_some_and(is_int) {
-            count(&mut rounds, py_str(&row["review_round_max"]));
-        }
-    }
     let context = |r: &Value, f: &str| int_of(dict_of(r.get("context")).and_then(|c| c.get(f)));
     // Context medians cover factory job sessions; ad-hoc sessions run on a person's own profile.
     let job_rows: Vec<&Value> = rows
         .iter()
         .filter(|r| r["job"] != json!("ad-hoc"))
         .collect();
+    // One count per job at its highest round, so a job resumed in several sessions counts once.
+    let mut highest = BTreeMap::<String, i64>::new();
+    for row in &job_rows {
+        if let Some(n) = row
+            .get("review_round_max")
+            .filter(|v| is_int(v))
+            .and_then(Value::as_i64)
+        {
+            let top = highest.entry(py_str(&row["job"])).or_insert(n);
+            *top = (*top).max(n);
+        }
+    }
+    let mut rounds = Map::new();
+    for n in highest.values() {
+        count(&mut rounds, n.to_string());
+    }
     let first_turns: Vec<i64> = job_rows
         .iter()
         .map(|r| context(r, "first_turn"))
@@ -3909,6 +3919,11 @@ fn local_today() -> String {
     format_stamp(now + crate::commands::pickup::local_offset(now))[..10].to_string()
 }
 
+/// Today's UTC date, the basis the digest's `human_days` keys use.
+fn utc_today() -> String {
+    format_stamp(unix_now())[..10].to_string()
+}
+
 /// A new run name: the UTC stamp, then 6 random hex digits.
 fn run_name() -> String {
     let stamp = format_stamp(unix_now()).replace(['-', ':'], "");
@@ -5402,7 +5417,7 @@ mod tests {
                 "repeated_cmds": [{"text": "ls <path>", "count": 9, "sessions": three}],
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
-                "review_rounds": {"1": 2}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
+                "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
                 "interrupts": 0,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
@@ -5429,6 +5444,23 @@ mod tests {
         assert_eq!(agg["human_msgs"], 5);
         assert_eq!(agg["hosts"]["host-a"]["sessions"], 1);
         assert_eq!(printed["sessions"], 1);
+    }
+
+    #[test]
+    fn review_rounds_per_job() {
+        const S4: &str = "3ae1fc86-0000-4000-8000-000000000004";
+        let rows = lines(&[
+            digest_row("host-a", S1, "1017", json!({"review_round_max": 1})),
+            digest_row("host-a", S2, "1017", json!({"review_round_max": 3})),
+            digest_row("host-a", S3, "1018", json!({"review_round_max": 3})),
+            digest_row("host-a", S4, "ad-hoc", json!({"review_round_max": 3})),
+        ]);
+        let (_, agg) = aggregate_of(
+            "rounds-per-job",
+            &window(7, &[(0, vec![("host-a", rows)])]),
+            7,
+        );
+        assert_eq!(agg["review_rounds"], json!({"3": 2}));
     }
 
     #[test]
@@ -6514,6 +6546,12 @@ mod tests {
         assert_eq!(run.len(), 23);
         assert_eq!(&run[8..9], "T");
         assert_eq!(&run[15..17], "Z-");
+    }
+
+    // Catches a local-date bug only when TZ is set far from UTC, as in TZ=Pacific/Kiritimati.
+    #[test]
+    fn utc_today_matches_the_digest_key_basis() {
+        assert_eq!(utc_today(), format_stamp(unix_now())[..10].to_string());
     }
 
     #[test]
