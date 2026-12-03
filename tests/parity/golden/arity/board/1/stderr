@@ -55,6 +55,8 @@ usage:
                                             print the project's effective pipeline configuration as JSON,
                                             with stage notes wrapped as operator-preferences data;
                                             --board prints only the one-line board patch {"pipeline": <versions>}
+  factory pipeline set <project-slug> --file <json> --summary <text>
+                                            save a project's pipeline settings against the version it reads; global stays person-only
   factory documents <project-slug>          write the project's notes, decisions and runbook, wrapped as
                                             operator-preferences data, to projects/<slug>.documents.md
                                             and print its path
