@@ -3082,7 +3082,8 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-lesson-1280", 1280, 900, "light", openInboxLesson);
     await view("inbox-lesson-390", 390, 844, "dark", openInboxLesson);
-    const openInboxTriage = async (page) => {
+    // The after side opens the row's full reason.
+    const openInboxTriage = async (page, side) => {
       await page.evaluate(() => {
         location.hash = "#/inbox";
       });
@@ -3093,12 +3094,13 @@ async function capture(outdir, referencePath) {
             t.textContent.includes("Synthetic follow-on slice"),
           ),
       );
-      await page.evaluate(() =>
-        [...document.querySelectorAll("#inbox-list .inbox-title")]
+      await page.evaluate((open) => {
+        const row = [...document.querySelectorAll("#inbox-list .inbox-title")]
           .find((t) => t.textContent.includes("Synthetic follow-on slice"))
-          .closest("li")
-          .scrollIntoView({ block: "center" }),
-      );
+          .closest("li");
+        if (open) row.querySelector(".inbox-why-full > summary").click();
+        row.scrollIntoView({ block: "center" });
+      }, side === "after");
     };
     await view("inbox-triage-1280", 1280, 900, "light", openInboxTriage);
     await view("inbox-triage-390", 390, 844, "dark", openInboxTriage);
