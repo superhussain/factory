@@ -1386,7 +1386,8 @@ pub(crate) fn save_patch(
 ) -> Result<Option<String>, String> {
     let wt_text = wt.to_string_lossy();
     let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
-    if git_in(&["status", "--porcelain"])?.is_empty() {
+    let status = git_in(&["status", "--porcelain"])?;
+    if status.lines().all(crate::commands::ops::is_context_scratch) {
         return Ok(None);
     }
     let head =
@@ -1414,7 +1415,8 @@ pub(crate) fn save_patch(
     options.open(&file).map_err(|e| os_error(&e, Some(&file)))?;
     let file_text = file.to_string_lossy();
     let checked = (|| {
-        git_in(&["add", "-A"])?;
+        git_in(&["add", "-u"])?;
+        git_in(&["add", "-A", "--", ".", ":(exclude).context"])?;
         git_in(&[
             "diff",
             "--cached",
@@ -1485,7 +1487,15 @@ fn cleanup_all_jobs(
         let mut not_reset = None;
         if alive.as_ref().is_some_and(Vec::is_empty) {
             match save_patch(home, &project, &job_id, &wt) {
-                Ok(None) => {}
+                Ok(None) => {
+                    let wt_text = wt.to_string_lossy();
+                    not_reset = first_error(
+                        &wt_text,
+                        &["clean", "-fdq", "--", ".context"],
+                        Some(git_timeout()),
+                    )
+                    .map(|reason| format!("scratch not removed: {reason}"));
+                }
                 Ok(Some(entry)) => {
                     saved.push(entry);
                     let wt_text = wt.to_string_lossy();
@@ -2511,6 +2521,43 @@ mod tests {
         assert_eq!(
             fs::read_to_string(restore.join("untracked.txt")).unwrap(),
             "keep me\n"
+        );
+    }
+
+    #[test]
+    fn save_patch_skips_context() {
+        let t = Checkout::new("wt-save-context");
+        fs::create_dir(t.wt.join(".context")).unwrap();
+        fs::write(t.wt.join(".context/tracked.md"), "tracked\n").unwrap();
+        sh_git(&t.wt, &["add", ".context/tracked.md"]);
+        sh_git(&t.wt, &["commit", "-q", "-m", "tracked"]);
+        fs::write(t.wt.join(".context/scratch.md"), "scratch\n").unwrap();
+        assert_eq!(save_patch(&t.home, "sample", "001-test", &t.wt), Ok(None));
+        let patch = |entry: String| {
+            let file = entry.split(" applies to ").next().unwrap().to_string();
+            let text = fs::read_to_string(&file).unwrap();
+            fs::remove_file(file).unwrap();
+            text
+        };
+        fs::write(t.wt.join("notes.txt"), "notes\n").unwrap();
+        let text = patch(
+            save_patch(&t.home, "sample", "001-test", &t.wt)
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(
+            text.contains("notes.txt") && !text.contains(".context/"),
+            "{text}"
+        );
+        fs::write(t.wt.join(".context/tracked.md"), "changed\n").unwrap();
+        let text = patch(
+            save_patch(&t.home, "sample", "001-test", &t.wt)
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(
+            text.contains(".context/tracked.md") && !text.contains("scratch.md"),
+            "{text}"
         );
     }
 

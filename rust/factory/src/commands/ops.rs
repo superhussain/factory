@@ -647,7 +647,7 @@ fn early_reason(session: bool, paseo: Option<&Path>) -> Option<&'static str> {
 const SCRATCH: &str = ".context/";
 
 /// Whether a porcelain line is untracked scratch under the worktree's .context/ folder.
-fn is_context_scratch(line: &str) -> bool {
+pub(crate) fn is_context_scratch(line: &str) -> bool {
     line.strip_prefix("?? ")
         .is_some_and(|path| path.strip_prefix('"').unwrap_or(path).starts_with(SCRATCH))
 }
