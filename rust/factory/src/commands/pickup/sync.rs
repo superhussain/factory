@@ -45,6 +45,14 @@ pub(super) fn pr_states(
     crate::commands::checks::pr_states(repo, numbers, device)
 }
 
+pub(super) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res<bool> {
+    #[cfg(test)]
+    if let Some(f) = fake!(backlog_add) {
+        return f(home, item, context);
+    }
+    crate::commands::intake::backlog_add(home, item, context)
+}
+
 /// The board patch for a job whose pull request GitHub reports merged, or else closed.
 pub(super) fn pr_sync_patch(merged: bool, head: &Value) -> Value {
     if merged {

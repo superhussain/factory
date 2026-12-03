@@ -269,6 +269,7 @@ pub(super) fn request(
             assert_eq!(ok_codes, &[200, 404, 409]);
             ok(status, &text)
         }
+        _ if method == "GET" && path.starts_with("/api/jobs/") => ok(404, ""),
         _ => panic!("unexpected request {method} {path}"),
     }
 }
@@ -6497,7 +6498,7 @@ mod backpressure_test {
     }
 }
 
-/// decision.md files the faked Worker keeps, with the CAS condition of each write.
+/// Job files the faked Worker keeps, with the CAS condition of each write.
 pub(super) struct Files {
     pub files: Rc<RefCell<HashMap<String, String>>>,
     pub conditions: Rc<RefCell<Vec<Vec<(String, String)>>>>,
@@ -6512,7 +6513,7 @@ impl Files {
         let (files, conditions, state) = (f.files.clone(), f.conditions.clone(), fx.state.clone());
         let calls = Rc::downgrade(&state);
         let fake_api: Api = Rc::new(move |_, method, path, body, ok_codes, headers| {
-            if !path.ends_with("/decision.md") {
+            if !path.starts_with("/api/jobs/") {
                 return request(&state, method, path, body, ok_codes, headers);
             }
             if let Some(s) = calls.upgrade() {
