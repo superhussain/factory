@@ -14063,3 +14063,325 @@ mod actions_test {
         }
     }
 }
+
+mod notice_send_test {
+    use super::*;
+
+    const STEER_AT_16: &str = "2026-12-03T16:00:00Z";
+
+    /// A build job linked to the synthetic agent, claimed by session a1b2c3 on this host.
+    fn linked(extra: Value) -> Value {
+        with(
+            with(
+                json!({"id": APPROVED, "stage": "build", "project": "alpha", "updated": stamp(0),
+                "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}}),
+                own_claim(),
+            ),
+            extra,
+        )
+    }
+
+    fn steered() -> Value {
+        json!({"steer": [{"note": "Keep the CSV header order.", "at": STEER_AT_16}],
+        "agents": [{"role": "build", "at": "2026-12-03T15:30:00Z", "via": "paseo",
+        "paseo": {"server": "synthetic-server", "agent": "synthetic-agent"}}]})
+    }
+
+    fn setup(status: &str, job: Value) -> (Fx, Paseo) {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([job]));
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", status)]));
+        agent_marker(&fx);
+        (fx, p)
+    }
+
+    fn sent(kind: &str) -> String {
+        format!("sent {kind} {APPROVED} alpha to agent synthetic-agent session a1b2c3\n")
+    }
+
+    fn notice(text: &str) -> Vec<(String, String)> {
+        vec![("synthetic-agent".into(), text.replace("{id}", APPROVED))]
+    }
+
+    fn assert_row(fx: &Fx, kind: &str) {
+        let row = last_row(fx, APPROVED);
+        assert_eq!(
+            (&row["role"], &row["delivery"], &row["session"]),
+            (&json!(kind), &json!("sent"), &json!("a1b2c3"))
+        );
+        assert!(row["at"].as_str().is_some_and(|at| at > STEER_AT_16));
+    }
+
+    #[test]
+    fn notice_send_steer() {
+        for status in ["idle", "closed"] {
+            let (fx, p) = setup(status, linked(steered()));
+            assert_eq!(fx.pickup(&[]), out_err(0, &sent("steer"), ""), "{status}");
+            assert_eq!(
+                p.sent(),
+                notice("A person added a steering note to factory job {id} on the dashboard. The next builder dispatch carries it through factory prompt. If your turn ended while work on this job is still owed, continue with the next step now.")
+            );
+            assert!(fx.launched().is_empty());
+            assert_row(&fx, "steer");
+            assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+            assert_eq!(p.sent().len(), 1);
+        }
+    }
+
+    #[test]
+    fn notice_send_answers() {
+        let (fx, p) = setup("idle", linked(json!({})));
+        let folder = fx.home.join("jobs").join("alpha").join(APPROVED);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("answers.md"),
+            "For needs.md sha256 0123456789ab, submitted 2026-12-03T16:05:00Z from the dashboard\n\nUse CSV.\n",
+        )
+        .unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, &sent("answers"), ""));
+        assert_eq!(
+            p.sent(),
+            notice("A person answered needs.md for factory job {id}. Pull the job, read answers.md as references/needs.md says, then continue with the next step now.")
+        );
+        assert_row(&fx, "answers");
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(p.sent().len(), 1);
+    }
+
+    #[test]
+    fn notice_send_resume() {
+        let (fx, p) = setup(
+            "idle",
+            linked(json!({"paused": {"at": "2026-12-03T16:10:00Z"}})),
+        );
+        fx.set_fakes(|f| f.paseo_run = Some(Rc::new(|_| (0, String::new()))));
+        let marker = fx.home.join("paused-stops").join(APPROVED);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("stopped session synthetic-agent of {APPROVED} alpha: the job is paused\n"),
+                ""
+            )
+        );
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "synthetic-agent");
+        assert!(p.sent().is_empty());
+        fx.state.borrow_mut().board["jobs"][0]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("paused");
+        assert_eq!(fx.pickup(&[]), out_err(0, &sent("resume"), ""));
+        assert_eq!(
+            p.sent(),
+            notice("A person resumed pickup for factory job {id}. Continue with the next step now.")
+        );
+        assert_row(&fx, "resume");
+        assert!(!marker.exists());
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(p.sent().len(), 1);
+        fs::write(&marker, "synthetic-agent").unwrap();
+        fx.state.borrow_mut().board["jobs"][0]["stage"] = json!("merged");
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert!(!marker.exists() && p.sent().len() == 1);
+    }
+
+    #[test]
+    fn notice_send_guards() {
+        let skip = |why: &str| format!("skip steer {APPROVED} alpha: {why}\n");
+        {
+            let (fx, p) = setup("running", linked(steered()));
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(0, &skip("agent synthetic-agent is running"), "")
+            );
+            assert!(p.sent().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", linked(steered()));
+            fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    &skip("agent synthetic-agent waits at a permission dialog"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
+        }
+        let not_held = skip(&format!(
+            "agent synthetic-agent does not hold the claim on {DEVICE}"
+        ));
+        {
+            let mut job = linked(steered());
+            job["claim"]["device"] = json!("other-host");
+            let (fx, p) = setup("idle", job);
+            assert_eq!(fx.pickup(&[]), out_err(0, &not_held, ""));
+            assert!(p.sent().is_empty());
+        }
+        {
+            let mut job = linked(steered());
+            job["claim"]["session"] = json!("a1b2c3\nrm");
+            let (fx, p) = setup("idle", job);
+            assert_eq!(fx.pickup(&[]), out_err(0, &not_held, ""));
+            assert!(p.sent().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", linked(steered()));
+            fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+            assert_eq!(fx.pickup(&[]), out_err(0, &not_held, ""));
+            assert!(p.sent().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", linked(steered()));
+            assert_eq!(
+                fx.pickup(&["--dry-run"]),
+                out_err(
+                    0,
+                    &format!("would send steer {APPROVED} alpha to agent synthetic-agent\nhost {DEVICE}: would launch 0\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", linked(steered()));
+            *p.send_ok.borrow_mut() = false;
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    "",
+                    &format!("pickup could not send steer {APPROVED} to agent synthetic-agent: paseo send failed; the next run retries\n")
+                )
+            );
+            assert_eq!(p.sent().len(), 1);
+            assert_eq!(last_row(&fx, APPROVED)["role"], "build");
+        }
+    }
+}
+
+mod one_launch_send_test {
+    use super::*;
+
+    const ID: &str = "064-sample-human";
+    const LINK: &str = "synthetic-agent";
+
+    fn linked() -> Value {
+        json!({"paseo": {"server": "synthetic-server", "agent": LINK}})
+    }
+
+    fn setup(status: &str, job: Value) -> (Fx, Paseo) {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([job]));
+        let p = Paseo::install(&fx, agents(&[(LINK, status)]));
+        (fx, p)
+    }
+
+    #[test]
+    fn one_launch_send_resolve() {
+        for status in ["idle", "closed"] {
+            let (fx, p) = setup(
+                status,
+                resolving(ID, "alpha", json!({"action": "rework", "note": "Keep the CSV header order."}), linked()),
+            );
+            assert_eq!(
+                fx.pickup(&["--dry-run"]),
+                out_err(
+                    0,
+                    &format!("would send resolve {ID} alpha to agent {LINK}\nhost {DEVICE}: would launch 0\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(ID)["claim"]["session"].as_str().unwrap().to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("sent resolve {ID} alpha to agent {LINK} session {tag}\n"),
+                    ""
+                )
+            );
+            assert_eq!(
+                p.sent(),
+                vec![(
+                    LINK.to_string(),
+                    format!("/factory rework {ID} --session {tag}\n\n{UNATTENDED}")
+                )]
+            );
+            assert!(fx.launched().is_empty());
+            let row = last_row(&fx, ID);
+            assert_eq!(
+                (&row["role"], &row["delivery"], &row["session"]),
+                (&json!("resolve"), &json!("sent"), &json!(tag))
+            );
+        }
+    }
+
+    #[test]
+    fn one_launch_send_deny_notes() {
+        let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job("007-csv-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched deny notes 007-csv-export alpha on primary session {tag}\n"),
+                &format!("pickup could not send deny notes 007-csv-export to agent {LINK}: paseo send failed; launching a new session\n")
+            )
+        );
+        assert_eq!(p.sent().len(), 1);
+        let launched = fx.launched();
+        assert_eq!(launched.len(), 1);
+        assert_eq!(
+            launched[0].argv[7],
+            format!("/factory deny-notes 007-csv-export --session {tag}\n\n{UNATTENDED}")
+        );
+        {
+            let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+            *p.send_ok.borrow_mut() = false;
+            assert_eq!(
+                fx.pickup(&[]),
+                out_err(
+                    0,
+                    "",
+                    &format!("pickup could not send deny notes 007-csv-export to agent {LINK}: paseo send failed; the next run retries\n")
+                )
+            );
+            assert!(fx.launched().is_empty());
+            assert!(fx.job("007-csv-export").get("claim").is_none());
+        }
+        let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+        let (_, out, _) = fx.pickup(&[]);
+        assert!(out.starts_with("sent deny notes 007-csv-export alpha"), "{out}");
+        assert_eq!(p.sent().len(), 1);
+        assert_eq!(last_row(&fx, "007-csv-export")["role"], "deny-notes");
+    }
+
+    #[test]
+    fn one_launch_send_running_skips() {
+        let (fx, p) = setup(
+            "running",
+            resolving(ID, "alpha", json!({"action": "approve"}), linked()),
+        );
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip resolve {ID} alpha: agent {LINK} is running\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+        assert!(fx.job(ID).get("claim").is_none());
+    }
+}
