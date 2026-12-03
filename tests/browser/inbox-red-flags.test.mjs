@@ -36,6 +36,11 @@ const R3 = row(["force-push"], "git push --force origin factory/1017-add-x", {
   ack: { by: "person@example.test", at: "2026-12-02T11:00:00Z" },
 });
 const R4 = row(["sudo"], "sudo x", { time: "2026-12-02T10:12:00Z" });
+const R5 = row(["no-verify"], "git push --no-verify origin factory/0990-sample-gone", {
+  job: "0990-sample-gone",
+  time: "2026-12-02T10:11:00Z",
+  severity: "high",
+});
 const ROWS = [R1, R2, R3, R4];
 const ACKED = [
   { ...R1, ack: { by: "person@example.test", at: "2026-12-02T12:00:00Z" } },
@@ -170,6 +175,14 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
           fullPage: true,
         });
         await page.browserContext().close();
+        const archived = await openPage({ list: [R1, R5] });
+        await rowOf(archived.page, "no-verify in 0990-sample-gone");
+        await rowOf(archived.page, "Recover the sample host");
+        await archived.page.screenshot({
+          path: `${SHOTS}/before-inbox-red-flag-archived-desktop.png`,
+          fullPage: true,
+        });
+        await archived.page.browserContext().close();
       });
 
     const it = (name, fn) => t.test(name, { skip: BEFORE }, fn);
@@ -274,6 +287,29 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
         await page.evaluate(() => document.activeElement.closest("#audit-flags-rows") !== null),
         true,
       );
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("archived job shows Archived", async () => {
+      const { page, errors } = await openPage({ list: [R1, R5] });
+      await rowOf(page, "Recover the sample host");
+      const flag = await rowOf(page, "no-verify in 0990-sample-gone");
+      const actions = (el) =>
+        el.$$eval(".inbox-actions > *", (els) =>
+          els.map((e) => [e.tagName, e.textContent, e.className, e.title]),
+        );
+      assert.deepEqual(await actions(flag), [
+        ["BUTTON", "Acknowledge", "btn primary", ""],
+        ["SPAN", "Archived", "chip retro-chip is-archived", "This job has left the board."],
+      ]);
+      assert.equal(await flag.$("a.btn"), null);
+      assert.deepEqual((await actions(await rowOf(page, FLAG)))[1], ["A", "Open job", "btn", ""]);
+      if (SHOTS)
+        await page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-archived-desktop.png`,
+          fullPage: true,
+        });
       assert.deepEqual(errors, []);
       await page.browserContext().close();
     });
