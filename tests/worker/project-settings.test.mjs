@@ -348,6 +348,7 @@ test("dashboard allowlist names every project frontmatter error", async () => {
     "invalid project buildkite_org",
     "invalid project auto_babysit",
     "invalid project weekly_tokens",
+    "invalid project dev_ports",
   ])
     assert.ok(html.includes(error), error);
   assert.ok(!html.includes("base, and title only"));
