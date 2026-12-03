@@ -265,6 +265,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   #inbox-list { list-style: none; margin: 0; padding: 0; }
   .inbox-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .inbox-kind { font-size: 11px; font-weight: 600; }
+  .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
+  .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
+  .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
   .inbox-answer { grid-column: 2 / -1; margin-top: 12px; }
@@ -4123,6 +4126,19 @@ function inboxBacklogMeta(item, ctx) {
   return [projectName(item)]
     .concat(ctx ? 'Agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
     .concat(isLessonCard(item) ? 'Approve adds the lesson to ' + item.project + '/notes.md. No job starts.' : []);
+}
+
+// The inbox row's triage chip for a stored verdict, or '' when there is none to show.
+function inboxTriageChip(v) {
+  if (!Number.isInteger(v?.threshold)) return '';
+  if (v.confidence === null && v.reason === 'its author recommends deny') {
+    return '<span class="chip inbox-triage deny" title="Triage held this without a model score because its author recommends deny.">Triage: deny, no score</span>';
+  }
+  if (!Number.isInteger(v.confidence) || v.confidence < 0 || v.confidence > 100) return '';
+  const meets = v.confidence >= v.threshold;
+  return '<span class="chip inbox-triage ' + (meets ? 'meets' : 'below') + '" title="' +
+    esc('clef-flash gives a ' + v.confidence + '% chance this can be built without review. The threshold is ' + v.threshold + '%.') + '">' +
+    esc('Triage ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
 }
 
 function renderInboxPage() {
