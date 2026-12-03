@@ -325,6 +325,22 @@ test("an approve whose save loses a race puts the proposal back", async () => {
   );
 });
 
+test("an approve whose save throws puts the proposal back", async () => {
+  const s = await setup();
+  await s.savePipeline("global", { schema: 1, merge: "human" });
+  await s.propose();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    if (key === "pipeline/global.json") throw new Error("R2 down");
+    return put(key, ...rest);
+  };
+  await assert.rejects(s.decide("approve"));
+  assert.deepEqual(
+    (await s.list()).proposals.map((p) => p.id),
+    [ID],
+  );
+});
+
 test("a retry after a save answers saved false and drops the proposal", async () => {
   const s = await setup();
   await s.propose();

@@ -1530,18 +1530,26 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const dropped = await drop();
   if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
-  const saved = await pipelineStore(
-    env,
-    p.scope,
-    new TextEncoder().encode(JSON.stringify(next)),
-    current,
-    cond,
-    { saved_by: principal.email, summary: p.summary, run: p.run },
-  );
-  if (saved.status !== 200) {
-    await proposalsWrite(env, (proposals) => {
+  const restore = () =>
+    proposalsWrite(env, (proposals) => {
       if (!proposals.some((q) => q.id === id)) proposals.push(p);
     });
+  let saved;
+  try {
+    saved = await pipelineStore(
+      env,
+      p.scope,
+      new TextEncoder().encode(JSON.stringify(next)),
+      current,
+      cond,
+      { saved_by: principal.email, summary: p.summary, run: p.run },
+    );
+  } catch (e) {
+    await restore();
+    throw e;
+  }
+  if (saved.status !== 200) {
+    await restore();
     return saved;
   }
   return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
