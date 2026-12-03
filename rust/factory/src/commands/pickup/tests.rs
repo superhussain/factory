@@ -14370,6 +14370,16 @@ mod one_launch_send_test {
             assert!(fx.launched().is_empty());
             assert!(fx.job("007-csv-export").get("claim").is_none());
         }
+        {
+            let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+            *p.send_ok.borrow_mut() = false;
+            fx.set_fakes(|f| f.pick_route = Some(Rc::new(|_| Ok(None))));
+            let (code, out, _) = fx.pickup(&[]);
+            assert_eq!(code, 0);
+            assert!(out.starts_with("no route: "), "{out}");
+            assert!(fx.launched().is_empty());
+            assert!(fx.job("007-csv-export").get("claim").is_none());
+        }
         let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
         let (_, out, _) = fx.pickup(&[]);
         assert!(

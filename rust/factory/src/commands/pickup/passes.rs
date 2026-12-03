@@ -130,6 +130,7 @@ pub(super) fn one_launch_pass(
                     }
                     let Some(route) = pick_route(home)? else {
                         outln!(io, "{}", no_route_line(home)?);
+                        release_pickup_claim(home, id, device, &tag)?;
                         continue;
                     };
                     launch(io, j, &tag, &route)?;
