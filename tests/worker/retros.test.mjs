@@ -267,6 +267,76 @@ test("a malformed record is refused with 400", async () => {
   assert.equal(wrongType.status, 415);
 });
 
+const fix = (over = {}) => ({
+  theme: "orchestrator-polling",
+  title: "Orchestrator polls the round folder",
+  project: "factory",
+  job: "2421-make-round-wait",
+  merged: "2026-11-30T15:00:00Z",
+  ...over,
+});
+const stuck = (over = {}) => ({
+  job: "2421-make-round-wait",
+  merged: "2026-11-30T15:00:00Z",
+  after: 3,
+  ...over,
+});
+
+test("a record may carry fixed rows and did_not_stick findings", async () => {
+  const s = await setup();
+  const body = record({
+    findings: [finding({ did_not_stick: stuck() })],
+    fixed: Array.from({ length: 12 }, () => fix()),
+  });
+  assert.equal((await s.put(body)).status, 200);
+  assert.deepEqual(JSON.parse((await s.send("GET", "/api/retros")).text), [body]);
+  assert.equal((await s.put(record({ fixed: [] }))).status, 200);
+  assert.equal((await s.put(record())).status, 200);
+});
+
+test("malformed fixed rows and did_not_stick are refused with 400", async () => {
+  const s = await setup();
+  const badFixes = [
+    {},
+    Array.from({ length: 13 }, () => fix()),
+    [fix({ theme: "A" })],
+    [fix({ theme: "-polling" })],
+    [fix({ title: "" })],
+    [fix({ title: "x".repeat(81) })],
+    [fix({ project: "no spaces" })],
+    [fix({ job: "two\nlines" })],
+    [fix({ merged: "x".repeat(41) })],
+    [{ ...fix(), extra: 1 }],
+    [{ ...fix(), theme: undefined }],
+  ];
+  for (const fixed of badFixes) {
+    const r = await s.put(record({ fixed }));
+    assert.deepEqual(
+      [r.status, r.text],
+      [400, "fixed: must be a list of 0-12 well-formed fixes"],
+      JSON.stringify(fixed).slice(0, 80),
+    );
+  }
+  const badStuck = [
+    null,
+    stuck({ after: 0 }),
+    stuck({ after: 6 }),
+    stuck({ after: 1.5 }),
+    stuck({ job: "" }),
+    stuck({ merged: "two\nlines" }),
+    { ...stuck(), extra: 1 },
+  ];
+  for (const did_not_stick of badStuck) {
+    const r = await s.put(record({ findings: [finding({ did_not_stick })] }));
+    assert.deepEqual(
+      [r.status, r.text],
+      [400, "findings: an item is malformed"],
+      JSON.stringify(did_not_stick),
+    );
+  }
+  assert.equal([...s.bucket.objects.keys()].filter((k) => k.startsWith("retro-runs/")).length, 0);
+});
+
 test("a body over 64 KiB is refused with 413", async () => {
   const s = await setup();
   const r = await s.put(JSON.stringify(record({ pad: "x".repeat(65536) })));
