@@ -245,11 +245,11 @@ function validateProjectDocument(text) {
   if (lines[0] !== "---" || end < 0) return "project document needs closed --- frontmatter";
   const meta = new Map();
   const fieldsError =
-    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports";
+    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens, dev_ports and ci";
   for (const line of lines.slice(1, end)) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const match =
-      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports):\s*(.*)$/.exec(
+      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports|ci):\s*(.*)$/.exec(
         line,
       );
     if (!match || meta.has(match[1])) return fieldsError;
@@ -267,7 +267,8 @@ function validateProjectDocument(text) {
       (meta.has("buildkite_org") ? 1 : 0) +
       (meta.has("auto_babysit") ? 1 : 0) +
       (meta.has("weekly_tokens") ? 1 : 0) +
-      (meta.has("dev_ports") ? 1 : 0)
+      (meta.has("dev_ports") ? 1 : 0) +
+      (meta.has("ci") ? 1 : 0)
   )
     return fieldsError;
   const repo = meta.get("repo"),
@@ -291,6 +292,7 @@ function validateProjectDocument(text) {
     if (!ports || Number(ports[1]) > Number(ports[2]) || Number(ports[2]) > 65535)
       return "invalid project dev_ports";
   }
+  if (meta.has("ci") && meta.get("ci") !== "none") return "invalid project ci";
   if (
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(base) ||
     base.includes("..") ||
