@@ -12,6 +12,7 @@ import {
   stalePushes,
   stuckPushes,
   validSubscription,
+  waitsOnYou,
 } from "../../worker/push.js";
 
 const b64 = (text) => Buffer.from(text.replace(/\s/g, ""), "base64url");
@@ -167,6 +168,25 @@ test("stalePushes pushes a 24-hour wait once, in its window", () => {
   // The window is after its start and at or before its end.
   assert.equal(stalePushes(jobs, at("05:40")).length, 3);
   assert.equal(stalePushes(jobs, at("06:40")).length, 0);
+});
+
+test("snoozed PRs do not push", () => {
+  const snooze = { until: "2999-01-01T00:00:00Z", at: DAY_BEFORE };
+  const snoozed = row("042-sample-export", "pr-open", {
+    escalated: true,
+    needs: "review and merge PR #44",
+    snooze,
+    updated: DAY_BEFORE,
+  });
+  const ended = { ...snoozed, snooze: { ...snooze, until: "2000-01-01T00:00:00Z" } };
+  const bad = { ...snoozed, snooze: { ...snooze, until: "tomorrow" } };
+  assert.equal(waitsOnYou(snoozed), false);
+  assert.equal(waitsOnYou(ended), true);
+  assert.equal(waitsOnYou(bad), true);
+  assert.equal(waitsOnYou({ ...snoozed, stage: "needs-human" }), true);
+  assert.deepEqual(boardPushes([row("042-sample-export", "build")], [snoozed]), []);
+  assert.deepEqual(stalePushes([snoozed], at("06:17")), []);
+  assert.equal(stalePushes([ended], at("06:17")).length, 1);
 });
 
 test("pushMessage builds the needs, merged and summary payloads", () => {
