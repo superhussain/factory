@@ -245,11 +245,13 @@ function validateProjectDocument(text) {
   if (lines[0] !== "---" || end < 0) return "project document needs closed --- frontmatter";
   const meta = new Map();
   const fieldsError =
-    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit and weekly_tokens";
+    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports";
   for (const line of lines.slice(1, end)) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const match =
-      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens):\s*(.*)$/.exec(line);
+      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports):\s*(.*)$/.exec(
+        line,
+      );
     if (!match || meta.has(match[1])) return fieldsError;
     let value = match[2].trim();
     if (/^["']|["']$/.test(value)) {
@@ -264,7 +266,8 @@ function validateProjectDocument(text) {
       (meta.has("archive") ? 1 : 0) +
       (meta.has("buildkite_org") ? 1 : 0) +
       (meta.has("auto_babysit") ? 1 : 0) +
-      (meta.has("weekly_tokens") ? 1 : 0)
+      (meta.has("weekly_tokens") ? 1 : 0) +
+      (meta.has("dev_ports") ? 1 : 0)
   )
     return fieldsError;
   const repo = meta.get("repo"),
@@ -283,6 +286,11 @@ function validateProjectDocument(text) {
     return "invalid project auto_babysit";
   if (meta.has("weekly_tokens") && !WEEKLY_TOKENS.test(meta.get("weekly_tokens")))
     return "invalid project weekly_tokens";
+  if (meta.has("dev_ports")) {
+    const ports = /^([1-9]\d{0,4})-([1-9]\d{0,4})$/.exec(meta.get("dev_ports"));
+    if (!ports || Number(ports[1]) > Number(ports[2]) || Number(ports[2]) > 65535)
+      return "invalid project dev_ports";
+  }
   if (
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(base) ||
     base.includes("..") ||
