@@ -123,10 +123,11 @@ such as naming a file agents keep searching for. Retro admit sends it to
 
 | Field | Example | Rule |
 | --- | --- | --- |
-| `scope` | `projects/factory` | a `projects/<slug>` key of `pipeline` in `aggregate` whose project is on the autonomy allowlist; never `global` |
+| `scope` | `projects/factory` | a key of `pipeline`. Allowlisted projects save a version. `global` and other projects become an Inbox proposal a person approves |
 | `stage` | `spec` | one of `spec`, `build`, `review`, `approve` |
 | `note` | full new note text | 1 to 2000 characters; line breaks allowed; at most 600 characters changed from the current note |
 | `summary` | `Spec note: name the test file for each criterion` | 1 to 120 characters, one line |
+| `finding` | `1` | optional; the 1-based number of the reply finding this note fixes. The Inbox proposal shows that finding's title. A number outside 1 to the finding count skips the edit |
 
 | Field | Example | Rule |
 | --- | --- | --- |
