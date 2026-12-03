@@ -3,6 +3,7 @@
     "prompts {home}/prompts/sample/001-test"
   ],
   "left": [
-    "branch factory/001-test: not merged into main"
+    "branch factory/001-test: not merged into main",
+    "port: not released (the board is not valid JSON: EOF while parsing an object at line 1 column 1)"
   ]
 }
