@@ -13229,6 +13229,32 @@ mod approved_send_test {
         assert_eq!(env3(&launched[0]), triple("provider-b", "model-b", "high"));
         assert!(launched[0].argv.iter().any(|a| a == "model-b"));
     }
+
+    #[test]
+    fn approved_send_closed_arm_b_limited() {
+        let fx = experiment_fx(Some(EXPERIMENT_LINE));
+        let until = stamp(45);
+        fs::write(
+            fx.home.join("route-limits.json"),
+            json!({"pilot": until}).to_string(),
+        )
+        .unwrap();
+        let mut extra = own_claim();
+        extra["experiment"] = json!({"name": "pilot", "arm": "b"});
+        fx.jobs(json!([approved(extra)]));
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", "closed")]));
+        agent_marker(&fx);
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(
+            (code, out),
+            (
+                0,
+                format!("skip {APPROVED} alpha: experiment pilot limited until {until}\n")
+            )
+        );
+        assert!(fx.launched().is_empty());
+    }
 }
 
 #[test]
