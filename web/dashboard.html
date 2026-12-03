@@ -272,6 +272,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
   .inbox-why-full summary { cursor: pointer; color: var(--accent); }
   .inbox-why-full p { margin: 2px 0 0; }
+  .inbox-why:has(> details[open]) > span:not(.chip) { display: none; }
   @media (pointer: coarse) { .inbox-why-full summary { line-height: 44px; } }
   .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
@@ -4283,8 +4284,9 @@ function renderInboxPage() {
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
   const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
-  // A focused Show the note toggle keeps focus on its own proposal, so Space never lands on Approve.
+  // A focused Show the note or Show the full reason toggle keeps focus on its own row, so Space never lands on Approve.
   const noteId = list.contains(active) && active.matches('.inbox-proposal-note > summary') ? active.parentElement.dataset.id : null;
+  const whyKey = list.contains(active) && active.matches('.inbox-why-full > summary') ? active.parentElement.dataset.key : null;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4294,7 +4296,8 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  const toggle = noteId && [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary');
+  const toggle = noteId ? [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary')
+    : whyKey && [...list.querySelectorAll('.inbox-why-full')].find((d) => d.dataset.key === whyKey)?.querySelector('summary');
   if (toggle) toggle.focus({ preventScroll: true });
   else if (row >= 0) {
     const li = list.children[Math.min(row, list.children.length - 1)];

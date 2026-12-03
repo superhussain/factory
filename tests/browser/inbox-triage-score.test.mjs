@@ -245,6 +245,31 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
       assert.match(opened.key, /^[0-9a-f]{12}$/);
       assert.ok(opened.height > 0);
       assert.deepEqual(await page.evaluate(() => [...whyOpen]), [opened.key]);
+      assert.equal(
+        await page.$eval(".inbox-why > span:not(.chip)", (el) => el.getClientRects().length),
+        0,
+        "the cut reason hides while the full one shows",
+      );
+    });
+
+    await t.test("a redraw keeps focus on the Show the full reason toggle", async () => {
+      const key = await page.$eval(".inbox-why-full", (d) => d.dataset.key);
+      await page.evaluate(() => {
+        inboxHtml = "";
+        renderInboxPage();
+      });
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.activeElement.matches(".inbox-why-full > summary") &&
+            document.activeElement.parentElement.dataset.key,
+        ),
+        key,
+      );
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => whyOpen.size === 0, wait);
+      assert.equal(await page.$eval(".inbox-why-full", (d) => d.open), false);
+      assert.equal(await page.$$eval("[data-inbox-decide]:disabled", (els) => els.length), 0);
     });
 
     await t.test("the chip stays on one line on a phone", async () => {
