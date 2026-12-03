@@ -14355,6 +14355,7 @@ mod one_launch_send_test {
             launched[0].argv[7],
             format!("/factory deny-notes 007-csv-export --session {tag}\n\n{UNATTENDED}")
         );
+        drop(fx);
         {
             let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
             *p.send_ok.borrow_mut() = false;
