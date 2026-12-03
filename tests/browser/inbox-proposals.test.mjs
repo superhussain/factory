@@ -277,6 +277,36 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       },
     );
 
+    await t.test("a redraw keeps focus on an open Show the note toggle", async () => {
+      const { page, errors, decided, state } = await openPage({
+        answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
+      });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      await row.$eval("summary", (s) => s.focus());
+      await page.keyboard.press("Space");
+      assert.equal(await row.$eval("details", (d) => d.open), true);
+      // A poll rereads the list; the other proposal's new summary forces a redraw.
+      state.list = [PROPOSAL, { ...PROJECT_PROPOSAL, summary: "Spec note: renamed" }];
+      await page.evaluate(() => loadProposals());
+      await proposalRow(page, "Spec note: renamed");
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.activeElement.matches(".inbox-proposal-note > summary") &&
+            document.activeElement.parentElement.dataset.id,
+        ),
+        PROPOSAL.id,
+      );
+      await page.keyboard.press("Space");
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        false,
+      );
+      assert.deepEqual(decided, []);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
     await t.test("Right and Left arrows skip proposal rows", async () => {
       const { page } = await openPage();
       await (

@@ -4267,6 +4267,8 @@ function renderInboxPage() {
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
   const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
+  // A focused Show the note toggle keeps focus on its own proposal, so Space never lands on Approve.
+  const noteId = list.contains(active) && active.matches('.inbox-proposal-note > summary') ? active.parentElement.dataset.id : null;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4276,7 +4278,9 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  if (row >= 0) {
+  const toggle = noteId && [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary');
+  if (toggle) toggle.focus({ preventScroll: true });
+  else if (row >= 0) {
     const li = list.children[Math.min(row, list.children.length - 1)];
     const same = li?.querySelectorAll('.inbox-actions .btn')[slot];
     (same && !same.disabled ? same : li?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
