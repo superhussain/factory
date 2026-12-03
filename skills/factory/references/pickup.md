@@ -183,7 +183,8 @@ Each run, in order:
   linked Paseo agent before pickup tries anything else. When that agent is `idle` or
   `closed` on this host's server and holds the job's claim (this host's claim and the marker
   `paseo-claims/<id>/<agent>`), pickup sends `/factory recover <id> --session <claim tag>`
-  with no new claim. An unclaimed approved start with such an agent is claimed under the
+  with no new claim. A claim tag other than six lowercase hex skips the job
+  (`skip <id> <project>: claim session tag is malformed`). An unclaimed approved start with such an agent is claimed under the
   caps and holds as before, then sent with the new tag. Either prints
   `sent <id> <project> to agent <agent> session <tag>`, and a dry run prints
   `would send <id> <project> to agent <agent>`. A `running` agent, a pending permission or a
