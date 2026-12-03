@@ -420,9 +420,8 @@ patch exits non-zero, or when you need a field's meaning.
   commands in `timeout`.
 - Reviewers review read-only (diff, spec, `build.md`, screenshots) and don't start dev
   servers.
-- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It releases a `dev_ports` claim itself;
-  clear any other `port`. It
-  stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
+- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It clears the job's board `port`
+  once the worktree is gone. It stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
   then deletes `factory/<id>` only once it is merged, as [integrations](references/integrations.md) says, and
   prints `{"removed": [...], "left": [...]}`.
   Exit 1 means something was left: a dirty worktree, a process it could not stop,
