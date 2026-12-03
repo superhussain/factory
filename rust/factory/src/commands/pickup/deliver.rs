@@ -107,6 +107,13 @@ pub(super) fn approved_send_pass(
             outln!(io, "skip {id} {project}: claim session tag is malformed");
             continue;
         }
+        if already_sent(j, tag) {
+            outln!(
+                io,
+                "skip {id} {project}: recover already sent to agent {agent} session {tag}"
+            );
+            continue;
+        }
         if dry {
             outln!(io, "would send {id} {project} to agent {agent}");
             continue;
@@ -164,56 +171,40 @@ fn recover_launch(
         outln!(io, "{}", no_route_line(home)?);
         return Ok(());
     };
+    let template = route_launcher(home, &route)?;
+    let (experiment, limited) = load_experiment(home)?;
     let project = get_str(j, "project").unwrap();
+    if let (Some(e), Some(until)) = (&experiment, &limited) {
+        if job_arm(Some(j), Some(e)).as_deref() == Some("b") {
+            outln!(
+                io,
+                "skip {id} {project}: experiment {} limited until {until}",
+                e.name
+            );
+            return Ok(());
+        }
+    }
     let entry = Entry {
         id: id.into(),
         project: project.into(),
         repo_path: lookup(paths, project).unwrap().into(),
         session: tag.into(),
     };
-    let given = Given::new(
-        &entry,
-        route_values(&route),
-        launch_prompt(&format!("/factory recover {id} --session {tag}")),
-    );
-    let argv = launcher_argv(&route_launcher(home, &route)?, &given);
-    let env = launch_env(&given, &route.provider, &route.model);
-    let (ok, detail, log_path, wks) = launch_job(
-        home,
-        &entry,
-        &route.name,
-        &argv,
-        &env,
-        paseo_agent(j).as_deref(),
-    )?;
-    if ok {
-        outln!(
-            io,
-            "launched {id} {project} on {} session {tag}{}",
-            route.name,
-            in_workspace_tail(&wks)
-        );
-        record_launch(
-            io,
-            home,
-            id,
-            delivered(launch_row(&given, &argv, tag), &wks),
-        );
-        return Ok(());
-    }
     let mut release = || release_pickup_claim(home, id, device, tag);
-    launch_failed(
+    launch_entry(
         io,
         home,
-        &route.name,
-        id,
-        &detail.unwrap_or_default(),
-        &log_path,
+        Some(j),
+        &entry,
+        &route,
+        &template,
+        experiment.as_ref(),
+        launch_prompt(&format!("/factory recover {id} --session {tag}")),
+        device,
         &mut release,
         false,
-        false,
-        None,
-    )
+    )?;
+    Ok(())
 }
 
 /// True when a person's board action put this job in pickup's queue.
@@ -263,8 +254,7 @@ fn paseo_rows(args: &[&str]) -> Option<Vec<Value>> {
         .cloned()
 }
 
-/// The job's active Paseo workspace: the linked agent's, else that of the first agent labelled
-/// with the job, or None.
+/// The job's active Paseo workspace, as pick_workspace chooses it from paseo's lists, or None.
 pub(super) fn job_workspace(job_id: &str, linked: Option<&str>) -> Option<String> {
     #[cfg(test)]
     if let Some(f) = fake!(job_workspace) {
@@ -275,6 +265,17 @@ pub(super) fn job_workspace(job_id: &str, linked: Option<&str>) -> Option<String
         .filter_map(|w| w.get("workspaceId").cloned())
         .collect();
     let agents = paseo_rows(&["ls", "-a", "-g", "--json"])?;
+    pick_workspace(job_id, linked, &active, &agents)
+}
+
+/// The workspace to reuse for job_id: the linked agent's when that agent is labelled
+/// factory-job=job_id, else the first labelled agent's, kept only when active lists it.
+pub(super) fn pick_workspace(
+    job_id: &str,
+    linked: Option<&str>,
+    active: &[Value],
+    agents: &[Value],
+) -> Option<String> {
     let workspace_of = |a: &Value| {
         get_str(a, "workspaceId")
             .filter(|w| active.iter().any(|x| x == w))
@@ -283,6 +284,7 @@ pub(super) fn job_workspace(job_id: &str, linked: Option<&str>) -> Option<String
     };
     linked
         .and_then(|l| agents.iter().find(|a| get_str(a, "id") == Some(l)))
+        .filter(|a| a["labels"]["factory-job"] == job_id)
         .and_then(workspace_of)
         .or_else(|| {
             agents
@@ -361,9 +363,27 @@ pub(super) fn in_workspace_tail(wks: &Option<String>) -> String {
         .map_or(String::new(), |w| format!(" in workspace {w}"))
 }
 
+/// The job's Paseo link as an agents row stores it.
+fn paseo_link(job: &Value) -> Value {
+    json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]})
+}
+
+/// True when the job's agents already record recover sent under tag to its linked agent.
+fn already_sent(j: &Value, tag: &str) -> bool {
+    let link = paseo_link(j);
+    j["agents"].as_array().is_some_and(|rows| {
+        rows.iter().any(|r| {
+            r["role"] == "orchestrator"
+                && r["delivery"] == "sent"
+                && r["session"] == tag
+                && r["paseo"] == link
+        })
+    })
+}
+
 /// The agents row for a command sent to the job's own Paseo agent.
 pub(super) fn sent_row(job: &Value, tag: &str, role: &str) -> Value {
-    let link = json!({"server": job["paseo"]["server"], "agent": job["paseo"]["agent"]});
+    let link = paseo_link(job);
     let prior = job
         .get("agents")
         .and_then(Value::as_array)

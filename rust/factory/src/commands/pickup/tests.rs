@@ -12994,6 +12994,34 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_once() {
+        let (fx, p) = setup("idle", own_claim());
+        agent_marker(&fx);
+        let sent = |tag: &str| {
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session {tag}\n"),
+                "",
+            )
+        };
+        let skip = format!(
+            "skip {APPROVED} alpha: recover already sent to agent synthetic-agent session a1b2c3\n"
+        );
+        assert_eq!(fx.pickup(&[]), sent("a1b2c3"));
+        assert_eq!(
+            fx.pickup(&["--dry-run"]),
+            out_err(0, &format!("{skip}host {DEVICE}: would launch 0\n"), "")
+        );
+        assert_eq!(fx.pickup(&[]), out_err(0, &skip, ""));
+        assert_eq!(p.sent().len(), 1);
+        assert!(fx.launched().is_empty());
+        assert_eq!(fx.job(APPROVED)["agents"].as_array().unwrap().len(), 1);
+        fx.state.borrow_mut().board["jobs"][0]["claim"]["session"] = json!("d4e5f6");
+        assert_eq!(fx.pickup(&[]), sent("d4e5f6"));
+        assert_eq!(p.sent().len(), 2);
+    }
+
+    #[test]
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
@@ -13201,6 +13229,106 @@ mod approved_send_test {
             );
         }
     }
+
+    #[test]
+    fn approved_send_closed_backoff() {
+        let (fx, p) = setup("closed", own_claim());
+        agent_marker(&fx);
+        *p.send_ok.borrow_mut() = false;
+        fx.configure("boom", 3, 0);
+        let (code, out, err) = fx.pickup(&[]);
+        let job = fx.job(APPROVED);
+        let until = job["not_before"].as_str().unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!(
+                "released {APPROVED}\nbacked off {APPROVED} until {until} (launch failure 1)\n"
+            )
+        );
+        assert!(
+            err.contains(&format!(
+                "launch of {APPROVED} on primary failed: exit 3; see "
+            )),
+            "{err}"
+        );
+        assert_eq!(job["launch_failure"]["count"], 1);
+        assert!(job.get("claim").is_none());
+    }
+
+    #[test]
+    fn approved_send_closed_arm_b() {
+        let fx = experiment_fx(Some(EXPERIMENT_LINE));
+        let mut extra = own_claim();
+        extra["experiment"] = json!({"name": "pilot", "arm": "b"});
+        fx.jobs(json!([approved(extra)]));
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", "closed")]));
+        agent_marker(&fx);
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(
+            (code, out),
+            (
+                0,
+                format!("launched {APPROVED} alpha on primary session a1b2c3\n")
+            )
+        );
+        let launched = fx.launched();
+        assert_eq!(launched.len(), 1);
+        assert_eq!(env3(&launched[0]), triple("provider-b", "model-b", "high"));
+        assert!(launched[0].argv.iter().any(|a| a == "model-b"));
+    }
+
+    #[test]
+    fn approved_send_closed_arm_b_limited() {
+        let fx = experiment_fx(Some(EXPERIMENT_LINE));
+        let until = stamp(45);
+        fs::write(
+            fx.home.join("route-limits.json"),
+            json!({"pilot": until}).to_string(),
+        )
+        .unwrap();
+        let mut extra = own_claim();
+        extra["experiment"] = json!({"name": "pilot", "arm": "b"});
+        fx.jobs(json!([approved(extra)]));
+        let p = Paseo::install(&fx, agents(&[("synthetic-agent", "closed")]));
+        agent_marker(&fx);
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(
+            (code, out),
+            (
+                0,
+                format!("skip {APPROVED} alpha: experiment pilot limited until {until}\n")
+            )
+        );
+        assert!(fx.launched().is_empty());
+    }
+}
+
+#[test]
+fn pick_workspace_checks_label() {
+    let active = [json!("wks_a"), json!("wks_b")];
+    let agent = |id: &str, wks: &str, label: Option<&str>| {
+        let mut a = json!({"id": id, "workspaceId": wks});
+        if let Some(label) = label {
+            a["labels"] = json!({"factory-job": label});
+        }
+        a
+    };
+    let pick = |linked_label: Option<&str>, other_label: Option<&str>| {
+        let agents = [
+            agent("synthetic-agent", "wks_a", linked_label),
+            agent("other-agent", "wks_b", other_label),
+        ];
+        pick_workspace(APPROVED, Some("synthetic-agent"), &active, &agents)
+    };
+    assert_eq!(
+        pick(Some("999-other"), Some(APPROVED)),
+        Some("wks_b".into())
+    );
+    assert_eq!(pick(Some(APPROVED), Some(APPROVED)), Some("wks_a".into()));
+    assert_eq!(pick(None, None), None);
 }
 
 #[cfg(unix)]

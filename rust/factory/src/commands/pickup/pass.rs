@@ -346,27 +346,10 @@ pub(super) fn pickup_pass(
         .filter(|j| approved_start(j) || moved_here(j, device))
         .map(|j| id_of(j))
         .collect();
-    let (mut experiment, mut exp_limited) = (None, None);
-    // Only an experiment line needs routes.md this early; without one, a host with no routes stays silent.
-    let routes_md = home.join("routes.md");
-    if !jobs.is_empty() && lookup(&meta(&routes_md)?, "experiment").is_some() {
-        let names: Vec<String> = read_routes(home)?.into_iter().map(|r| r.name).collect();
-        let e = read_experiment(home, &names)?.unwrap();
-        let limits = read_limits(home)?;
-        exp_limited = lookup(&limits, &e.name)
-            .filter(|u| *u > now().as_str())
-            .map(String::from);
-        experiment = Some(e);
-    }
-    let job_arm = |j: Option<&Value>| -> Option<String> {
-        let j = j?;
-        let record = j.get("experiment").filter(|r| r.is_object());
-        match record.and_then(|r| get_str(r, "arm")) {
-            Some(arm @ ("a" | "b")) => Some(arm.to_string()),
-            _ => experiment
-                .as_ref()
-                .map(|e| experiment_arm(&id_of(j), e.percent).to_string()),
-        }
+    let (experiment, exp_limited) = if jobs.is_empty() {
+        (None, None)
+    } else {
+        load_experiment(home)?
     };
     let all = jobs_of(&data);
     let base_skip = |j: &Value| -> Res<Option<String>> {
@@ -401,7 +384,7 @@ pub(super) fn pickup_pass(
             return Ok(Some(format!("skip {id} {project}: {}", claimed_by(&c))));
         }
         if let (Some(e), Some(until)) = (&experiment, &exp_limited) {
-            if job_arm(Some(j)).as_deref() == Some("b") {
+            if job_arm(Some(j), experiment.as_ref()).as_deref() == Some("b") {
                 return Ok(Some(format!(
                     "skip {id} {project}: experiment {} limited until {until}",
                     e.name
@@ -491,40 +474,16 @@ pub(super) fn pickup_pass(
         Some(route) => route_launcher(home, route)?,
         None => Vec::new(),
     };
-    let values = |entry: &Entry| {
+    let prompt = |entry: &Entry| {
         let verb = if starts.contains(&entry.id) {
             "recover"
         } else {
             "idea"
         };
-        let route = route.as_ref().unwrap();
-        Given::new(
-            entry,
-            route_values(route),
-            launch_prompt(&format!(
-                "/factory {verb} {} --session {}",
-                entry.id, entry.session
-            )),
-        )
-    };
-    let job_given = |j: Option<&Value>, entry: &Entry| -> (Option<String>, Given) {
-        let mut given = values(entry);
-        let arm = job_arm(j);
-        if arm.as_deref() == Some("b") {
-            let record = j
-                .and_then(|j| j.get("experiment"))
-                .filter(|r| r.is_object() && truthy(r.get("provider")) && truthy(r.get("model")));
-            if let Some(r) = record {
-                given.provider = text_of(r.get("provider"));
-                given.model = text_of(r.get("model"));
-                given.effort = get_str(r, "effort").unwrap_or_default().to_string();
-            } else if let Some(e) = &experiment {
-                given.provider = e.provider.clone();
-                given.model = e.model.clone();
-                given.effort = e.effort.clone().unwrap_or_default();
-            }
-        }
-        (arm, given)
+        launch_prompt(&format!(
+            "/factory {verb} {} --session {}",
+            entry.id, entry.session
+        ))
     };
 
     if dry {
@@ -583,7 +542,13 @@ pub(super) fn pickup_pass(
                         repo_path: lookup(&paths, &slug).unwrap().to_string(),
                         session: "<session>".into(),
                     };
-                    let (arm, given) = job_given(Some(j), &entry);
+                    let (arm, given) = job_given(
+                        Some(j),
+                        &entry,
+                        route.as_ref().unwrap(),
+                        prompt(&entry),
+                        experiment.as_ref(),
+                    );
                     let shown =
                         arm.map_or(String::new(), |a| format!(" arm {a} model {}", given.model));
                     format!(
@@ -671,56 +636,24 @@ pub(super) fn pickup_pass(
                 continue;
             }
         }
-        let (arm, given) = job_given(j, &entry);
-        let argv = launcher_argv(&template, &given);
-        let env = launch_env(&given, &given.provider, &given.model);
-        let linked = j.and_then(paseo_agent);
-        let (ok, detail, log_path, wks) =
-            launch_job(home, &entry, &route.name, &argv, &env, linked.as_deref())?;
-        if ok {
-            outln!(
-                io,
-                "launched {} {} on {} session {}{}",
-                entry.id,
-                entry.project,
-                route.name,
-                entry.session,
-                in_workspace_tail(&wks)
-            );
-            record_launch(
-                io,
-                home,
-                &entry.id,
-                delivered(launch_row(&given, &argv, &entry.session), &wks),
-            );
-            if j.is_some_and(|j| j.get("launch_failure").is_some()) {
-                clear_launch_failure(io, home, &entry.id);
-            }
+        let mut release = || release_claim(home, &entry.id, device, &entry.session).map(|_| None);
+        if launch_entry(
+            io,
+            home,
+            j,
+            &entry,
+            &route,
+            &template,
+            experiment.as_ref(),
+            prompt(&entry),
+            device,
+            &mut release,
+            true,
+        )? {
             launches += 1;
             continue;
         }
-        let b = arm.as_deref() == Some("b") && experiment.is_some();
-        let limit_name = if b {
-            experiment.as_ref().unwrap().name.clone()
-        } else {
-            route.name.clone()
-        };
-        let detail = detail.unwrap_or_default();
-        let reason = launch_reason(&detail);
-        let mut release = || release_claim(home, &entry.id, device, &entry.session).map(|_| None);
-        let mut backoff = || back_off_launch(home, &entry.id, device, &entry.session, &reason);
-        return launch_failed(
-            io,
-            home,
-            &limit_name,
-            &entry.id,
-            &detail,
-            &log_path,
-            &mut release,
-            true,
-            b,
-            Some(&mut backoff),
-        );
+        return Ok(());
     }
     wait_lines(
         io,
@@ -732,6 +665,124 @@ pub(super) fn pickup_pass(
         &limit_reached,
     );
     Ok(())
+}
+
+/// routes.md's experiment and, while it is limited, the time its limit ends; both None without
+/// an experiment line. Only that line reads routes.md, so a host with no routes stays silent.
+pub(super) fn load_experiment(home: &Path) -> Res<(Option<Experiment>, Option<String>)> {
+    if lookup(&meta(&home.join("routes.md"))?, "experiment").is_none() {
+        return Ok((None, None));
+    }
+    let names: Vec<String> = read_routes(home)?.into_iter().map(|r| r.name).collect();
+    let e = read_experiment(home, &names)?.unwrap();
+    let limits = read_limits(home)?;
+    let limited = lookup(&limits, &e.name)
+        .filter(|u| *u > now().as_str())
+        .map(String::from);
+    Ok((Some(e), limited))
+}
+
+/// The job's experiment arm: the one it recorded, else the experiment's split for its id.
+pub(super) fn job_arm(j: Option<&Value>, experiment: Option<&Experiment>) -> Option<String> {
+    let j = j?;
+    let record = j.get("experiment").filter(|r| r.is_object());
+    match record.and_then(|r| get_str(r, "arm")) {
+        Some(arm @ ("a" | "b")) => Some(arm.to_string()),
+        _ => experiment.map(|e| experiment_arm(safe_id(j).unwrap(), e.percent).to_string()),
+    }
+}
+
+/// The job's arm and launcher values: the route's, or on arm b the recorded or experiment triple.
+pub(super) fn job_given(
+    j: Option<&Value>,
+    entry: &Entry,
+    route: &Route,
+    prompt: String,
+    experiment: Option<&Experiment>,
+) -> (Option<String>, Given) {
+    let mut given = Given::new(entry, route_values(route), prompt);
+    let arm = job_arm(j, experiment);
+    if arm.as_deref() == Some("b") {
+        let record = j
+            .and_then(|j| j.get("experiment"))
+            .filter(|r| r.is_object() && truthy(r.get("provider")) && truthy(r.get("model")));
+        if let Some(r) = record {
+            given.provider = text_of(r.get("provider"));
+            given.model = text_of(r.get("model"));
+            given.effort = get_str(r, "effort").unwrap_or_default().to_string();
+        } else if let Some(e) = experiment {
+            given.provider = e.provider.clone();
+            given.model = e.model.clone();
+            given.effort = e.effort.clone().unwrap_or_default();
+        }
+    }
+    (arm, given)
+}
+
+/// Launch entry on route and record it. True when it launched; else launch_failed has handled the
+/// failure, with release on a route limit and a backoff otherwise.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn launch_entry(
+    io: &mut Io,
+    home: &Path,
+    j: Option<&Value>,
+    entry: &Entry,
+    route: &Route,
+    template: &[String],
+    experiment: Option<&Experiment>,
+    prompt: String,
+    device: &str,
+    release: &mut dyn FnMut() -> Res<Parked>,
+    fatal: bool,
+) -> Res<bool> {
+    let (arm, given) = job_given(j, entry, route, prompt, experiment);
+    let argv = launcher_argv(template, &given);
+    let env = launch_env(&given, &given.provider, &given.model);
+    let linked = j.and_then(paseo_agent);
+    let (ok, detail, log_path, wks) =
+        launch_job(home, entry, &route.name, &argv, &env, linked.as_deref())?;
+    if ok {
+        outln!(
+            io,
+            "launched {} {} on {} session {}{}",
+            entry.id,
+            entry.project,
+            route.name,
+            entry.session,
+            in_workspace_tail(&wks)
+        );
+        record_launch(
+            io,
+            home,
+            &entry.id,
+            delivered(launch_row(&given, &argv, &entry.session), &wks),
+        );
+        if j.is_some_and(|j| j.get("launch_failure").is_some()) {
+            clear_launch_failure(io, home, &entry.id);
+        }
+        return Ok(true);
+    }
+    let b = arm.as_deref() == Some("b") && experiment.is_some();
+    let limit_name = match experiment {
+        Some(e) if b => e.name.clone(),
+        _ => route.name.clone(),
+    };
+    let detail = detail.unwrap_or_default();
+    let reason = launch_reason(&detail);
+    let mut backoff = || back_off_launch(home, &entry.id, device, &entry.session, &reason);
+    launch_failed(
+        io,
+        home,
+        &limit_name,
+        &entry.id,
+        &detail,
+        &log_path,
+        release,
+        fatal,
+        b,
+        Some(&mut backoff),
+    )?;
+    Ok(false)
 }
 
 pub(super) fn lookup_count(pairs: &[(String, usize)], key: &str) -> usize {
