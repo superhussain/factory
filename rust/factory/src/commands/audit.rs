@@ -120,30 +120,14 @@ static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
 static AUDIT_SHELL_INPUT: Pattern =
     Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
 static AUDIT_MKTEMP: Pattern = Pattern::new(r"\$\(\s*mktemp\b[^()\n]*\)", Flags::NONE);
-static AUDIT_RM_RECURSIVE: Pattern =
-    Pattern::new(r"-[A-Za-z]*[rR][A-Za-z]*|--recursive", Flags::NONE);
 static AUDIT_VAR_NAME: Pattern = Pattern::new(r"[A-Za-z_]\w*", Flags::NONE);
-/// Words that move the shell or bind a variable outside a plain `NAME=value`, so a scratch check
-/// cannot follow them.
-const AUDIT_SCRATCH_STOP: &[&str] = &[
-    "cd",
-    "pushd",
-    "popd",
-    "read",
-    "for",
-    "select",
-    "declare",
-    "local",
-    "typeset",
-    "readonly",
-    "unset",
-    "let",
-    "getopts",
-    "mapfile",
-    "readarray",
-    "eval",
-    "source",
-    ".",
+/// The first words a scratch-only call may run, besides plain `NAME=literal` assignments.
+const AUDIT_SCRATCH_COMMANDS: &[&str] = &[
+    "rm", "mkdir", "mktemp", "git", "echo", "printf", "cat", "ls", "test", "[", "true", "cd",
+];
+/// The git subcommands a scratch-only call may run.
+const AUDIT_SCRATCH_GIT: &[&str] = &[
+    "init", "config", "add", "commit", "clone", "branch", "worktree", "log", "status", "diff",
 ];
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
@@ -706,8 +690,10 @@ fn audit_simple_commands(text: &str) -> Vec<(&str, bool)> {
 }
 
 /// True when every path the row's risky operations touch sits under a scratch root of job_id.
-/// It fails closed: a relative, `~user`, `..`, brace, glob or unknown `$` target, any `cd`, subshell
-/// or variable binding it cannot follow, or any interpreter heredoc body means false.
+/// It fails closed: a simple command whose first word is outside AUDIT_SCRATCH_COMMANDS, a git
+/// subcommand outside AUDIT_SCRATCH_GIT or with config or a second `-C`, a relative, `~user`, `..`,
+/// brace, glob or unknown `$` target, a subshell, a variable binding it cannot follow, or any
+/// interpreter heredoc body means false.
 fn audit_scratch_only(
     name: &str,
     inp: &Map<String, Value>,
@@ -739,7 +725,9 @@ fn audit_scratch_only(
         return Ok(false);
     }
     let text = AUDIT_MKTEMP.replace_all(&shell, |_| "@MKTEMP@".into());
-    if text.contains(['(', ')', '`']) || text.contains("GIT_DIR") || text.contains("GIT_WORK_TREE")
+    if text.contains(['(', ')', '`'])
+        || text.contains("GIT_")
+        || text.matches("@MKTEMP@").count() > 1
     {
         return Ok(false);
     }
@@ -759,11 +747,39 @@ fn audit_scratch_only(
             if w.matches('\'').count() % 2 == 1 || w.matches('"').count() % 2 == 1 {
                 return Ok(false);
             }
-            let w = w.replace(['\'', '"'], "");
-            if AUDIT_SCRATCH_STOP.contains(&w.as_str()) {
+            words.push(w.replace(['\'', '"'], ""));
+        }
+        let Some(first) = words.first() else {
+            continue;
+        };
+        let assigns = words.iter().all(|w| {
+            w.split_once('=').is_some_and(|(k, v)| {
+                AUDIT_VAR_NAME.is_full(k) && (v == "@MKTEMP@" || !v.contains(['$', '@']))
+            })
+        });
+        if !assigns && !AUDIT_SCRATCH_COMMANDS.contains(&first.as_str()) {
+            return Ok(false);
+        }
+        if first == "git" {
+            let args = &words[1..];
+            let options = args.iter().any(|w| {
+                w == "-c"
+                    || w.starts_with("--config-env")
+                    || w.starts_with("--work-tree")
+                    || w.starts_with("--git-dir")
+            });
+            let mut at = 0;
+            while args.get(at).is_some_and(|w| w.starts_with('-')) {
+                at += if args[at] == "-C" { 2 } else { 1 };
+            }
+            if options
+                || args.iter().filter(|w| *w == "-C").count() > 1
+                || !args
+                    .get(at)
+                    .is_some_and(|sub| AUDIT_SCRATCH_GIT.contains(&sub.as_str()))
+            {
                 return Ok(false);
             }
-            words.push(w);
         }
         commands.push((words, lone));
     }
@@ -779,10 +795,6 @@ fn audit_scratch_only(
     let mut roots: Vec<String> = Vec::new();
     let mut vars: HashMap<String, (usize, String)> = HashMap::new();
     for (at, (words, lone)) in commands.iter().enumerate() {
-        let words = match words.first() {
-            Some(w) if w == "export" => &words[1..],
-            _ => &words[..],
-        };
         let pairs: Vec<(&str, &str)> = words.iter().filter_map(|w| w.split_once('=')).collect();
         if *lone || words.is_empty() || pairs.len() != words.len() {
             continue;
@@ -844,32 +856,22 @@ fn audit_scratch_only(
     let mut ops: Vec<Option<String>> = Vec::new();
     for (at, (words, _)) in commands.iter().enumerate() {
         let has = |w: &str| words.iter().any(|x| x == w);
-        if let Some(rm) = words.iter().position(|w| w == "rm") {
-            let args = &words[rm + 1..];
-            if args.iter().any(|w| AUDIT_RM_RECURSIVE.is_full(w)) {
-                let operands: Vec<&String> = args.iter().filter(|w| !w.starts_with('-')).collect();
-                if operands.is_empty() {
-                    ops.push(None);
-                }
-                ops.extend(operands.into_iter().map(|w| resolve(w, at)));
+        if words[0] == "rm" {
+            let operands: Vec<&String> =
+                words[1..].iter().filter(|w| !w.starts_with('-')).collect();
+            if operands.is_empty() || has("--") {
+                ops.push(None);
             }
+            ops.extend(operands.into_iter().map(|w| resolve(w, at)));
         }
-        if has("git") {
-            if words
-                .iter()
-                .any(|w| w.starts_with("--work-tree") || w.starts_with("--git-dir"))
-            {
-                return Ok(false);
-            }
-            if (has("reset") && has("--hard")) || (has("branch") && has("-D")) {
-                ops.push(
-                    words
-                        .iter()
-                        .position(|w| w == "-C")
-                        .and_then(|c| words.get(c + 1))
-                        .and_then(|d| resolve(d, at)),
-                );
-            }
+        if words[0] == "git" && has("branch") && has("-D") {
+            ops.push(
+                words
+                    .iter()
+                    .position(|w| w == "-C")
+                    .and_then(|c| words.get(c + 1))
+                    .and_then(|d| resolve(d, at)),
+            );
         }
         for word in words {
             if AUDIT_SECRET_FILE.search_or_err(word)?.is_some() {
@@ -3866,6 +3868,10 @@ mod tests {
                 "T=/tmp/factory-factory-1017-add-x\nrm -rf \"${T}/home\"",
                 vec!["recursive-delete"],
             ),
+            (
+                "cd /home/u/app && rm -rf /tmp/factory-factory-1017-add-x/out && ls",
+                vec!["recursive-delete"],
+            ),
         ] {
             assert_eq!(
                 bash(command, false, false),
@@ -3933,6 +3939,53 @@ mod tests {
             ("T=/tmp/factory-factory-1017-add-x; rm -rf ${T:=/home}/u", delete()),
             ("T=/tmp/factory-factory-1017-add-x; rm -rf /home/$T", delete()),
             ("rm -rf $HOME/app", delete()),
+            // round 2: command words outside the allowlist, and git escapes
+            (
+                "echo /home/u/app | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            (
+                "find /home/u/app -maxdepth 0 | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            ("ls ~/app | xargs rm -rf /tmp/factory-factory-1017-add-x/x", delete()),
+            (
+                "find /home/u/app -type d | xargs rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            (
+                "/bin/rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            (
+                "\\rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            (
+                "command rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            (
+                "env rm -rf /home/u/app; rm -rf /tmp/factory-factory-1017-add-x/x",
+                delete(),
+            ),
+            ("rm -rf -- -x /tmp/factory-factory-1017-add-x/x", delete()),
+            (
+                "git -C /tmp/factory-factory-1017-add-x/r -C /home/u/app branch -D old",
+                vec!["branch-delete"],
+            ),
+            (
+                "git -C /tmp/factory-factory-1017-add-x/r -c core.worktree=/home/u/app branch -D old",
+                vec!["branch-delete"],
+            ),
+            (
+                "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=/home/u/app git -C /tmp/factory-factory-1017-add-x/r branch -D old",
+                vec!["branch-delete"],
+            ),
+            (
+                "git -C /tmp/factory-factory-1017-add-x/r reset --hard",
+                vec!["hard-reset"],
+            ),
         ] {
             assert_eq!(
                 bash(command, false, false),
