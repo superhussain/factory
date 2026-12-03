@@ -3001,7 +3001,16 @@ mod tests {
         let out = std::process::Command::new("git")
             .arg("-C")
             .arg(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
             .args(args)
             .env("GIT_AUTHOR_DATE", &when)
             .env("GIT_COMMITTER_DATE", &when)
@@ -3642,6 +3651,7 @@ mod tests {
 mod bench_replay_fixture {
     use super::*;
     use crate::shared::fs::temp_dir;
+    use crate::shared::sh_git;
     use std::ffi::OsString;
     use std::sync::MutexGuard;
 
@@ -3903,27 +3913,6 @@ exit "${FAKE_EXIT:-0}"
             }
             let _ = fs::remove_dir_all(&self.root);
         }
-    }
-
-    pub(super) fn sh_git(repo: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "-C",
-            ])
-            .arg(repo)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 }
 
