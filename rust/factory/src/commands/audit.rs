@@ -2964,6 +2964,46 @@ mod tests {
             )]
         );
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_reads_a_repo_with_a_gitlink() {
+        let dir = crate::shared::fs::temp_dir("outcome-gitlink");
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let commit = |text: &str, message: &str| {
+            std::fs::write(dir.join("a.py"), text).unwrap();
+            run(&["add", "a.py"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        let start = commit("1\n", "start");
+        run(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{start},sub"),
+        ]);
+        run(&["commit", "-q", "-m", "add sub"]);
+        let merge = commit("2\n", "the change");
+        let fix = commit("3\n", "Fix the change");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("reworked".into(), vec![format!("commit {}", &fix[..12])])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// A repo whose commits carry the given Unix dates, and the helpers to add commits to it.
     #[cfg(unix)]
     fn dated_repo(name: &str) -> std::path::PathBuf {
