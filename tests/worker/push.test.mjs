@@ -648,6 +648,41 @@ test("the hourly cron pushes 042-sample-retry once when its claim goes stale", a
   assert.equal(sent.length, 1);
 });
 
+test("the hourly cron pushes 042-sample-export once when its snooze ends", async (t) => {
+  const sent = stubFetch(t);
+  const { env, call } = setup();
+  const phone = await browser("https://fcm.googleapis.com/fcm/send/sample-cron");
+  await call("/api/push/subscriptions", { method: "PUT", body: phone.body });
+  const job = row("042-sample-export", "pr-open", {
+    title: "Synthetic export job",
+    escalated: true,
+    needs: "review and merge PR #44",
+    snooze: { until: SEEN, at: DAY_BEFORE },
+    updated: DAY_BEFORE,
+  });
+  await env.BUCKET.put("board.json", JSON.stringify({ jobs: [job] }));
+  const { scheduled } = (await loadProduction()).default;
+  const cronEnv = { ...serverEnv, BUCKET: env.BUCKET, FACTORY_VAPID_KEY: env.FACTORY_VAPID_KEY };
+  const run = async (hhmm) => {
+    const pending = [];
+    scheduled({ scheduledTime: at(hhmm).getTime() }, cronEnv, {
+      waitUntil: (p) => pending.push(p),
+    });
+    await Promise.allSettled(pending);
+  };
+  await run("06:17");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, phone.body.endpoint);
+  assert.deepEqual(await decrypt(phone, sent[0].body), {
+    title: "Needs you again: 042-sample-export",
+    body: "Synthetic export job",
+    tag: "factory-again-042-sample-export",
+    url: "/#042-sample-export",
+  });
+  await run("07:17");
+  assert.equal(sent.length, 1);
+});
+
 // The archive pass, the idea upload sweep, the spend nudge and the stuck push all read the board
 // and the archive; the run reads each once and shares it.
 test("the hourly cron reads the board and the archive once for all its passes", async (t) => {
