@@ -2293,12 +2293,19 @@ function ideaBody(j) {
 
 const asks = (s) => typeof s === 'string' && s.trim() !== '';
 
-// A job waiting on you. Terminal jobs and draft PRs never wait. The note prefix matches the runtime's
+// A pr-open job a person snoozed until a later time. Mirrors snoozed in the runtime and worker/push.js.
+const SNOOZE_STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+function snoozed(j) {
+  return j.stage === 'pr-open' && SNOOZE_STAMP.test(String(j.snooze?.until)) && Date.parse(j.snooze.until) > Date.now();
+}
+
+// A job waiting on you. Terminal jobs, draft PRs and snoozed PRs never wait. The note prefix matches the runtime's
 // escalated(), which covers jobs from before the escalated field. Change both together with
 // worker/push.js waitsOnYou.
 function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === 'pr-open' && j.draft === true) return false;
+  if (snoozed(j)) return false;
   return j.stage === 'needs-human' || asks(j.needs) ||
     (j.stage === 'pr-open' && (j.escalated === true || /^escalated:/i.test(String(j.note ?? ''))));
 }
@@ -2484,7 +2491,8 @@ function autoBabysit(j) {
 let heldDrawn = '';
 function heldChipsKey() {
   return jobs.filter(batchHeld).map((j) => j.id + ':' + batchState(j).text)
-    .concat(jobs.filter(notBefore).map((j) => j.id + ':not-before')).join('\n');
+    .concat(jobs.filter(notBefore).map((j) => j.id + ':not-before'))
+    .concat(jobs.filter(snoozed).map((j) => j.id + ':snoozed')).join('\n');
 }
 
 // One fact on one row, with the full text in its tooltip.
@@ -2516,6 +2524,7 @@ function card(j, inNeeds, archived = false) {
   const dupOnBoard = dup !== null && jobs.some((x) => x.id === dup);
   const paused = backpressureState(j);
   const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), auto = autoBabysit(j);
+  const snoozeLocal = snoozed(j) ? new Date(j.snooze.until).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
     (inNeeds ? '<span class="chip">' + esc(j.stage) + '</span>' : '') +
@@ -2527,6 +2536,7 @@ function card(j, inNeeds, archived = false) {
     (paused ? '<span class="chip backpressure" title="' + esc(paused.title) + '">' + esc(paused.text) + '</span>' : '') +
     (held ? '<span class="chip held" title="' + esc(held.title) + '">' + esc(held.text) + '</span>' : '') +
     (later ? '<span class="chip not-before" title="' + esc(later.title) + '">' + esc(later.text) + '</span>' : '') +
+    (snoozeLocal ? '<span class="chip" title="' + esc('Back in Needs you at ' + snoozeLocal + ' (' + j.snooze.until + ').') + '">' + esc('Snoozed until ' + snoozeLocal) + '</span>' : '') +
     (j.babysit?.at ? '<span class="chip" title="' + esc(auto ? auto.title : prLink(j) ? 'An agent is working PR #' + prLink(j).n + ' as the Babysit note asks' : 'An agent is working this PR as the Babysit note asks') + '">' + esc(auto ? auto.text : 'Babysitting') + '</span>' : '');
   const btn = '<button class="card' + (inNeeds ? ' needs-you' : '') + (archived ? ' archived' : '') +
     (j.id === openId ? ' selected' : '') + '" data-id="' + esc(j.id) + '"' + (archived ? '' : ' aria-keyshortcuts="a ."') + '>' +
@@ -3527,7 +3537,7 @@ function noteDeployedVersion(r) {
   reloadWhenIdle();
 }
 function unsavedWork() {
-  const typing = '#needs-form textarea, #backlog-form textarea, .inbox-needs textarea';
+  const typing = '#needs-form textarea, #backlog-form textarea, .inbox-needs textarea, .inbox-snooze textarea';
   const blank = el => !el.value.trim();
   return !!document.querySelector('dialog[open]')
     || settingsUnsaved()
@@ -4071,8 +4081,11 @@ let inboxError = '';
 let inboxFocusRow = -1;
 // The row href an arrow step opened, so the next render focuses that row's link.
 let inboxStepHref = '';
-// The one inbox row whose needs.md form is open: { id, el, f, answersFile, saving }, or null.
+// The one inbox row whose form is open: { kind, id, el, f, answersFile, saving }, or null. kind is
+// 'needs' for a needs.md form and 'snooze' for the Snooze form.
 let inboxAnswer = null;
+// The Snooze form's options, in days.
+const SNOOZE_OPTIONS = [{ label: '1 day', days: 1 }, { label: '1 week', days: 7 }, { label: '1 month', days: 30 }];
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4157,7 +4170,7 @@ function renderInboxPage() {
     return;
   }
   const items = inboxItems();
-  if (inboxAnswer && !items.some((it) => it.kind === 'ask' && it.job.id === inboxAnswer.id)) inboxAnswer = null;
+  if (inboxAnswer && !items.some((it) => it.job?.id === inboxAnswer.id && (inboxAnswer.kind === 'snooze' ? canSnooze(it.job) : it.kind === 'ask'))) inboxAnswer = null;
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.' : items.length ? '' : 'Nothing is waiting on you.');
   const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
@@ -4185,6 +4198,8 @@ function renderInboxPage() {
           (open ? ' aria-controls="inbox-answer"' : '') + '>Answer</button>' + link(href, 'Open job')
         : (canApproveSpec(j) ? '<button type="button" class="btn primary" data-inbox-approve-spec="' + esc(j.id) + '">Approve spec</button>' : '') +
           (canBabysit(j) ? '<button type="button" class="btn primary" data-inbox-babysit="' + esc(j.id) + '">Babysit PR #' + esc(pr.n) + '</button>' : '') +
+          (canSnooze(j) ? '<button type="button" class="btn" data-inbox-snooze="' + esc(j.id) + '" aria-expanded="' + open + '"' +
+            (open ? ' aria-controls="inbox-answer"' : '') + '>Snooze\u2026</button>' : '') +
           (pr ? '<a class="btn" href="' + esc(pr.url) + '" target="_blank" rel="noopener">Open PR #' + esc(pr.n) + '</a>' : '') +
           (kind === 'spec' && tracerLink(j) ? '<a class="btn" href="' + esc(tracerLink(j)) + '" target="_blank" rel="noopener noreferrer">Open in Tracer</a>' : '') +
           (canResolve(j) ? '<button type="button" class="btn" data-inbox-rework="' + esc(j.id) + '">Rework…</button>' +
@@ -4351,9 +4366,35 @@ $('inbox-list').addEventListener('click', (e) => {
       el.id = 'inbox-answer';
       el.className = 'inbox-answer muted';
       el.textContent = 'Loading the questions\u2026';
-      inboxAnswer = { id, el, f: null, answersFile: null, saving: false };
+      inboxAnswer = { kind: 'needs', id, el, f: null, answersFile: null, saving: false };
       renderInboxPage();
       openInboxAnswer(jobs.find((x) => x.id === id));
+    }
+  }
+  const snooze = e.target.closest('[data-inbox-snooze]');
+  if (snooze) {
+    const id = snooze.dataset.inboxSnooze;
+    if (inboxAnswer?.id === id) {
+      inboxAnswer = null;
+      renderInboxPage();
+    } else {
+      const n = prLink(jobs.find((x) => x.id === id)).n;
+      const local = (days) => new Date(Date.now() + days * 86400000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const question = {
+        kind: 'question', index: 0, header: 'Snooze', pick: 'one',
+        prompt: 'Hide PR #' + n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
+        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + local(o.days) })),
+      };
+      const el = document.createElement('div');
+      el.id = 'inbox-answer';
+      el.className = 'inbox-answer';
+      el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
+        '<p class="muted">In Other, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
+        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
+      inboxAnswer = { kind: 'snooze', id, el, f: null, answersFile: null, saving: false };
+      inboxSnoozeBar();
+      renderInboxPage();
+      el.querySelector('input').focus();
     }
   }
   if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
@@ -4383,9 +4424,48 @@ function inboxNeedsInput(e) {
   if (!storeNeedsDraft(jobs.find((x) => x.id === inboxAnswer.id), inboxAnswer.f, collectNeeds(form))) inboxAnswer.el.querySelector('.inbox-ask-storage').hidden = false;
   inboxNeedsBar();
 }
+function inboxSnoozeBar() {
+  const form = inboxAnswer.el.querySelector('.inbox-snooze');
+  const [{ picked, other }] = collectNeeds(form);
+  const chosen = picked.length > 0 || other.trim() !== '';
+  form.querySelector('[type=submit]').disabled = inboxAnswer.saving || !chosen;
+  form.querySelector('.inbox-snooze-status').textContent = inboxAnswer.saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
+}
+// Non-blank Other text wins over a picked option.
+async function submitInboxSnooze() {
+  const a = inboxAnswer;
+  const form = a.el.querySelector('.inbox-snooze');
+  const [{ picked, other }] = collectNeeds(form);
+  const now = Date.now();
+  const ms = other.trim() ? snoozeUntil(other, now) : now + SNOOZE_OPTIONS[picked[0]].days * 86400000;
+  if (ms === null) {
+    form.querySelector('.inbox-snooze-status').textContent = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+    return;
+  }
+  a.saving = true;
+  inboxSnoozeBar();
+  inboxFocusRow = [...$('inbox-list').children].indexOf(a.el.closest('li'));
+  await snoozeAction({ id: a.id, until: new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'), report: inboxReport, live: () => inboxShown() });
+  a.saving = false;
+  if (inboxAnswer !== a) return;
+  inboxSnoozeBar();
+  // The disabled submit dropped focus to the body, so give it back rather than to the row's first action.
+  a.el.querySelector('[type=submit]').focus();
+}
+// Removing a focused, edited textarea fires change after the form has closed, so check it is still open.
+function inboxSnoozeInput(e) {
+  if (inboxAnswer?.kind === 'snooze' && e.target.closest('.inbox-snooze')) inboxSnoozeBar();
+}
 $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
+$('inbox-list').addEventListener('input', inboxSnoozeInput);
+$('inbox-list').addEventListener('change', inboxSnoozeInput);
 $('inbox-list').addEventListener('submit', (e) => {
+  if (e.target.matches('.inbox-snooze')) {
+    e.preventDefault();
+    submitInboxSnooze();
+    return;
+  }
   if (!e.target.matches('.inbox-needs')) return;
   e.preventDefault();
   submitInboxAnswer();
@@ -8635,6 +8715,39 @@ function babysitJob(board, id, now) {
   return '';
 }
 
+// A pr-open job that waits on you only for a person's review, which the inbox can snooze.
+function canSnooze(j) {
+  return !!j.project && j.stage === 'pr-open' && j.draft !== true && !!prLink(j) && waitsOnYou(j) && !leadOf(j) &&
+    !j.paused && !j.close && !j.babysit && !String(j.needs ?? '').includes('#' + j.id + '/needs');
+}
+
+// The ms a typed snooze time names, or null: n hours, days, weeks or 30-day months, or 09:00 local on a date,
+// after now and at most a year ahead.
+function snoozeUntil(text, nowMs) {
+  const t = text.trim().toLowerCase();
+  const rel = t.match(/^(\d{1,3})\s*(h|hours?|d|days?|w|weeks?|mo|months?)$/);
+  const day = t.match(/^(\d{4})-(\d\d)-(\d\d)$/);
+  let ms = null;
+  if (rel && Number(rel[1]) >= 1) ms = nowMs + Number(rel[1]) * { h: 3600000, d: 86400000, w: 604800000, m: 2592000000 }[rel[2][0]];
+  if (day) {
+    const d = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 9);
+    if (d.getMonth() === Number(day[2]) - 1 && d.getDate() === Number(day[3])) ms = d.getTime();
+  }
+  return ms !== null && ms > nowMs && ms <= nowMs + 365 * 86400000 ? ms : null;
+}
+
+// Hides the PR from needs you until the given stamp. Returns an error message, 'unchanged', or '' once the board is changed.
+function snoozeJob(board, id, until, now) {
+  const j = board.jobs.find((x) => x.id === id);
+  if (!j) return 'This job is no longer on the board.';
+  if (j.snooze?.until === until) return 'unchanged';
+  if (!canSnooze(j)) return 'This PR can no longer be snoozed.';
+  j.snooze = { until, at: now };
+  j.updated = now;
+  board.updated = now;
+  return '';
+}
+
 // A rider that is not stacked can leave its batch while it and its lead are at spec.
 function canUnbatch(j, rows = jobs) {
   const lead = leadOf(j);
@@ -9249,6 +9362,25 @@ async function babysitAction(ctx) {
       if (message) throw new Error(message);
     });
     await poll();
+  } catch (x) {
+    if (ctx.live()) ctx.report(failText(x));
+  } finally {
+    if (ctx.button) ctx.button.disabled = false;
+  }
+}
+async function snoozeAction(ctx) {
+  const j = jobs.find((x) => x.id === ctx.id);
+  if (!j || !canSnooze(j)) return;
+  ctx.report('');
+  if (ctx.button) ctx.button.disabled = true;
+  try {
+    await casBoard((board) => {
+      const message = snoozeJob(board, ctx.id, ctx.until, isoNow());
+      if (message === 'unchanged') return BOARD_UNCHANGED;
+      if (message) throw new Error(message);
+    });
+    await poll();
+    if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + new Date(ctx.until).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. It waits in PR open until then.');
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {
@@ -10857,6 +10989,7 @@ function clockTick() {
   if (cardMenu || $('board').contains(document.activeElement)) return;
   if (!loaded || heldChipsKey() === heldDrawn) return;
   renderBoard();
+  renderInboxPage();
   const open = jobs.find((x) => x.id === openId);
   if (open) renderDrawerStatus(open);
 }
