@@ -100,6 +100,15 @@ async function click(page, stage) {
   await clickNow(page, toggle(stage));
 }
 
+// Focus and click more in one evaluate, so a poll redraw cannot detach it between the find and the click.
+async function clickMore(page) {
+  await page.evaluate(() => {
+    const el = document.querySelector(".col.merged .more");
+    el.focus();
+    el.click();
+  });
+}
+
 async function checkAX(page, session, expanded) {
   const name = `${expanded ? "Collapse" : "Expand"} merged column`;
   const { nodes } = await session.send("Accessibility.getFullAXTree");
@@ -204,7 +213,7 @@ async function matrix(browser, origin, support, width, theme) {
       "newest ten in timestamp order",
     );
     assert.equal(await page.$eval(".col.merged .more", (el) => el.textContent), "show all 12");
-    await page.click(".col.merged .more");
+    await clickMore(page);
     assert.equal((await ids()).length, 12);
     assert.equal(await page.evaluate(() => document.activeElement.className), "more");
     await page.evaluate(() => poll());
@@ -216,7 +225,7 @@ async function matrix(browser, origin, support, width, theme) {
     await click(page, "merged");
     await click(page, "merged");
     assert.equal((await ids()).length, 12, "pagination retained across collapse");
-    await page.click(".col.merged .more");
+    await clickMore(page);
     assert.equal((await ids()).length, 10, "show 10 cap");
     await update(fixtures.filter((j) => j.id !== "merged-1" && j.id !== "merged-2"));
     assert.equal(
