@@ -13154,6 +13154,7 @@ mod approved_send_test {
     }
 }
 
+#[cfg(unix)]
 mod job_workspace_test {
     use super::*;
 
