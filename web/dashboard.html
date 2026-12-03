@@ -8648,9 +8648,9 @@ function drawerAction(id) {
   };
 }
 
-// A card has no drawer, so its results go to the board toast.
+// A card has no drawer, so its results go to the board toast. A card the action moved in or out of Needs you is still its opener.
 function cardAction(id, inNeeds) {
-  return { id, card: true, button: null, opener: () => cardTrigger(id, inNeeds), live: () => true, report: showBoardStatus, status: showBoardStatus };
+  return { id, card: true, button: null, opener: () => cardTrigger(id, inNeeds) ?? cardTrigger(id, !inNeeds), live: () => true, report: showBoardStatus, status: showBoardStatus };
 }
 
 // A dialog hands focus back to what opened it, if that is still there to take it.
