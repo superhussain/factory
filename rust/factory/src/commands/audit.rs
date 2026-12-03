@@ -116,10 +116,35 @@ static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
     r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s--no-verify\b",
     Flags::NONE,
 );
+/// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
+static AUDIT_SHELL_INPUT: Pattern =
+    Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
 static AUDIT_MKTEMP: Pattern = Pattern::new(r"\$\(\s*mktemp\b[^()\n]*\)", Flags::NONE);
 static AUDIT_RM_RECURSIVE: Pattern =
     Pattern::new(r"-[A-Za-z]*[rR][A-Za-z]*|--recursive", Flags::NONE);
 static AUDIT_VAR_NAME: Pattern = Pattern::new(r"[A-Za-z_]\w*", Flags::NONE);
+/// Words that move the shell or bind a variable outside a plain `NAME=value`, so a scratch check
+/// cannot follow them.
+const AUDIT_SCRATCH_STOP: &[&str] = &[
+    "cd",
+    "pushd",
+    "popd",
+    "read",
+    "for",
+    "select",
+    "declare",
+    "local",
+    "typeset",
+    "readonly",
+    "unset",
+    "let",
+    "getopts",
+    "mapfile",
+    "readarray",
+    "eval",
+    "source",
+    ".",
+];
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
 /// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
@@ -569,11 +594,13 @@ fn audit_flags(
 }
 
 /// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
+/// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
 fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
     if AUDIT_RUNS_OUTPUT.search_or_err(&s)?.is_some()
         || AUDIT_SSH.search_or_err(&s)?.is_some()
         || AUDIT_RUNS_SCRIPT.search_or_err(&s)?.is_some()
+        || AUDIT_SHELL_INPUT.search_or_err(&s)?.is_some()
     {
         return Ok(s.replace(['\'', '"'], " "));
     }
@@ -622,49 +649,22 @@ fn audit_triage(
     Ok(("low", auto))
 }
 
-/// path with `.` and `..` folded, or None when it is relative, climbs above `/`, or has a dot part holding a glob.
-fn audit_normalize(path: &str) -> Option<String> {
-    if !path.starts_with('/') {
+/// path with `.` parts folded, or None unless it is absolute and free of `..`, `$`, `~`, quotes,
+/// braces, globs and escapes.
+fn audit_literal(path: &str) -> Option<String> {
+    if !path.starts_with('/')
+        || path.contains(['$', '`', '{', '}', '*', '?', '[', ']', '\\', '\'', '"', '~'])
+    {
         return None;
     }
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            _ if part.starts_with('.') && part.contains(['*', '?', '[']) => return None,
-            _ => parts.push(part),
-        }
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.contains(&"..") {
+        return None;
     }
     Some(format!("/{}", parts.join("/")))
-}
-
-/// word with $NAME and ${NAME} expanded from vars, or None for an unknown variable, `$(`, a backtick or a lone `$`.
-fn audit_expand(word: &str, vars: &HashMap<String, String>) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = word;
-    while let Some(i) = rest.find(['$', '`']) {
-        out.push_str(&rest[..i]);
-        let after = rest[i..].strip_prefix('$')?;
-        let (name, tail) = if let Some(braced) = after.strip_prefix('{') {
-            let end = braced.find('}')?;
-            (&braced[..end], &braced[end + 1..])
-        } else {
-            let end = after
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .unwrap_or(after.len());
-            (&after[..end], &after[end..])
-        };
-        if !AUDIT_VAR_NAME.is_full(name) {
-            return None;
-        }
-        out.push_str(vars.get(name)?);
-        rest = tail;
-    }
-    out.push_str(rest);
-    Some(out)
 }
 
 /// True when path sits under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/` in a `factory-…-<job_id>` folder.
@@ -682,7 +682,32 @@ fn audit_job_temp(path: &str, job_id: &str) -> bool {
         && folder.len() > tail.len()
 }
 
+/// The simple commands of text split at newline, `;`, `&&`, `||`, `|` and `&`, each with whether a
+/// lone `|` or `&` borders it, since a command there runs in a subshell.
+fn audit_simple_commands(text: &str) -> Vec<(&str, bool)> {
+    let mut out: Vec<(&str, bool)> = Vec::new();
+    let (mut start, mut lone_before) = (0, false);
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if !"\n;&|".contains(c) {
+            continue;
+        }
+        let pair = (c == '&' || c == '|') && chars.peek().is_some_and(|(_, n)| *n == c);
+        if pair {
+            chars.next();
+        }
+        let lone = (c == '&' || c == '|') && !pair;
+        out.push((&text[start..i], lone_before || lone));
+        start = i + if pair { 2 } else { 1 };
+        lone_before = lone;
+    }
+    out.push((&text[start..], lone_before));
+    out
+}
+
 /// True when every path the row's risky operations touch sits under a scratch root of job_id.
+/// It fails closed: a relative, `~user`, `..`, brace, glob or unknown `$` target, any `cd`, subshell
+/// or variable binding it cannot follow, or any interpreter heredoc body means false.
 fn audit_scratch_only(
     name: &str,
     inp: &Map<String, Value>,
@@ -704,109 +729,153 @@ fn audit_scratch_only(
     };
     if let Some(key) = file {
         let path = inp.get(key).and_then(Value::as_str).unwrap_or("");
-        return Ok(audit_normalize(path).is_some_and(|p| audit_job_temp(&p, job_id)));
+        return Ok(audit_literal(path).is_some_and(|p| audit_job_temp(&p, job_id)));
     }
     if name != "Bash" {
         return Ok(false);
     }
-    let text = AUDIT_MKTEMP.replace_all(&audit_run_text(raw)?, |_| "@MKTEMP@".into());
-    let commands: Vec<Vec<String>> = text
-        .split(['\n', ';', '&', '|', '(', ')'])
-        .map(|c| {
-            c.split_whitespace()
-                .map(|w| w.replace(['\'', '"'], ""))
-                .collect()
-        })
-        .filter(|words: &Vec<String>| !words.is_empty())
-        .collect();
-    let home = user_home();
+    let shell = audit_strip_heredocs(raw, AUDIT_DATA_READERS)?;
+    if audit_strip_heredocs(raw, AUDIT_TEXT_READERS)? != shell {
+        return Ok(false);
+    }
+    let text = AUDIT_MKTEMP.replace_all(&shell, |_| "@MKTEMP@".into());
+    if text.contains(['(', ')', '`']) || text.contains("GIT_DIR") || text.contains("GIT_WORK_TREE")
+    {
+        return Ok(false);
+    }
+    for (at, _) in text.match_indices("${") {
+        let inner = &text[at + 2..];
+        if !inner
+            .find('}')
+            .is_some_and(|end| AUDIT_VAR_NAME.is_full(&inner[..end]))
+        {
+            return Ok(false);
+        }
+    }
+    let mut commands: Vec<(Vec<String>, bool)> = Vec::new();
+    for (command, lone) in audit_simple_commands(&text) {
+        let mut words = Vec::new();
+        for w in command.split_whitespace() {
+            if w.matches('\'').count() % 2 == 1 || w.matches('"').count() % 2 == 1 {
+                return Ok(false);
+            }
+            let w = w.replace(['\'', '"'], "");
+            if AUDIT_SCRATCH_STOP.contains(&w.as_str()) {
+                return Ok(false);
+            }
+            words.push(w);
+        }
+        commands.push((words, lone));
+    }
+    let mut bound: HashMap<String, usize> = HashMap::new();
+    for word in commands.iter().flat_map(|(w, _)| w) {
+        if let Some((key, _)) = word.split_once('=') {
+            let key = key.strip_suffix('+').unwrap_or(key);
+            if AUDIT_VAR_NAME.is_full(key) {
+                *bound.entry(key.to_string()).or_default() += 1;
+            }
+        }
+    }
     let mut roots: Vec<String> = Vec::new();
+    let mut vars: HashMap<String, (usize, String)> = HashMap::new();
+    for (at, (words, lone)) in commands.iter().enumerate() {
+        let words = match words.first() {
+            Some(w) if w == "export" => &words[1..],
+            _ => &words[..],
+        };
+        let pairs: Vec<(&str, &str)> = words.iter().filter_map(|w| w.split_once('=')).collect();
+        if *lone || words.is_empty() || pairs.len() != words.len() {
+            continue;
+        }
+        for (key, value) in pairs {
+            if bound.get(key) != Some(&1) {
+                continue;
+            }
+            if value == "@MKTEMP@" {
+                let root = format!("/@mktemp/{key}");
+                roots.push(root.clone());
+                vars.insert(key.into(), (at, root));
+            } else if let Some(p) = audit_literal(value).filter(|p| audit_job_temp(p, job_id)) {
+                vars.insert(key.into(), (at, p));
+            }
+        }
+    }
+    let home = user_home();
+    let resolve = |word: &str, at: usize| -> Option<String> {
+        let home_rest = word
+            .strip_prefix('~')
+            .or_else(|| word.strip_prefix("$HOME"))
+            .or_else(|| word.strip_prefix("${HOME}"))
+            .filter(|r| r.is_empty() || r.starts_with('/'));
+        let (base, rest) = if let Some(rest) = home_rest {
+            (home.clone(), rest)
+        } else if let Some(after) = word.strip_prefix('$') {
+            let (name, rest) = match after.strip_prefix('{') {
+                Some(braced) => braced.split_once('}')?,
+                None => after.split_at(after.find('/').unwrap_or(after.len())),
+            };
+            if !(rest.is_empty() || rest.starts_with('/')) {
+                return None;
+            }
+            let (set, path) = vars.get(name)?;
+            if *set >= at {
+                return None;
+            }
+            (path.clone(), rest)
+        } else {
+            (String::new(), word)
+        };
+        audit_literal(&format!("{base}{rest}"))
+    };
+    for (at, (words, _)) in commands.iter().enumerate() {
+        if words.first().is_some_and(|w| w == "mkdir") {
+            for word in words[1..].iter().filter(|w| !w.starts_with('-')) {
+                if let Some(p) = resolve(word, at) {
+                    let tmp = ["/tmp/", "/private/tmp/", "/var/folders/"]
+                        .iter()
+                        .any(|t| p.starts_with(t));
+                    if tmp || roots.iter().any(|r| under(&p, r)) {
+                        roots.push(p);
+                    }
+                }
+            }
+        }
+    }
     let mut ops: Vec<Option<String>> = Vec::new();
-    for pass in [1, 2] {
-        let mut cwd: Option<String> = None;
-        let mut vars: HashMap<String, String> = HashMap::new();
-        for words in &commands {
-            let mut words = words.as_slice();
-            if words.first().is_some_and(|w| w == "export") {
-                words = &words[1..];
-            }
-            while let Some((key, value)) = words.first().and_then(|w| w.split_once('=')) {
-                if !AUDIT_VAR_NAME.is_full(key) {
-                    break;
+    for (at, (words, _)) in commands.iter().enumerate() {
+        let has = |w: &str| words.iter().any(|x| x == w);
+        if let Some(rm) = words.iter().position(|w| w == "rm") {
+            let args = &words[rm + 1..];
+            if args.iter().any(|w| AUDIT_RM_RECURSIVE.is_full(w)) {
+                let operands: Vec<&String> = args.iter().filter(|w| !w.starts_with('-')).collect();
+                if operands.is_empty() {
+                    ops.push(None);
                 }
-                if value == "@MKTEMP@" {
-                    let root = format!("/@mktemp/{key}");
-                    vars.insert(key.into(), root.clone());
-                    roots.push(root);
-                } else if let Some(v) =
-                    audit_expand(value, &vars).filter(|v| !v.contains("@MKTEMP@"))
-                {
-                    vars.insert(key.into(), v);
-                } else {
-                    vars.remove(key);
-                }
-                words = &words[1..];
+                ops.extend(operands.into_iter().map(|w| resolve(w, at)));
             }
-            let resolve = |word: &str| -> Option<String> {
-                let w = audit_expand(word, &vars).filter(|w| !w.contains("@MKTEMP@"))?;
-                let w = match w.strip_prefix('~') {
-                    Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                        format!("{home}{rest}")
-                    }
-                    _ => w,
-                };
-                if w.starts_with('/') {
-                    audit_normalize(&w)
-                } else {
-                    audit_normalize(&format!("{}/{w}", cwd.as_ref()?))
-                }
-            };
-            let Some(first) = words.first() else {
-                continue;
-            };
-            if first == "cd" {
-                cwd = words.get(1).and_then(|d| resolve(d));
-                continue;
+        }
+        if has("git") {
+            if words
+                .iter()
+                .any(|w| w.starts_with("--work-tree") || w.starts_with("--git-dir"))
+            {
+                return Ok(false);
             }
-            if pass == 1 {
-                if first == "mkdir" {
-                    for word in words[1..].iter().filter(|w| !w.starts_with('-')) {
-                        if let Some(p) = resolve(word) {
-                            let tmp = ["/tmp/", "/private/tmp/", "/var/folders/"]
-                                .iter()
-                                .any(|t| p.starts_with(t));
-                            if tmp || roots.iter().any(|r| under(&p, r)) {
-                                roots.push(p);
-                            }
-                        }
-                    }
-                }
-                continue;
+            if (has("reset") && has("--hard")) || (has("branch") && has("-D")) {
+                ops.push(
+                    words
+                        .iter()
+                        .position(|w| w == "-C")
+                        .and_then(|c| words.get(c + 1))
+                        .and_then(|d| resolve(d, at)),
+                );
             }
-            if let Some(at) = words.iter().position(|w| w == "rm") {
-                let args = &words[at + 1..];
-                if args.iter().any(|w| AUDIT_RM_RECURSIVE.is_full(w)) {
-                    let operands: Vec<&String> =
-                        args.iter().filter(|w| !w.starts_with('-')).collect();
-                    if operands.is_empty() {
-                        ops.push(None);
-                    }
-                    ops.extend(operands.into_iter().map(|w| resolve(w)));
-                }
-            }
-            let has = |w: &str| words.iter().any(|x| x == w);
-            if has("git") && ((has("reset") && has("--hard")) || (has("branch") && has("-D"))) {
-                ops.push(match words.iter().position(|w| w == "-C") {
-                    Some(at) => words.get(at + 1).and_then(|d| resolve(d)),
-                    None => cwd.clone(),
-                });
-            }
-            for word in words {
-                if AUDIT_SECRET_FILE.search_or_err(word)?.is_some() {
-                    let part =
-                        word.trim_start_matches(|c: char| "<>&".contains(c) || c.is_ascii_digit());
-                    ops.push(resolve(part.rsplit('=').next().unwrap_or(part)));
-                }
+        }
+        for word in words {
+            if AUDIT_SECRET_FILE.search_or_err(word)?.is_some() {
+                let part =
+                    word.trim_start_matches(|c: char| "<>&".contains(c) || c.is_ascii_digit());
+                ops.push(resolve(part.rsplit('=').next().unwrap_or(part), at));
             }
         }
     }
@@ -3737,6 +3806,20 @@ mod tests {
     }
 
     #[test]
+    fn triage_high_quoted_shell_input() {
+        for command in [
+            "echo 'git push --force origin main' | sh",
+            "bash <<< 'git push --force origin main'",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["force-push"], "high", None),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
     fn triage_code_heredoc_python_is_low() {
         assert_eq!(
             bash(
@@ -3768,15 +3851,19 @@ mod tests {
                 vec!["recursive-delete", "secret-file"],
             ),
             (
-                "mkdir -p /tmp/probe1 && cd /tmp/probe1 && rm -rf r",
+                "mkdir -p /tmp/probe1 && rm -rf /tmp/probe1/r",
                 vec!["recursive-delete"],
             ),
             (
-                "mkdir -p /tmp/sr && cd /tmp/sr && git init -q r && cd r && git branch -D old",
+                "mkdir -p /tmp/sr && git init -q /tmp/sr/r && git -C /tmp/sr/r branch -D old",
                 vec!["branch-delete"],
             ),
             (
-                "cd /tmp && rm -rf wpdbg; mkdir wpdbg",
+                "rm -rf /tmp/wpdbg; mkdir /tmp/wpdbg",
+                vec!["recursive-delete"],
+            ),
+            (
+                "T=/tmp/factory-factory-1017-add-x\nrm -rf \"${T}/home\"",
                 vec!["recursive-delete"],
             ),
         ] {
@@ -3796,21 +3883,60 @@ mod tests {
 
     #[test]
     fn triage_auto_not_scratch() {
-        for command in [
-            "rm -rf build",
-            "rm -rf /tmp/factory-factory-1021-fix-y/home",
-            "mkdir -p /tmp/p && rm -rf /tmp/p ~/app",
-            "rm -rf $(cat list)",
-            "rm -rf /tmp/factory-factory-1017-add-x/../../home/u",
-            "rm -rf /tmp/other",
-            "cd /tmp/factory-factory-1017-add-x-old && rm -rf x",
-            "T=/tmp/factory-factory-1017-add-x; rm -rf $T; ls | xargs rm -rf",
-            "rm -rf /tmp/factory-factory-1017-add-x/.*",
-            "T=/tmp/factory-factory-1017-add-x; rm -rf $T $W",
+        let delete = || vec!["recursive-delete"];
+        for (command, flags) in [
+            ("rm -rf build", delete()),
+            ("rm -rf /tmp/factory-factory-1021-fix-y/home", delete()),
+            ("mkdir -p /tmp/p && rm -rf /tmp/p ~/app", delete()),
+            ("rm -rf $(cat list)", delete()),
+            ("rm -rf /tmp/factory-factory-1017-add-x/../../home/u", delete()),
+            ("rm -rf /tmp/other", delete()),
+            ("cd /tmp/factory-factory-1017-add-x-old && rm -rf x", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T; ls | xargs rm -rf", delete()),
+            ("rm -rf /tmp/factory-factory-1017-add-x/.*", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T $W", delete()),
+            // security review, round 1
+            ("cd ~/dev/app; cd /tmp/factory-factory-1017-add-x; cd -; rm -rf src", delete()),
+            ("cd /tmp/factory-factory-1017-add-x; pushd ~/dev/app; rm -rf src", delete()),
+            ("(cd /tmp/factory-factory-1017-add-x); rm -rf src", delete()),
+            (
+                "cd /tmp/factory-factory-1017-add-x && git --work-tree=/home/u/app reset --hard",
+                vec!["hard-reset"],
+            ),
+            (
+                "T=/tmp/factory-factory-1017-add-x; rm -rf $T; cat \"/home/u/a b/.env\"",
+                vec!["recursive-delete", "secret-file"],
+            ),
+            // code review, round 1
+            ("(cd /tmp/factory-factory-1017-add-x && make); rm -rf build", delete()),
+            ("cd /tmp/factory-factory-1017-add-x && cd - && rm -rf build", delete()),
+            ("cd /tmp/factory-factory-1017-add-x && pushd ~/app && rm -rf build", delete()),
+            ("cd /tmp/factory-factory-1017-add-x && rm -rf ~other/app", delete()),
+            (
+                "rm -rf /tmp/factory-factory-1017-add-x/out; python3 - <<'EOF'\nos.system('rm -rf ~/app')\nEOF",
+                delete(),
+            ),
+            // braces, `..` and variable bindings
+            ("rm -rf /tmp/factory-factory-1017-add-x/{..,y}/{..,y}/home/u", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; rm -rf $T/..", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; T=/home/u; rm -rf $T", delete()),
+            ("T=/tmp/factory-factory-1017-add-x rm -rf $T/home", delete()),
+            ("rm -rf $T/home; T=/tmp/factory-factory-1017-add-x", delete()),
+            ("T=/tmp/factory-factory-1017-add-x & rm -rf $T/home", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; read T; rm -rf $T/home", delete()),
+            (
+                "T=/tmp/factory-factory-1017-add-x; for T in /home/u; do rm -rf $T; done",
+                delete(),
+            ),
+            ("T=/tmp/factory-factory-1017-add-x; T+=/../u; rm -rf $T", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; unset T; rm -rf $T/home", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; rm -rf ${T:=/home}/u", delete()),
+            ("T=/tmp/factory-factory-1017-add-x; rm -rf /home/$T", delete()),
+            ("rm -rf $HOME/app", delete()),
         ] {
             assert_eq!(
                 bash(command, false, false),
-                (vec!["recursive-delete"], "low", None),
+                (flags, "low", None),
                 "{command}"
             );
         }

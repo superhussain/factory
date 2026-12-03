@@ -384,7 +384,7 @@ A `gh pr merge` in the main session carries no flag, since the orchestrator merg
 
 `secret-file` skips the body of a `cat` or `tee` heredoc with no pipe after it, so writing about `.env` does not flag. A heredoc fed to a shell or interpreter, and every other line, still flags. That includes output run through `eval`, `-c` or a combined flag such as `-lc`, `<(` or `>(`, a `$(cat <<EOF` used as the command itself, and every body line inside a `$(` that spans lines, a delimiter with quotes inside it such as `E"OF"`, and lines an unquoted heredoc expands with `$(` or a backtick. A body written to a file and run later, such as `cat > s.sh <<EOF` then `bash s.sh`, is beyond a per-call heuristic.
 
-Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `low`, to each row with a flag, and `auto` to a low row that needs no person. Triage never adds a flag. It reads the run text: the call with `cat`, `tee`, `python`, `python3`, `node`, `perl` and `ruby` heredoc bodies blanked, so a doc-writing heredoc stays low. A body fed to `bash`, `sh`, `zsh` or `ssh` stays in.
+Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `low`, to each row with a flag, and `auto` to a low row that needs no person. Triage never adds a flag. It reads the run text: the call with `cat`, `tee`, `python`, `python3`, `node`, `perl` and `ruby` heredoc bodies blanked, so a doc-writing heredoc stays low. A body fed to `bash`, `sh`, `zsh` or `ssh` stays in. Quoted text piped into a shell, or passed by a `<<<` herestring, also stays in.
 
 | A Bash row is `high` when | and its run text still matches |
 | --- | --- |
@@ -396,7 +396,8 @@ Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `
 - Every other row is `low`. Its `auto` is `denied` when `flags` has `denied`, else `scratch` when every path it touches sits under a scratch root, else none.
 - `scratch` needs every flag but `denied` to be `recursive-delete`, `branch-delete`, `hard-reset` or `secret-file`.
 - A scratch root is the job temp folder, a `factory-…-<job-id>` folder right under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/`, a variable set from `$(mktemp …)` in the same call, or a folder the same call made with `mkdir` under `/tmp/`, `/private/tmp/`, `/var/folders/` or another root.
-- An unknown `cd`, an unknown variable, a `$(` or backtick operand, a `..` above `/` or a dot glob such as `.*` means not scratch.
+- A target counts only when it is an absolute path, or starts with `~/` or `$HOME/`, and has no `..`, brace, glob or other `$`. One exception: a leading `$T` or `${T}`, followed by `/` or the end, whose only binding in the call is an earlier plain `T=` set to `$(mktemp …)` or to a path in the job temp folder.
+- The check fails closed. A relative target, a `~user` path, any `cd`, `pushd` or `popd`, a subshell or `$(`, a backtick, a second binding such as `read T`, `for T in`, `T+=`, `unset T` or `${T:=…}`, a `git --work-tree` or `--git-dir`, an odd quote, or any `python`, `node`, `perl` or `ruby` heredoc body means not scratch.
 
 Flags print in this order, joined by `,`; a call with none prints `-`. Flags
 match the raw target in memory. The printed target has the home path folded to
