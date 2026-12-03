@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read};
@@ -1596,7 +1596,7 @@ fn pickup_config(slug: &str, get: &mut Get) -> Res<Vec<String>> {
 /// Pull every host's digest for the last days into <home>/retro/<run>/ for the retro agent.
 fn aggregate(days: i64) -> Res<()> {
     let home = factory_home()?;
-    let summary = aggregate_in(&home, &local_today(), &run_name(), days, &mut |p, ok| {
+    let summary = aggregate_in(&home, &utc_today(), &run_name(), days, &mut |p, ok| {
         api(&home, "GET", p, None, ok, &[])
     })?;
     println!("{summary}");
@@ -1772,18 +1772,28 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         rows.iter().for_each(|r| sum_into(&mut out, r.get(key)));
         out
     };
-    let mut rounds = Map::new();
-    for row in &rows {
-        if row.get("review_round_max").is_some_and(is_int) {
-            count(&mut rounds, py_str(&row["review_round_max"]));
-        }
-    }
     let context = |r: &Value, f: &str| int_of(dict_of(r.get("context")).and_then(|c| c.get(f)));
     // Context medians cover factory job sessions; ad-hoc sessions run on a person's own profile.
     let job_rows: Vec<&Value> = rows
         .iter()
         .filter(|r| r["job"] != json!("ad-hoc"))
         .collect();
+    // One count per job at its highest round, so a job resumed in several sessions counts once.
+    let mut highest = BTreeMap::<String, i64>::new();
+    for row in &job_rows {
+        if let Some(n) = row
+            .get("review_round_max")
+            .filter(|v| is_int(v))
+            .and_then(Value::as_i64)
+        {
+            let top = highest.entry(py_str(&row["job"])).or_insert(n);
+            *top = (*top).max(n);
+        }
+    }
+    let mut rounds = Map::new();
+    for n in highest.values() {
+        count(&mut rounds, n.to_string());
+    }
     let first_turns: Vec<i64> = job_rows
         .iter()
         .map(|r| context(r, "first_turn"))
@@ -3717,6 +3727,11 @@ fn local_today() -> String {
     format_stamp(now + crate::commands::pickup::local_offset(now))[..10].to_string()
 }
 
+/// Today's UTC date, the basis the digest's `human_days` keys use.
+fn utc_today() -> String {
+    format_stamp(unix_now())[..10].to_string()
+}
+
 /// A new run name: the UTC stamp, then 6 random hex digits.
 fn run_name() -> String {
     let stamp = format_stamp(unix_now()).replace(['-', ':'], "");
@@ -5209,7 +5224,7 @@ mod tests {
                 "repeated_cmds": [{"text": "ls <path>", "count": 9, "sessions": three}],
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
-                "review_rounds": {"1": 2}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
+                "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
                 "interrupts": 0,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
