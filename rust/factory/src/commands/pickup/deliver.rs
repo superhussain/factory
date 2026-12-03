@@ -169,56 +169,40 @@ fn recover_launch(
         outln!(io, "{}", no_route_line(home)?);
         return Ok(());
     };
+    let template = route_launcher(home, &route)?;
+    let (experiment, limited) = load_experiment(home)?;
     let project = get_str(j, "project").unwrap();
+    if let (Some(e), Some(until)) = (&experiment, &limited) {
+        if job_arm(Some(j), Some(e)).as_deref() == Some("b") {
+            outln!(
+                io,
+                "skip {id} {project}: experiment {} limited until {until}",
+                e.name
+            );
+            return Ok(());
+        }
+    }
     let entry = Entry {
         id: id.into(),
         project: project.into(),
         repo_path: lookup(paths, project).unwrap().into(),
         session: tag.into(),
     };
-    let given = Given::new(
-        &entry,
-        route_values(&route),
-        launch_prompt(&format!("/factory recover {id} --session {tag}")),
-    );
-    let argv = launcher_argv(&route_launcher(home, &route)?, &given);
-    let env = launch_env(&given, &route.provider, &route.model);
-    let (ok, detail, log_path, wks) = launch_job(
-        home,
-        &entry,
-        &route.name,
-        &argv,
-        &env,
-        paseo_agent(j).as_deref(),
-    )?;
-    if ok {
-        outln!(
-            io,
-            "launched {id} {project} on {} session {tag}{}",
-            route.name,
-            in_workspace_tail(&wks)
-        );
-        record_launch(
-            io,
-            home,
-            id,
-            delivered(launch_row(&given, &argv, tag), &wks),
-        );
-        return Ok(());
-    }
     let mut release = || release_pickup_claim(home, id, device, tag);
-    launch_failed(
+    launch_entry(
         io,
         home,
-        &route.name,
-        id,
-        &detail.unwrap_or_default(),
-        &log_path,
+        Some(j),
+        &entry,
+        &route,
+        &template,
+        experiment.as_ref(),
+        launch_prompt(&format!("/factory recover {id} --session {tag}")),
+        device,
         &mut release,
         false,
-        false,
-        None,
-    )
+    )?;
+    Ok(())
 }
 
 /// True when a person's board action put this job in pickup's queue.
