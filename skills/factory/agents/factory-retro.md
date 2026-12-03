@@ -15,6 +15,9 @@ Code projects root.
   ones. A kind a session lacks counts as 0.
   `attachments_median` sizes are JSON bytes, not tokens. A role's own first-turn
   tokens are `subagents.<type>.first_turn_median`.
+- `human_msgs` counts person messages in every session, ad-hoc ones included. Use
+  `human_msgs_jobs`, job sessions only, for person load per job. Orchestrator chats
+  are ad-hoc, so the true load lies between the two.
 - Drill into a transcript only for a session ref that starts with `<host>/`. Other
   hosts' transcripts are not on this host.
 - Never open `.env*` files or credential files such as keys, tokens or certificates.

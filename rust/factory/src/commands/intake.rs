@@ -11,7 +11,7 @@ use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::sync::{push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    draft_pr, dump_board, escalated, lead_of, load_board, patch_job, read_board,
+    draft_pr, dump_board, escalated, lead_of, load_board, patch_job, read_board, snoozed,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
@@ -629,7 +629,7 @@ fn waits_on_you(j: &Value) -> bool {
     if has_str(TERMINAL, j.get("stage")) {
         return false;
     }
-    if draft_pr(j) {
+    if draft_pr(j) || snoozed(j) {
         return false;
     }
     get_str(j, "stage") == Some("needs-human")
@@ -6523,6 +6523,15 @@ mod tests {
     fn draft_pr_leaves_inbox() {
         assert_eq!(inbox_count(&[proto("pr-open", true)], ""), 0);
         assert_eq!(inbox_count(&[proto("pr-open", false)], ""), 1);
+    }
+
+    #[test]
+    fn snoozed_pr_leaves_inbox() {
+        let mut job = proto("pr-open", false);
+        job["snooze"] = json!({"until": "2999-01-01T00:00:00Z", "at": "2000-01-01T00:00:00Z"});
+        assert_eq!(inbox_count(&[job.clone()], ""), 0);
+        job["snooze"]["until"] = json!("2000-01-02T00:00:00Z");
+        assert_eq!(inbox_count(&[job], ""), 1);
     }
 
     #[test]

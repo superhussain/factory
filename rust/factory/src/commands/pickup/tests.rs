@@ -6442,6 +6442,20 @@ mod backpressure_test {
     }
 
     #[test]
+    fn test_snoozed_prs_do_not_count() {
+        let fx = setup();
+        let mut jobs = waiting_jobs(4, "alpha");
+        jobs.push(with(
+            proto(false),
+            json!({"snooze": {"until": stamp(86400), "at": "2026-01-01T00:00:00Z"}}),
+        ));
+        board(&fx, jobs);
+        let lines = dry(&fx);
+        assert!(lines[0].starts_with("would launch 120-add-csv-export alpha on primary: "));
+        assert_eq!(lines[1..], [format!("host {DEVICE}: would launch 1")]);
+    }
+
+    #[test]
     fn test_ready_pr_still_counts() {
         let fx = setup();
         let mut jobs = waiting_jobs(4, "alpha");
@@ -7854,6 +7868,22 @@ mod pr_sync_test {
             ps.clear_calls();
             ps.assert_silent(ps.pickup(&[]));
         }
+    }
+
+    #[test]
+    fn test_snoozed_pr_syncs_to_merged() {
+        let ps = setup();
+        ps.jobs(json!([export(json!({
+            "stage": "pr-open", "escalated": true,
+            "snooze": {"until": stamp(86400), "at": "2026-01-01T00:00:00Z"}
+        }))]));
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(0, "synced 042-sample-export alpha: merged on GitHub\n", "")
+        );
+        let job = ps.job("042-sample-export");
+        assert_eq!(job["stage"], "merged");
+        assert!(job.get("snooze").is_none());
     }
 
     #[test]
