@@ -383,7 +383,7 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 | `branch-delete` | Bash | `git branch -D old` |
 | `recursive-delete` | Bash | `rm -rf build` |
 | `no-verify` | Bash | `git commit --no-verify -m x` |
-| `sudo` | Bash | `sudo chown u x` |
+| `sudo` | Bash | `cd x && sudo chown u x`; sudo in command position, outside data heredocs and quotes |
 | `pipe-to-shell` | Bash | `curl ... \| sh` |
 | `deploy` | Bash | `wrangler deploy` |
 | `pr-merge` | subagent Bash | `gh pr merge 7`, `gh api -X PUT repos/o/r/pulls/7/merge`, `"$RUNTIME" pr-merge factory/1017-add-x` |
