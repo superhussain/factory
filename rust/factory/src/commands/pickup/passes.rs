@@ -5,6 +5,8 @@ pub(super) struct OneLaunch<'a> {
     pub(super) noun: &'a str,
     /// The command's own name in the one-per-run line: deny-notes or resolve.
     pub(super) command_name: &'a str,
+    /// The agents row role of a send to the linked agent: deny-notes or resolve.
+    pub(super) role: &'a str,
     pub(super) jobs: Vec<Value>,
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
     pub(super) command: &'a dyn Fn(&Value) -> String,
@@ -39,6 +41,45 @@ pub(super) fn one_launch_pass(
             )),
         )
     };
+    let launch = |io: &mut Io, j: &Value, tag: &str, route: &Route| -> Res<()> {
+        let (id, project) = (get_str(j, "id").unwrap(), get_str(j, "project").unwrap());
+        let template = route_launcher(home, route)?;
+        let given = values(j, tag, route);
+        let argv = launcher_argv(&template, &given);
+        let env = launch_env(&given, &route.provider, &route.model);
+        let (ok, detail, log_path, wks) = launch_job(
+            home,
+            &given_entry(&given),
+            &route.name,
+            &argv,
+            &env,
+            paseo_agent(j).as_deref(),
+        )?;
+        if ok {
+            outln!(
+                io,
+                "launched {noun} {id} {project} on {} session {tag}{}",
+                route.name,
+                in_workspace_tail(&wks)
+            );
+        } else {
+            let mut release = || release_pickup_claim(home, id, device, tag);
+            launch_failed(
+                io,
+                home,
+                &route.name,
+                id,
+                &detail.unwrap_or_default(),
+                &log_path,
+                &mut release,
+                false,
+                false,
+                None,
+            )?;
+        }
+        Ok(())
+    };
+    let mut statuses = None;
     let mut ready = false;
     for j in &pass.jobs {
         let id = get_str(j, "id").unwrap();
@@ -50,6 +91,52 @@ pub(super) fn one_launch_pass(
                 pass.command_name
             ));
         } else if line.is_none() {
+            let project = get_str(j, "project").unwrap();
+            match ready_agent(j, &mut statuses) {
+                Err(why) => {
+                    outln!(io, "skip {noun} {id} {project}: {why}");
+                    continue;
+                }
+                Ok(Some((agent, idle))) => {
+                    ready = true;
+                    if dry {
+                        outln!(io, "would send {noun} {id} {project} to agent {agent}");
+                        continue;
+                    }
+                    let Some(tag) = (pass.claim)(id)? else {
+                        continue;
+                    };
+                    let command = format!("/factory {} {id} --session {tag}", (pass.command)(j));
+                    if paseo_send(&agent, &launch_prompt(&command)) {
+                        outln!(
+                            io,
+                            "sent {noun} {id} {project} to agent {agent} session {tag}"
+                        );
+                        record_launch(io, home, id, sent_row(j, &tag, pass.role));
+                        continue;
+                    }
+                    let next = if idle {
+                        "the next run retries"
+                    } else {
+                        "launching a new session"
+                    };
+                    errln!(
+                        io,
+                        "pickup could not send {noun} {id} to agent {agent}: paseo send failed; {next}"
+                    );
+                    if idle {
+                        release_pickup_claim(home, id, device, &tag)?;
+                        continue;
+                    }
+                    let Some(route) = pick_route(home)? else {
+                        outln!(io, "{}", no_route_line(home)?);
+                        continue;
+                    };
+                    launch(io, j, &tag, &route)?;
+                    continue;
+                }
+                Ok(None) => {}
+            }
             ready = true;
             let route = pick_route(home)?;
             let Some(route) = route else {
@@ -57,7 +144,6 @@ pub(super) fn one_launch_pass(
                 continue;
             };
             let template = route_launcher(home, &route)?;
-            let project = get_str(j, "project").unwrap();
             if dry {
                 outln!(
                     io,
@@ -70,39 +156,7 @@ pub(super) fn one_launch_pass(
             let Some(tag) = (pass.claim)(id)? else {
                 continue;
             };
-            let given = values(j, &tag, &route);
-            let argv = launcher_argv(&template, &given);
-            let env = launch_env(&given, &route.provider, &route.model);
-            let (ok, detail, log_path, wks) = launch_job(
-                home,
-                &given_entry(&given),
-                &route.name,
-                &argv,
-                &env,
-                paseo_agent(j).as_deref(),
-            )?;
-            if ok {
-                outln!(
-                    io,
-                    "launched {noun} {id} {project} on {} session {tag}{}",
-                    route.name,
-                    in_workspace_tail(&wks)
-                );
-            } else {
-                let mut release = || release_pickup_claim(home, id, device, &tag);
-                launch_failed(
-                    io,
-                    home,
-                    &route.name,
-                    id,
-                    &detail.unwrap_or_default(),
-                    &log_path,
-                    &mut release,
-                    false,
-                    false,
-                    None,
-                )?;
-            }
+            launch(io, j, &tag, &route)?;
             continue;
         }
         outln!(io, "{}", line.unwrap());
@@ -213,6 +267,7 @@ pub(super) fn deny_notes_pass(
         OneLaunch {
             noun: "deny notes",
             command_name: "deny-notes",
+            role: "deny-notes",
             jobs,
             skip: &skip,
             command: &|_| "deny-notes".into(),
@@ -286,6 +341,7 @@ pub(super) fn resolve_pass(
         OneLaunch {
             noun: "resolve",
             command_name: "resolve",
+            role: "resolve",
             jobs,
             skip: &skip,
             command: &command,
