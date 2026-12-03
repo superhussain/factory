@@ -597,7 +597,9 @@ const CAPTURE_ARCHIVED_CLOSED = {
   updated: "2026-08-20T12:00:00Z",
   done: "2026-08-20T12:00:00Z",
 };
-// The made-up running example of a retro stage-note edit to the person-only global scope.
+// The made-up running examples of a retro stage-note edit to the person-only global scope and a
+// retro file edit to an unlisted project. Main's dashboard predates file records, so the before
+// side gets only the stage note, as retro never proposed a file edit there.
 const CAPTURE_PROPOSALS = [
   {
     id: "20261117T090000Z-a1b2c3-0",
@@ -611,6 +613,18 @@ const CAPTURE_PROPOSALS = [
     host: "host-a",
     proposed_at: "2026-11-17T09:04:00Z",
     current: "",
+  },
+  {
+    id: "20261203T090000Z-d4e5f6-0",
+    kind: "file",
+    file: "sample/notes.md",
+    find: "- Run pnpm test.",
+    replace: "- Run pnpm test:protocol for Worker changes.",
+    summary: "Notes: name the Worker test command",
+    finding: "Agents run the wrong test for Worker changes",
+    run: "20261203T090000Z-d4e5f6",
+    host: "host-a",
+    proposed_at: "2026-12-03T09:04:00Z",
   },
 ];
 const CAPTURE_RECOVERY = {
@@ -901,7 +915,9 @@ async function capture(outdir, referencePath) {
                   return request.respond({
                     status: 200,
                     contentType: "application/json",
-                    body: JSON.stringify({ proposals: CAPTURE_PROPOSALS }),
+                    body: JSON.stringify({
+                      proposals: CAPTURE_PROPOSALS.filter((p) => side === "after" || !p.kind),
+                    }),
                   });
                 if (flagsHosts && target.pathname === "/api/hosts")
                   return request.respond({
@@ -3109,33 +3125,49 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-triage-disagree-1280", 1280, 900, "light", openInboxDisagree);
     await view("inbox-triage-disagree-390", 390, 844, "dark", openInboxDisagree);
-    // The reference page has no proposal row, so its side centers the first backlog row, which
-    // the proposal row sits above.
-    const openInboxProposal = async (page, side) => {
+    // Opens the Inbox, then centers the first row whose sel text is text, with its details open.
+    const centerInboxRow = async (page, sel, text) => {
       await page.evaluate(() => {
         location.hash = "#/inbox";
       });
-      const kind = side === "after" ? "Pipeline proposal" : "Backlog decision";
       await page.waitForFunction(
-        (k) =>
-          [...document.querySelectorAll("#inbox-list .inbox-kind")].some(
-            (c) => c.textContent === k,
-          ),
+        (s, t) =>
+          [...document.querySelectorAll("#inbox-list " + s)].some((c) => c.textContent === t),
         {},
-        kind,
+        sel,
+        text,
       );
-      await page.evaluate((k) => {
-        const row = [...document.querySelectorAll("#inbox-list .inbox-kind")]
-          .find((c) => c.textContent === k)
-          .closest("li");
-        row.querySelector("details")?.setAttribute("open", "");
-        row.scrollIntoView({ block: "center" });
-      }, kind);
+      await page.evaluate(
+        (s, t) => {
+          const row = [...document.querySelectorAll("#inbox-list " + s)]
+            .find((c) => c.textContent === t)
+            .closest("li");
+          row.querySelector("details")?.setAttribute("open", "");
+          row.scrollIntoView({ block: "center" });
+        },
+        sel,
+        text,
+      );
     };
+    // The reference page has no proposal row, so its side centers the first backlog row, which
+    // the proposal row sits above.
+    const openInboxProposal = (page, side) =>
+      centerInboxRow(
+        page,
+        ".inbox-kind",
+        side === "after" ? "Pipeline proposal" : "Backlog decision",
+      );
+    // The reference page has no file row either, so its side centers the same backlog row.
+    const openInboxFileProposal = (page, side) =>
+      side === "after"
+        ? centerInboxRow(page, ".inbox-title", "Notes: name the Worker test command")
+        : centerInboxRow(page, ".inbox-kind", "Backlog decision");
     proposalsInbox = true;
     try {
       await view("inbox-proposal-1280", 1280, 900, "light", openInboxProposal);
       await view("inbox-proposal-390", 390, 844, "dark", openInboxProposal);
+      await view("inbox-file-proposal-1280", 1280, 900, "light", openInboxFileProposal);
+      await view("inbox-file-proposal-390", 390, 844, "dark", openInboxFileProposal);
     } finally {
       proposalsInbox = false;
     }
