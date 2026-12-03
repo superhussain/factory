@@ -736,8 +736,8 @@ Each cell is measured against these thresholds, which the report prints. Thresho
 | scanned | held + reworked + reverted | at least 20 | starting guess |
 | reverts | count of `reverted` | 0 | starting guess |
 | rework | reworked / scanned | at most 10% | starting guess |
-| rounds | mean `len(rounds)` | at most 1.75 | tuned 2026-11-22 |
-| changes | `CHANGES` / (`PASS` + `CHANGES`) over every round | at most 10% | tuned 2026-11-22 |
+| rounds | mean `len(rounds)` | at most 1.8 | tuned 2026-12-03 |
+| changes | `CHANGES` / (`PASS` + `CHANGES`) over every round | at most 11% | tuned 2026-12-03 |
 
 - Any revert, or any metric over its threshold, means `hold`.
 - Fewer than 20 scanned jobs means `collect`.
@@ -747,39 +747,47 @@ Synthetic project `alpha`, with 20 internal jobs and 6 visible jobs, one of them
 
 ```text
 earned autonomy for jobs merged in the last 90 days
-thresholds: 20 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.75, CHANGES at most 10%
+thresholds: 20 scanned jobs, no reverts, rework at most 10%, mean rounds at most 1.8, CHANGES at most 11%
 project  class     jobs  held  reworked  reverted  unscanned  rounds  changes  recommend
 alpha    internal    20    19         1         0          0     1.2       8%  automerge
 alpha    visible      6     4         1         1          0     2.0      25%  hold
-alpha visible hold: reverted 1019-add-z; rework 17% over 10%; rounds 2.0 over 1.75; changes 25% over 10%
+alpha visible hold: reverted 1019-add-z; rework 17% over 10%; rounds 2.0 over 1.8; changes 25% over 11%
 alpha: recommend merge human until every class shows automerge
 report only: a person changes Merge under Settings, Pipeline; nothing was written
 ```
 
 ### Threshold evidence
 
-Measured from the live board on 2026-11-22:
+Measured from the live board on 2026-12-03:
 
 | Fact | Value |
 | --- | --- |
-| Merged jobs in 90 days | 1,894, oldest merged 2026-10-23 |
-| With review rounds | 1,273 in 14 cells |
-| Recorded `outcome` | 0 |
-| `rework-of` refs | 16 |
+| Merged jobs in 90 days | 2,140, oldest merged 2026-10-23 |
+| With review rounds | 1,428 in 14 cells |
+| Scanned outcomes | 1,167: 270 held, 897 reworked, 0 reverted |
+| Outcomes recorded | 2026-11-23 to 2026-12-03 |
 
-| Cell (20 or more jobs) | Jobs | Rounds | CHANGES |
-| --- | --- | --- | --- |
-| `factory` visible | 766 | 1.49 | 4.6% |
-| `factory` internal | 55 | 1.36 | 2.5% |
-| project B visible | 169 | 1.34 | 6.3% |
-| project C visible | 156 | 1.35 | 6.2% |
-| project D visible | 62 | 1.37 | 5.1% |
-| project E visible | 33 | 2.03 | 13.4% |
+| Cell (20 or more jobs) | Jobs | Rounds | CHANGES | Rework |
+| --- | --- | --- | --- | --- |
+| `factory` visible | 835 | 1.50 | 4.5% | 88% |
+| `factory` internal | 113 | 1.30 | 2.3% | 71% |
+| project B visible | 170 | 1.35 | 6.2% | 61% |
+| project C visible | 160 | 1.34 | 6.0% | 81% |
+| project D visible | 75 | 1.55 | 8.3% | 38% |
+| project E visible | 33 | 2.03 | 13.4% | 88% |
 
-- For each metric, sort the cell values, take the largest gap between neighbors, and set the limit at its midpoint. Round rounds to 0.05 and CHANGES to 1 point.
-- Rounds: the largest gap runs from 1.49 to 2.03, midpoint 1.76, so the limit is 1.75. CHANGES: from 6.3% to 13.4%, midpoint 9.85%, so 10%.
+- Find the largest gap between neighboring sorted values and use its midpoint. Rounds round to 0.05 and CHANGES to 1 point.
+- Rounds: the gap runs from 1.55 to 2.03 with midpoint 1.79, so the limit is 1.8. CHANGES: the gap runs from 8.3% to 13.4% with midpoint 10.9%, so the limit is 11%.
 
-Kept as guesses: 20 scanned jobs, no reverts and rework at most 10%. The board had no recorded outcomes and only 30 days of merges, so nothing could tune them. Re-tune them once `outcomes record` has filled 90 days.
+Kept as guesses: 20 scanned jobs, no reverts and rework at most 10%.
+
+- 889 of the 897 reworked verdicts rest only on commit evidence. Only 8 carry a `rework-of` ref.
+- Across the board, 508 commits are cited 12,596 times. One commit is cited by 321 jobs, because `OUTCOME_SUBJECT` matches `fix` inside `prefix`.
+- A rate measured with that much noise would set a meaningless limit, so 10% stays as a guess.
+- Reverts: 0 of 1,167 scanned jobs were reverted. With no reverts there is nothing to tune, so the rule stays.
+- Scanned: the minimum sets how much clean evidence `automerge` needs. It can only be tuned against a trustworthy rework rate, so 20 stays.
+
+Re-tune rework and scanned jobs once the rework detector is tightened.
 
 ## Earned autonomy hold
 
