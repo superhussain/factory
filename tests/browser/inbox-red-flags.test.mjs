@@ -101,6 +101,8 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
+        if (path === "/api/audit-flags" && request.method() === "GET" && state.held)
+          return state.held.push(request);
         if (path === "/api/audit-flags" && request.method() === "GET")
           return typeof state.list === "number"
             ? request.respond({ status: state.list, contentType: "text/plain", body: "down" })
@@ -229,6 +231,49 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       assert.deepEqual(posted, [{ row: R1, ack: true }]);
       assert.deepEqual(await rows(page), [["Needs recovery", "Recover the sample host"]]);
       assert.deepEqual(await badge(page), ["1", "Inbox, 1 waiting"]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("a read that started before acknowledge lands after it", async () => {
+      const { page, errors, state } = await openPage();
+      const flag = await rowOf(page, FLAG);
+      state.held = [];
+      await page.evaluate(() => {
+        window.staleRead = refreshAuditFlags();
+      });
+      while (!state.held.length) await new Promise((resolve) => setTimeout(resolve, 20));
+      const [stale] = state.held;
+      state.held = null;
+      await flag.$eval("[data-inbox-flag-ack]", (b) => b.click());
+      await status(
+        page,
+        "Acknowledged the no-verify call in 1017-add-x. Retros lists it under Show acknowledged.",
+      );
+      await stale.respond({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ schema: "factory.audit-flags/1", rows: ROWS }),
+      });
+      await page.evaluate(() => window.staleRead);
+      assert.deepEqual(await rows(page), [["Needs recovery", "Recover the sample host"]]);
+      assert.deepEqual(await badge(page), ["1", "Inbox, 1 waiting"]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("an unchanged reread keeps focus in the Retros table", async () => {
+      const { page, errors } = await openPage();
+      await page.evaluate(() => {
+        location.hash = "#/retros";
+      });
+      await page.waitForSelector("#audit-flags-rows button");
+      await page.$eval("#audit-flags-rows button", (b) => b.focus());
+      await page.evaluate(() => refreshAuditFlags());
+      assert.equal(
+        await page.evaluate(() => document.activeElement.closest("#audit-flags-rows") !== null),
+        true,
+      );
       assert.deepEqual(errors, []);
       await page.browserContext().close();
     });

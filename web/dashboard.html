@@ -3760,7 +3760,7 @@ function syncRetrosLink() {
 
 // Red flags: the flagged tool calls of every job, newest first, from the Worker's index.
 const AUDIT_FLAGS_PAGE = 10;
-let auditFlags = null, auditFlagsFailed = false, auditFlagsPage = 0;
+let auditFlags = null, auditFlagsFailed = false, auditFlagsPage = 0, auditFlagsRead = 0;
 
 async function auditFlagsKeyed(rows) {
   for (const row of rows) if (typeof row.backlog === 'string') row.backlogKey = await sha12(row.backlog);
@@ -3768,15 +3768,21 @@ async function auditFlagsKeyed(rows) {
 }
 
 // Every poll rereads the index, so the Inbox lists new high rows; only opening Retros resets its pager.
+// A read answers only while auditFlagsRead still holds its number, so it never undoes a later acknowledge.
 async function refreshAuditFlags() {
+  const read = ++auditFlagsRead;
+  let rows = null, failed = false;
   try {
     const r = await fetch('./api/audit-flags', { cache: 'no-store' });
-    if (r.status === 404) { discardBody(r); auditFlags = []; }
+    if (r.status === 404) { discardBody(r); rows = []; }
     else if (r.status !== 200) throw new Error(String(r.status));
-    else auditFlags = await auditFlagsKeyed((await r.json()).rows);
-    auditFlagsFailed = false;
-  } catch { auditFlags = null; auditFlagsFailed = true; }
-  renderAuditFlags();
+    else rows = await auditFlagsKeyed((await r.json()).rows);
+  } catch { failed = true; }
+  if (read !== auditFlagsRead) return;
+  const same = failed === auditFlagsFailed && JSON.stringify(rows) === JSON.stringify(auditFlags);
+  auditFlags = rows;
+  auditFlagsFailed = failed;
+  if (!same) renderAuditFlags();
   renderInboxPage();
 }
 
@@ -3809,7 +3815,7 @@ function renderAuditFlags() {
   const plural = (n, one, many) => n + (n === 1 ? one : many);
   const note = hidden ? ' ' + plural(hidden, ' acknowledged call ', ' acknowledged calls ') + (showAcked ? 'shown.' : 'hidden.') : '';
   $('audit-flags-show-acked').parentElement.parentElement.hidden = !hidden;
-  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. Reload to try again.'
+  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
     : auditFlags === null ? 'Loading red flags\u2026'
     : !all.length ? 'No flagged tool calls yet. Each audit push adds its job\'s flagged calls here.'
     : !open.length ? 'No open flagged calls.' + note
@@ -3908,6 +3914,7 @@ async function auditFlagsAck(row, ack, button) {
   button.disabled = true;
   try {
     auditFlags = await sendAuditFlagAck(row, ack);
+    auditFlagsRead++;
     renderAuditFlags();
     renderInboxPage();
     const box = $('audit-flags-show-acked');
@@ -4531,6 +4538,7 @@ async function inboxFlagAck(key, button) {
   let message, failed = false;
   try {
     auditFlags = await sendAuditFlagAck(row, true);
+    auditFlagsRead++;
     renderAuditFlags();
     message = 'Acknowledged the ' + row.flags.join(', ') + ' call in ' + row.job + '. Retros lists it under Show acknowledged.';
   } catch (x) {
