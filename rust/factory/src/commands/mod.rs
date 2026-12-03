@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod bootstrap;
 pub mod build_landed;
+pub mod build_scaffold;
 pub mod catch_up;
 pub mod checks;
 pub mod claims;

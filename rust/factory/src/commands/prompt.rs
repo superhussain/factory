@@ -6,6 +6,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
+use crate::commands::build_scaffold::scaffold;
 use crate::commands::dev_port::{claim_port, port_range};
 use crate::shared::board::{lead_of, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
@@ -703,7 +704,13 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 worktrees.join(stacked).display()
             ));
         }
-        if let Some(block) = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))? {
+        let steer = steer_block(&job_id, job.get("steer").unwrap_or(&Value::Null))?;
+        let run = scaffold(&folder)?;
+        lines.push(format!(
+            "Run section: ## Run {run} in {}, scaffolded; fill in each heading",
+            folder.join("build.md").display()
+        ));
+        if let Some(block) = steer {
             lines.extend(["".into(), block]);
         }
     } else if review {
