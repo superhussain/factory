@@ -501,7 +501,9 @@ const CAPTURE_AUDIT_FLAGS = [
   flags,
   target,
   paseo: { server: "srv-a", agent: "agent-build" },
+  severity: flags[0] === "recursive-delete" ? "low" : "high",
   ...(flags[0] === "force-push" && { ack: "2026-11-11T09:00:00Z" }),
+  ...(flags.includes("denied") && { auto: "denied", ack: "2026-11-11T09:00:00Z" }),
   ...(flags[0] === "recursive-delete" && {
     backlog: "- [ ] sample: Red flag: recursive-delete via Bash",
   }),
@@ -2532,6 +2534,12 @@ async function capture(outdir, referencePath) {
     try {
       await view("retros-flags-desktop", 1440, 900, "light", openRetrosFlags);
       await view("retros-flags-mobile", 390, 844, "dark", openRetrosFlags);
+      await view("retros-flags-acked-desktop", 1440, 900, "light", async (page, side) => {
+        await openRetrosFlags(page, side);
+        if (side !== "after") return;
+        await page.click("#audit-flags-show-acked");
+        await page.waitForSelector("#audit-flags-rows tr.acked");
+      });
       await view("retros-flags-web-hidden-desktop", 1440, 900, "light", async (page, side) => {
         await page.evaluate(() => localStorage.setItem("factory-hidden-drawer-links", "web"));
         await page.reload({ waitUntil: "networkidle0" });

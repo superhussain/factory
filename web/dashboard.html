@@ -258,7 +258,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     #audit-flags td:nth-child(6)::before { content: 'Tool'; }
     #audit-flags td:nth-child(7)::before { content: 'Flags'; }
     #audit-flags td:nth-child(8)::before { content: 'Target'; }
-    #audit-flags td:nth-child(9)::before { content: 'Actions'; }
+    #audit-flags td:nth-child(9)::before { content: 'Severity'; }
+    #audit-flags td:nth-child(10)::before { content: 'Actions'; }
     #audit-flags .reference-table td:empty::after { content: '\00a0'; }
   }
   #inbox-page { max-width: 1040px; }
@@ -1357,7 +1358,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
     <div class="reference-scroll" id="audit-flags-wrap" tabindex="0" role="region" aria-label="Red flags" hidden>
       <table class="reference-table">
-        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Severity</th><th scope="col">Actions</th></tr></thead>
         <tbody id="audit-flags-rows"></tbody>
       </table>
     </div>
@@ -3814,6 +3815,13 @@ function renderAuditFlags() {
     const code = document.createElement('code');
     code.textContent = row.target;
     cell('').append(code);
+    const severity = cell(row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged');
+    if (row.auto === 'denied') {
+      const auto = document.createElement('span');
+      auto.className = 'muted';
+      auto.textContent = 'Auto-acknowledged: denied';
+      severity.append(document.createElement('br'), auto);
+    }
     if (row.ack) tr.className = 'acked';
     const actions = document.createElement('div'), summary = row.flags.join(', ') + ' call in ' + row.job;
     const ack = document.createElement('button');

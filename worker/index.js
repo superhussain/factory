@@ -2657,8 +2657,7 @@ function auditFlagRows(rows, job, host) {
     .map((row) => {
       const paseo = auditFlagPaseo(row.paseo);
       const severity = row.severity === "high" || row.severity === "low" ? row.severity : null;
-      const auto =
-        severity === "low" && (row.auto === "denied" || row.auto === "scratch") ? row.auto : null;
+      const auto = severity === "low" && row.auto === "denied" ? row.auto : null;
       return {
         time: row.time,
         job,
