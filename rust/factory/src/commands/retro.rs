@@ -2285,8 +2285,9 @@ fn over_cap_label(field: &str, cap: usize, len: usize) -> Option<String> {
 /// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
 /// skipped as over the cap, with one line and one row for all of them. A stage-note edit to
 /// global or an unlisted project, and a file edit to an unlisted project, goes to the Worker as a
-/// proposal a person approves. titles holds
-/// each reply finding's title when it passed admission, which an edit's `finding` number names.
+/// proposal a person approves.
+/// titles holds each reply finding's title when it passed admission, which an edit's `finding`
+/// number names.
 fn apply_edits(
     home: &Path,
     run: &str,

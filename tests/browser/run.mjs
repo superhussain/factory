@@ -3149,14 +3149,7 @@ async function capture(outdir, referencePath) {
         text,
       );
     };
-    // The reference page has no proposal row, so its side centers the first backlog row, which
-    // the proposal row sits above.
-    const openInboxProposal = (page, side) =>
-      centerInboxRow(
-        page,
-        ".inbox-kind",
-        side === "after" ? "Pipeline proposal" : "Backlog decision",
-      );
+    const openInboxProposal = (page) => centerInboxRow(page, ".inbox-kind", "Pipeline proposal");
     // The reference page has no file row either, so its side centers the same backlog row.
     const openInboxFileProposal = (page, side) =>
       side === "after"
