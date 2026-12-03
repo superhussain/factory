@@ -2799,6 +2799,7 @@ fn upload(
     run: &str,
     agg: &Value,
     kept: &[Option<&Value>],
+    fixed: &[Fixed],
     stuck: &[Stuck],
     rejected: usize,
     cards: &[&Value],
@@ -2834,6 +2835,12 @@ fn upload(
                 row.insert(k.into(), f[k].clone());
             }
             row.insert("cards".into(), json!([]));
+            if let Some((_, _, job, at, after)) = stuck_of(stuck, f) {
+                row.insert(
+                    "did_not_stick".into(),
+                    json!({"job": job, "merged": at, "after": after}),
+                );
+            }
             Value::Object(row)
         })
         .collect();
@@ -2871,8 +2878,18 @@ fn upload(
             loose.push(row);
         }
     }
-    let record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
+    let mut record = json!({"schema": RETRO_RUN_SCHEMA, "run": run, "host": device, "from": agg["from"], "to": agg["to"],
                         "sessions": host_sessions(agg), "rejected": rejected, "findings": findings, "cards": loose});
+    let themed: Vec<Value> = fixed
+        .iter()
+        .filter_map(|(_, f, job, at)| {
+            let theme = f.get("theme")?;
+            Some(json!({"theme": theme, "title": f["title"], "project": f["project"], "job": job, "merged": at}))
+        })
+        .collect();
+    if !themed.is_empty() {
+        record["fixed"] = json!(themed);
+    }
     let sent = api(
         home,
         "PUT",
@@ -3133,11 +3150,27 @@ fn admit(home: &Path, run: &str) -> Res<()> {
                 ));
             }
         }
-        let admit: Vec<Value> = clean
+        let note_of = |link: &Value| {
+            let nums: Vec<&Value> = match link {
+                Value::Array(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            let (_, _, job, at, after) = nums
+                .iter()
+                .find_map(|n| stuck.iter().find(|s| Some(s.0 as i64 + 1) == n.as_i64()))?;
+            Some(format!(
+                "Did not stick: {} merged {}, and the finding came back in {after} sessions after it. Approve only a runtime command, hook or check, not another instruction or stage note.",
+                py_str(job),
+                cut(&py_str(at), 10)
+            ))
+        };
+        let mut admit: Vec<(Value, Option<String>)> = clean
             .iter()
             .filter(|(i, ..)| !skipped.iter().any(|(k, _)| k == i))
-            .map(|(_, s, _)| (*s).clone())
+            .map(|(_, s, link)| ((*s).clone(), note_of(link)))
             .collect();
+        admit.sort_by_key(|(_, note)| note.is_none());
+        let (admit, notes): (Vec<Value>, Vec<Option<String>>) = admit.into_iter().unzip();
         if admit.is_empty() {
             return Err(fail(
                 "every clean card's finding is already fixed; findings.md written, no cards admitted",
@@ -3151,7 +3184,7 @@ fn admit(home: &Path, run: &str) -> Res<()> {
             (dumps(&cards, INDENT2) + "\n").as_bytes(),
         )
         .map_err(|e| fail(os_error(&e, Some(&suggestions_path)), 1))?;
-        backlog_admit(&cards, &mut outcomes)
+        backlog_admit(&cards, &notes, &mut outcomes)
     })();
     link_red_flags(home, &agg, &up_cards, &outcomes);
     upload(
@@ -3159,6 +3192,7 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         run,
         &agg,
         &reply_findings,
+        &fixed,
         &stuck,
         rejected.len(),
         &up_cards,
@@ -3272,9 +3306,9 @@ fn queue_lessons(home: &Path, agg: &Value, cards: &Value) -> Res<()> {
     Ok(())
 }
 
-/// The backlog context for a schema-checked retro card: a Recommend line, the summary, why the recommended
-/// option, the evidence, the Retro provenance line and one needs.md question.
-fn backlog_context(s: &Value, run: &str, fp: &str, created: &str) -> String {
+/// The backlog context for a schema-checked retro card: a Recommend line, the summary, any note, why the
+/// recommended option, the evidence, the Retro provenance line and one needs.md question.
+fn backlog_context(s: &Value, run: &str, fp: &str, created: &str, note: Option<&str>) -> String {
     let one_line = |t: &Value| py_str(t).split_whitespace().collect::<Vec<_>>().join(" ");
     let sentence = |t: String| {
         if t.ends_with(['.', '!', '?']) {
@@ -3296,10 +3330,15 @@ fn backlog_context(s: &Value, run: &str, fp: &str, created: &str) -> String {
         String::new(),
         one_line(&s["summary"]),
         String::new(),
+    ];
+    if let Some(note) = note {
+        lines.extend([note.to_string(), String::new()]);
+    }
+    lines.extend([
         format!("Why {}: {}", py_str(&rec["label"]), one_line(&s["reason"])),
         String::new(),
         "Evidence:".into(),
-    ];
+    ]);
     for e in s["evidence"].as_array().unwrap() {
         let n = e["sessions"].as_array().map_or(0, Vec::len);
         let plural = if n == 1 { "" } else { "s" };
@@ -3368,8 +3407,13 @@ fn retro_marks(text: &str) -> Vec<Value> {
 }
 
 /// Add each checked retro card as a held backlog line with a decision form. Skips duplicates and cards over a
-/// cap, and exits 3 when autonomy is paused or nothing was added. Appends (fingerprint, result) per card.
-fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()> {
+/// cap, and exits 3 when autonomy is paused or nothing was added. notes holds each card's context note.
+/// Appends (fingerprint, result) per card.
+fn backlog_admit(
+    cards: &Value,
+    notes: &[Option<String>],
+    outcomes: &mut Vec<(String, String)>,
+) -> Res<()> {
     let home = factory_home()?;
     let projects = crate::commands::intake::registered(&home)?;
     let suggestions = cards["suggestions"].as_array().unwrap();
@@ -3415,7 +3459,7 @@ fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()>
             .count();
     let (mut admitted, mut added, mut skipped): (Vec<String>, Vec<String>, Vec<Value>) =
         (Vec::new(), Vec::new(), Vec::new());
-    for s in suggestions {
+    for (s, note) in suggestions.iter().zip(notes) {
         let slug = py_str(&s["project"]);
         let title = py_str(&s["title"]);
         let fp = fingerprint(&slug, s);
@@ -3426,7 +3470,7 @@ fn backlog_admit(cards: &Value, outcomes: &mut Vec<(String, String)>) -> Res<()>
             .filter(|d| truthy(d))
             .or_else(|| archived.get(&fp).cloned())
             .filter(|d| truthy(d));
-        let context = backlog_context(s, run_of(cards), &fp, &now());
+        let context = backlog_context(s, run_of(cards), &fp, &now(), note.as_deref());
         let why = backlog_context_error(&context).or_else(|| {
             (RETRO_MARK.find_iter(&context).count() != 1)
                 .then(|| "more than one Retro line".to_string())
