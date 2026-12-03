@@ -1175,7 +1175,7 @@
             "X-Project-Version": "5"
           }
         ],
-        "POST /api/pipeline/proposals": [200, {"id": "doc-unlisted-0", "added": true}],
+        "POST /api/pipeline/proposals": [200, { "id": "doc-unlisted-0", "added": true }],
         "PUT /api/retros/doc-unlisted": [200, "ok"]
       },
       "exit": 0,
