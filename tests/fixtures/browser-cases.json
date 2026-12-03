@@ -197,6 +197,7 @@
   "tests/browser/spend.test.mjs",
   "tests/browser/inbox-page.test.mjs",
   "tests/browser/inbox-snooze.test.mjs",
+  "tests/browser/job-snooze.test.mjs",
   "tests/browser/inbox-count.test.mjs",
   "tests/browser/inbox-proposals.test.mjs",
   "tests/browser/inbox-red-flags.test.mjs",
