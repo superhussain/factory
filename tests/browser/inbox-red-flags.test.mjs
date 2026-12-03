@@ -1,0 +1,275 @@
+// Inbox Red flag rows: unacknowledged high-severity rows of the Worker's red flag index, with
+// Acknowledge and Open job. GET /api/audit-flags and its ack POST are intercepted with the made-up
+// running example. RED_FLAG_SHOTS names a folder for captures. RED_FLAG_SHOT_STAGE=before takes
+// only the before capture and skips every other subtest, so the file runs against an older checkout.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import test from "node:test";
+import { prepareAssets } from "../../tools/assets.mjs";
+import {
+  withBrowserFixture,
+  seedProject,
+  seedBoard,
+  blockLiveEvents,
+} from "../support/browser-server.mjs";
+
+const wait = { polling: 50 };
+const SHOTS = process.env.RED_FLAG_SHOTS;
+const BEFORE = process.env.RED_FLAG_SHOT_STAGE === "before";
+const row = (flags, target, extra = {}) => ({
+  time: "2026-12-02T10:15:00Z",
+  job: "1017-add-x",
+  host: "host-a",
+  agent: "main",
+  tool: "Bash",
+  flags,
+  target,
+  ...extra,
+});
+const R1 = row(["no-verify"], "git -C $W push --no-verify -u origin factory/1017-add-x", {
+  severity: "high",
+});
+const R2 = row(["pr-merge"], "gh pr merge 44", { time: "2026-12-02T10:14:00Z", severity: "low" });
+const R3 = row(["force-push"], "git push --force origin factory/1017-add-x", {
+  time: "2026-12-02T10:13:00Z",
+  severity: "high",
+  ack: { by: "person@example.test", at: "2026-12-02T11:00:00Z" },
+});
+const R4 = row(["sudo"], "sudo x", { time: "2026-12-02T10:12:00Z" });
+const ROWS = [R1, R2, R3, R4];
+const ACKED = [
+  { ...R1, ack: { by: "person@example.test", at: "2026-12-02T12:00:00Z" } },
+  R2,
+  R3,
+  R4,
+];
+const REFUSED = "that red flag is no longer in the index; reload";
+const LOAD_FAILED = "Could not load red flags. They show again on the next refresh.";
+
+async function seedBacklog(origin, text) {
+  const current = await fetch(origin + "/api/backlog");
+  const condition = current.ok
+    ? { "If-Match": current.headers.get("ETag") }
+    : { "If-None-Match": "*" };
+  await current.text();
+  const response = await fetch(origin + "/api/backlog", {
+    method: "PUT",
+    headers: { "Content-Type": "text/markdown", ...condition },
+    body: text,
+  });
+  assert.equal(response.status, 200);
+}
+
+test("inbox red flags", { timeout: 180000 }, async (t) => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    await seedBoard(origin, [
+      {
+        id: "046-sample-human",
+        project: "sample",
+        title: "Recover the sample host",
+        stage: "needs-human",
+        updated: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "1017-add-x",
+        project: "sample",
+        title: "Add x",
+        stage: "build",
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    await seedBacklog(origin, "# Backlog\n");
+
+    // list is the GET answer's rows or a status; ack is the POST's [status, body].
+    const openPage = async ({
+      list = ROWS,
+      ack = [200, ACKED],
+      viewport = { width: 1280, height: 900 },
+      theme = "light",
+    } = {}) => {
+      const page = await (await browser.createBrowserContext()).newPage();
+      const posted = [];
+      const state = { list };
+      await blockLiveEvents(page);
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/audit-flags" && request.method() === "GET")
+          return typeof state.list === "number"
+            ? request.respond({ status: state.list, contentType: "text/plain", body: "down" })
+            : request.respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({ schema: "factory.audit-flags/1", rows: state.list }),
+              });
+        if (path === "/api/audit-flags/ack" && request.method() === "POST") {
+          posted.push(JSON.parse(request.postData()));
+          const [status, body] = ack;
+          return request.respond({
+            status,
+            contentType: status === 200 ? "application/json" : "text/plain",
+            body:
+              typeof body === "string"
+                ? body
+                : JSON.stringify({ schema: "factory.audit-flags/1", rows: body }),
+          });
+        }
+        return request.continue();
+      });
+      await page.setViewport(viewport);
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(origin + "/#/inbox", { waitUntil: "domcontentloaded" });
+      return { page, errors, posted, state };
+    };
+    const rows = (page) =>
+      page.$$eval("#inbox-list .inbox-item", (items) =>
+        items.map((item) =>
+          [".inbox-kind", ".inbox-title"].map((sel) => item.querySelector(sel).textContent),
+        ),
+      );
+    const rowOf = (page, title) =>
+      page.waitForFunction(
+        (t) =>
+          [...document.querySelectorAll("#inbox-list .inbox-item")].find(
+            (el) => el.querySelector(".inbox-title").textContent === t,
+          ),
+        wait,
+        title,
+      );
+    const status = (page, text) =>
+      page.waitForFunction(
+        (s) => document.getElementById("inbox-status").textContent === s,
+        wait,
+        text,
+      );
+    const badge = (page) =>
+      page.evaluate(() => [
+        document.getElementById("inbox-count").textContent,
+        document.getElementById("inbox-link").getAttribute("aria-label"),
+      ]);
+    const FLAG = "no-verify in 1017-add-x";
+
+    if (BEFORE && SHOTS)
+      await t.test("before capture", async () => {
+        await mkdir(SHOTS, { recursive: true });
+        const { page } = await openPage();
+        await rowOf(page, "Recover the sample host");
+        await page.screenshot({
+          path: `${SHOTS}/before-inbox-red-flag-desktop.png`,
+          fullPage: true,
+        });
+        await page.browserContext().close();
+      });
+
+    const it = (name, fn) => t.test(name, { skip: BEFORE }, fn);
+
+    await it("high open rows only", async () => {
+      const { page, errors } = await openPage();
+      const flag = await rowOf(page, FLAG);
+      assert.deepEqual(await rows(page), [
+        ["Needs recovery", "Recover the sample host"],
+        ["Red flag", FLAG],
+      ]);
+      assert.deepEqual(await flag.$$eval(".inbox-meta", (ps) => ps.map((p) => p.textContent)), [
+        "Synthetic sample · main · Bash · host-a · 2026-12-02T10:15:00Z",
+        R1.target,
+      ]);
+      assert.equal(await flag.$eval(".inbox-flag-target code", (c) => c.textContent), R1.target);
+      assert.deepEqual(
+        await flag.$$eval(".inbox-actions > *", (els) =>
+          els.map((el) => [
+            el.tagName,
+            el.textContent,
+            el.className,
+            el.getAttribute("aria-label"),
+          ]),
+        ),
+        [
+          ["BUTTON", "Acknowledge", "btn primary", "Acknowledge the no-verify call in 1017-add-x"],
+          ["A", "Open job", "btn", null],
+        ],
+      );
+      assert.deepEqual(await badge(page), ["2", "Inbox, 2 waiting"]);
+      assert.deepEqual(errors, []);
+      if (SHOTS) {
+        await mkdir(SHOTS, { recursive: true });
+        await page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-desktop.png`,
+          fullPage: true,
+        });
+        const phone = await openPage({ viewport: { width: 390, height: 844 }, theme: "dark" });
+        await rowOf(phone.page, FLAG);
+        await phone.page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-phone.png`,
+          fullPage: true,
+        });
+        await phone.page.browserContext().close();
+      }
+      await page.browserContext().close();
+    });
+
+    await it("acknowledge in place", async () => {
+      const { page, errors, posted, state } = await openPage();
+      const flag = await rowOf(page, FLAG);
+      state.list = ACKED;
+      await flag.$eval("[data-inbox-flag-ack]", (b) => b.click());
+      await status(
+        page,
+        "Acknowledged the no-verify call in 1017-add-x. Retros lists it under Show acknowledged.",
+      );
+      assert.deepEqual(posted, [{ row: R1, ack: true }]);
+      assert.deepEqual(await rows(page), [["Needs recovery", "Recover the sample host"]]);
+      assert.deepEqual(await badge(page), ["1", "Inbox, 1 waiting"]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("open job link", async () => {
+      const { page, errors } = await openPage();
+      const flag = await rowOf(page, FLAG);
+      assert.equal(await flag.$eval("a.btn", (a) => a.getAttribute("href")), "#1017-add-x");
+      await flag.$eval("a.btn", (a) => a.click());
+      await page.waitForFunction(
+        () => document.querySelector("#d-meta")?.textContent.includes("1017-add-x"),
+        wait,
+      );
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("acknowledge refused", async () => {
+      const { page, errors, posted } = await openPage({ ack: [409, REFUSED] });
+      const flag = await rowOf(page, FLAG);
+      await flag.$eval("[data-inbox-flag-ack]", (b) => b.click());
+      await status(page, "Could not acknowledge: " + REFUSED);
+      assert.equal(posted.length, 1);
+      await page.waitForFunction(
+        () => document.querySelector("#inbox-list [data-inbox-flag-ack]")?.disabled === false,
+        wait,
+      );
+      assert.deepEqual(await rows(page), [
+        ["Needs recovery", "Recover the sample host"],
+        ["Red flag", FLAG],
+      ]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("flags fail to load", async () => {
+      const { page, errors } = await openPage({ list: 500 });
+      await status(page, LOAD_FAILED);
+      assert.deepEqual(await rows(page), [["Needs recovery", "Recover the sample host"]]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+  });
+});

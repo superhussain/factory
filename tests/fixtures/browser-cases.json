@@ -199,6 +199,7 @@
   "tests/browser/inbox-snooze.test.mjs",
   "tests/browser/inbox-count.test.mjs",
   "tests/browser/inbox-proposals.test.mjs",
+  "tests/browser/inbox-red-flags.test.mjs",
   "tests/browser/notifications.test.mjs",
   "tests/browser/needs-you-form.test.mjs",
   "tests/browser/drawer-swipe.test.mjs",
