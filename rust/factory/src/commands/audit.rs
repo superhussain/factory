@@ -3986,6 +3986,10 @@ mod tests {
                 "git -C /tmp/factory-factory-1017-add-x/r reset --hard",
                 vec!["hard-reset"],
             ),
+            (
+                "T=/tmp/factory-factory-1017-add-x; ln -s ~ $T/h; rm -rf $T/h/x",
+                delete(),
+            ),
         ] {
             assert_eq!(
                 bash(command, false, false),
