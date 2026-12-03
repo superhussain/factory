@@ -7966,7 +7966,10 @@ mod pr_sync_test {
     const SYNCED: &str = "synced 042-sample-export alpha: merged on GitHub\n";
 
     fn merging(ps: &Ps) {
-        ps.jobs(json!([export(with(json!({"stage": "pr-open"}), merge_rounds()))]));
+        ps.jobs(json!([export(with(
+            json!({"stage": "pr-open"}),
+            merge_rounds()
+        ))]));
     }
 
     #[test]
@@ -7979,7 +7982,9 @@ mod pr_sync_test {
             ps.pickup(&[]),
             out_err(
                 0,
-                &format!("{SYNCED}queued 2 open items of 042-sample-export alpha as one follow-up\n"),
+                &format!(
+                    "{SYNCED}queued 2 open items of 042-sample-export alpha as one follow-up\n"
+                ),
                 ""
             )
         );

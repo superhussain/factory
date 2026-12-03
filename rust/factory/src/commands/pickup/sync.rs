@@ -93,7 +93,9 @@ pub(super) fn last_run_section(text: &str) -> &str {
     else {
         return "";
     };
-    let body = text[start..].find('\n').map_or("", |n| &text[start + n + 1..]);
+    let body = text[start..]
+        .find('\n')
+        .map_or("", |n| &text[start + n + 1..]);
     let end = body
         .match_indices("## ")
         .find(|(i, _)| *i == 0 || body.as_bytes()[i - 1] == b'\n')
@@ -117,7 +119,11 @@ fn open_items_context(id: &str, pr: &str, items: &[(String, String)]) -> String 
     for (i, (source, item)) in items.iter().enumerate() {
         let line = format!("\n- {source}: {item}");
         let rest = items.len() - i - 1;
-        let tail = if rest > 0 { more(rest).chars().count() } else { 0 };
+        let tail = if rest > 0 {
+            more(rest).chars().count()
+        } else {
+            0
+        };
         if text.chars().count() + line.chars().count() + tail > 6000 {
             text += &more(items.len() - i);
             break;
@@ -148,7 +154,14 @@ fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
     let (id, project) = (text_of(row.get("id")), text_of(row.get("project")));
     let base = format!("/api/jobs/{project}/{id}");
     let read = |name: &str| -> Res<Option<String>> {
-        let r = api(home, "GET", &format!("{base}/{name}"), None, &[200, 404], &[])?;
+        let r = api(
+            home,
+            "GET",
+            &format!("{base}/{name}"),
+            None,
+            &[200, 404],
+            &[],
+        )?;
         (r.status == 200).then(|| r.text()).transpose()
     };
     if read("decision.md")?.is_some_and(|d| has_follow_ups(&d)) {
@@ -163,7 +176,10 @@ fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
         }
     };
     let build = read("build.md")?.unwrap_or_default();
-    add("build.md", open_items(last_run_section(&build), "### Left open"));
+    add(
+        "build.md",
+        open_items(last_run_section(&build), "### Left open"),
+    );
     if let Some(n) = int_of(row.get("round")).filter(|n| *n >= 1) {
         let verdicts = row
             .get("rounds")
