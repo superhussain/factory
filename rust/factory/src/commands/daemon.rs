@@ -973,7 +973,7 @@ fn run_pickup(exe: &Path, home: &Path, stop: Stop) -> (i32, bool, usize) {
     }
 }
 
-fn lock_dir(home: &Path) -> std::path::PathBuf {
+pub(crate) fn lock_dir(home: &Path) -> std::path::PathBuf {
     home.join("logs").join("daemon")
 }
 
