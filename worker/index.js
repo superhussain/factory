@@ -56,6 +56,7 @@ import {
   validateHostStatus,
 } from "./hosts.js";
 import {
+  EXPLAIN_MODEL,
   TRIAGE_MODEL,
   TRIAGE_REASON,
   TRIAGE_REASON_NO_RULES,
@@ -63,6 +64,8 @@ import {
   duplicateCandidates,
   duplicateInput,
   duplicatePick,
+  explainInput,
+  explainText,
   needsInput,
   needsQuestions,
   triageBatchConfidence,
@@ -1569,16 +1572,34 @@ function triageItemError(item, context) {
   return null;
 }
 
-// Keeps a hold so other hosts can read it, and drops any older hold for a queued item.
+// Keeps a hold so other hosts can read it, and drops any older hold for a queued item. A hold
+// returns its key, record and etag; anything else returns null.
 async function storeTriageVerdict(env, item, verdict) {
   const key = await triageKey(item);
-  if (verdict.decision === "hold")
-    await env.BUCKET.put(
-      key,
-      JSON.stringify({ item, ...verdict, at: new Date().toISOString() }),
-      JSON_TYPE,
-    );
-  else await env.BUCKET.delete(key);
+  if (verdict.decision !== "hold") {
+    await env.BUCKET.delete(key);
+    return null;
+  }
+  const record = { item, ...verdict, at: new Date().toISOString() };
+  const obj = await env.BUCKET.put(key, JSON.stringify(record), JSON_TYPE);
+  return { key, record, etag: obj.httpEtag };
+}
+
+// Writes why a scored hold landed where it did. Advisory: it runs after the reply and any failure
+// leaves the record as it was.
+async function explainHold(env, saved, input) {
+  const text = explainText(await env.AI.run(EXPLAIN_MODEL, input));
+  if (
+    !text ||
+    checkOperatorText(text, "explanation", "document") ||
+    hasReservedTag(text, "backlog-item")
+  )
+    return;
+  await env.BUCKET.put(
+    saved.key,
+    JSON.stringify({ ...saved.record, explanation: text, explainer: EXPLAIN_MODEL }),
+    { ...JSON_TYPE, onlyIf: new Headers({ "If-Match": saved.etag }) },
+  );
 }
 
 // Marks each queued verdict whose line may repeat an open job of the project. The note is
@@ -1598,7 +1619,7 @@ async function flagDuplicates(env, slug, entries, verdicts) {
 
 // Rates one new backlog line against its project's triage rules. The Worker compares the
 // score with the threshold, so a device cannot move the bar.
-async function backlogTriage(request, env) {
+async function backlogTriage(request, env, ctx) {
   const body = await readJson(request, MAX_TRIAGE);
   if (body instanceof Response) return body;
   if (typeof body !== "object" || body === null || Array.isArray(body))
@@ -1618,8 +1639,19 @@ async function backlogTriage(request, env) {
   const json = (obj) => reply(JSON.stringify(obj), 200, "application/json");
   if (!triage.enabled) return json({ decision: "off" });
   const { threshold } = triage;
+  const source = project?.triage
+    ? `pipeline:${slug}@${projectVersion}`
+    : `pipeline:global@${globalVersion}`;
   const finish = async (verdict) => {
-    await storeTriageVerdict(env, item, verdict);
+    const saved = await storeTriageVerdict(env, item, verdict);
+    if (saved && env.AI && Number.isInteger(verdict.confidence))
+      ctx?.waitUntil(
+        explainHold(
+          env,
+          saved,
+          explainInput(source, triage.rules, item, context, verdict.confidence, threshold),
+        ).catch(() => {}),
+      );
     return json(verdict);
   };
   const lines = (context ?? "").split(/\r\n|\r|\n/);
@@ -1632,9 +1664,6 @@ async function backlogTriage(request, env) {
     decider: "rule",
   });
   if (lines[0] === "Recommend: deny") return finish(held("its author recommends deny"));
-  const source = project?.triage
-    ? `pipeline:${slug}@${projectVersion}`
-    : `pipeline:global@${globalVersion}`;
   // A question item always holds. The model adds its pick and a reason per option when it can.
   if (lines.some((line) => line.startsWith("## Question:"))) {
     const reason = "it asks questions a person must answer";
@@ -1687,7 +1716,7 @@ async function backlogTriage(request, env) {
 
 // Rates up to 8 plain backlog lines of one project in one model call. Each entry gets its own
 // verdict, or its own error, so one bad item or answer holds only that line.
-async function backlogTriageBatch(request, env) {
+async function backlogTriageBatch(request, env, ctx) {
   const body = await readJson(request, MAX_TRIAGE_BATCH);
   if (body instanceof Response) return body;
   if (typeof body !== "object" || body === null || Array.isArray(body))
@@ -1717,6 +1746,9 @@ async function backlogTriageBatch(request, env) {
   const { triage } = effectivePipeline(slug, ...docs);
   if (!triage.enabled) return json({ decision: "off" });
   const { threshold } = triage;
+  const source = project?.triage
+    ? `pipeline:${slug}@${projectVersion}`
+    : `pipeline:global@${globalVersion}`;
   const verdicts = items.map(({ context }, i) => {
     if (errors[i]) return { error: errors[i], status: 400 };
     const lines = (context ?? "").split(/\r\n|\r|\n/);
@@ -1742,9 +1774,6 @@ async function backlogTriageBatch(request, env) {
   if (entries.length) {
     if (!env.AI)
       return reply("backlog triage needs the Workers AI binding; deploy the current Worker", 503);
-    const source = project?.triage
-      ? `pipeline:${slug}@${projectVersion}`
-      : `pipeline:global@${globalVersion}`;
     let result;
     try {
       result = await env.AI.run(
@@ -1771,8 +1800,19 @@ async function backlogTriageBatch(request, env) {
     const queued = entries.filter(({ n }) => verdicts[n - 1].decision === "queue");
     await flagDuplicates(env, slug, queued, verdicts);
   }
-  for (const [i, verdict] of verdicts.entries())
-    if (verdict.decision) await storeTriageVerdict(env, items[i].item, verdict);
+  for (const [i, verdict] of verdicts.entries()) {
+    if (!verdict.decision) continue;
+    const { item, context } = items[i];
+    const saved = await storeTriageVerdict(env, item, verdict);
+    if (saved && env.AI && Number.isInteger(verdict.confidence))
+      ctx?.waitUntil(
+        explainHold(
+          env,
+          saved,
+          explainInput(source, triage.rules, item, context, verdict.confidence, threshold),
+        ).catch(() => {}),
+      );
+  }
   return json({ verdicts });
 }
 
@@ -3753,10 +3793,10 @@ async function api(request, env, path, principal, ctx) {
   if (path === "/api/backlog/triage/rate" && method === "POST")
     return backlogTriageRate(request, env);
   if (path === "/api/backlog/triage/batch" && method === "POST")
-    return backlogTriageBatch(request, env);
+    return backlogTriageBatch(request, env, ctx);
   if (path === "/api/backlog/triage/verdicts" && method === "POST")
     return backlogTriageVerdicts(request, env);
-  if (path === "/api/backlog/triage" && method === "POST") return backlogTriage(request, env);
+  if (path === "/api/backlog/triage" && method === "POST") return backlogTriage(request, env, ctx);
   if (path === "/api/backlog/triage" && method === "GET") return backlogTriageGet(request, env);
   if (path === "/api/review/escalation" && method === "POST") return reviewEscalation(request, env);
   if (path === "/api/board/archive")
