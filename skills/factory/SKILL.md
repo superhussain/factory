@@ -386,7 +386,8 @@ patch exits non-zero, or when you need a field's meaning.
   for a time sets `not_before` and ends, else keeps its claim, and writes a `note`, not `needs`. Clear `needs` with `{"needs": null}`
   when you pick the job back up because he acted, and when the job moves to
   `merged` or `closed`. The dashboard's needs you column lists every job with
-  `needs`, at `needs-human`, or with an escalated PR, and `stuck` and `ideas` skip
+  `needs`, at `needs-human`, or with an escalated PR, except a `pr-open` job
+  snoozed until a later time, and `stuck` and `ideas` skip
   any job with `needs`.
 - Before you write `needs.md`, read `answers.md` or patch `needs`, read [needs.md format](references/needs.md). It shows wrong and right `needs` patches.
 - When you see a job's PR closed unmerged, move the job to `closed`, keep `pr`, put
