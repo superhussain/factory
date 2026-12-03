@@ -5239,6 +5239,23 @@ mod tests {
     }
 
     #[test]
+    fn review_rounds_per_job() {
+        const S4: &str = "3ae1fc86-0000-4000-8000-000000000004";
+        let rows = lines(&[
+            digest_row("host-a", S1, "1017", json!({"review_round_max": 1})),
+            digest_row("host-a", S2, "1017", json!({"review_round_max": 3})),
+            digest_row("host-a", S3, "1018", json!({"review_round_max": 3})),
+            digest_row("host-a", S4, "ad-hoc", json!({"review_round_max": 3})),
+        ]);
+        let (_, agg) = aggregate_of(
+            "rounds-per-job",
+            &window(7, &[(0, vec![("host-a", rows)])]),
+            7,
+        );
+        assert_eq!(agg["review_rounds"], json!({"3": 2}));
+    }
+
+    #[test]
     fn aggregate_counts_person_messages_in_window() {
         let s1 = digest_row(
             "host-a",
@@ -6096,6 +6113,11 @@ mod tests {
         assert_eq!(run.len(), 23);
         assert_eq!(&run[8..9], "T");
         assert_eq!(&run[15..17], "Z-");
+    }
+
+    #[test]
+    fn utc_today_matches_the_digest_key_basis() {
+        assert_eq!(utc_today(), format_stamp(unix_now())[..10].to_string());
     }
 
     #[test]

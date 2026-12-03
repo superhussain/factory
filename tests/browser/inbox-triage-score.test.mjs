@@ -95,10 +95,15 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
     const held = new Promise((resolve) => {
       release = resolve;
     });
+    let requestedNow;
+    const requested = new Promise((resolve) => {
+      requestedNow = resolve;
+    });
     await page.setRequestInterception(true);
     page.on("request", async (request) => {
       const url = new URL(request.url());
       if (url.pathname !== "/api/backlog/triage/verdicts") return request.continue();
+      requestedNow();
       const body = request.postData();
       const { items } = JSON.parse(body);
       const real = await fetch(origin + url.pathname, {
@@ -134,12 +139,33 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
       );
 
     await t.test("a late reply adds the chip", async () => {
+      await requested;
       assert.equal(await page.$$eval(".inbox-triage", (els) => els.length), 0);
+    });
+
+    await t.test("a redraw keeps focus on the same button", async () => {
+      await page.$$eval(
+        "#inbox-list .inbox-item",
+        (els, title) =>
+          els
+            .find((li) => li.querySelector(".inbox-title").textContent === title)
+            .querySelector('[data-inbox-decide="denied"]')
+            .focus(),
+        "Add billing totals to the CSV export",
+      );
       release();
       await page.waitForFunction(
         () => document.querySelectorAll(".inbox-triage").length === 3,
         wait,
       );
+      const focused = await page.evaluate(() => ({
+        decide: document.activeElement.dataset.inboxDecide,
+        title: document.activeElement.closest("li")?.querySelector(".inbox-title").textContent,
+      }));
+      assert.deepEqual(focused, {
+        decide: "denied",
+        title: "Add billing totals to the CSV export",
+      });
     });
 
     await t.test("chips match the stored verdicts", async () => {
