@@ -277,10 +277,12 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
 
     await it("an unchanged reread keeps focus in the Retros table", async () => {
       const { page, errors } = await openPage();
+      // The startup projects and hosts reads each redraw the table, which would drop the focus set below.
+      await page.waitForFunction(() => hostRegistry !== null || hostsLoadFailed, wait);
       await page.evaluate(() => {
         location.hash = "#/retros";
       });
-      await page.waitForSelector("#audit-flags-rows button");
+      await page.waitForSelector("#audit-flags-rows button", { visible: true });
       await page.$eval("#audit-flags-rows button", (b) => b.focus());
       await page.evaluate(() => refreshAuditFlags());
       assert.equal(
