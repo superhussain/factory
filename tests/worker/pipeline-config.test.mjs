@@ -668,6 +668,20 @@ test("an agent save refuses global, no If-Match, no summary and a third save a d
       403,
       "pipeline configuration is saved only by a signed-in person",
     ],
+    ...[
+      { merge: "auto" },
+      { triage: { enabled: true, threshold: 1, rules: "" } },
+      { stage_notes: { review: "x" }, merge: "human" },
+    ].map((extra) => [
+      `changes ${Object.keys(extra).at(-1)}`,
+      async () =>
+        s.save(JSON.stringify({ schema: 1, ...extra }), {
+          "If-Match": await s.etag(),
+          ...s.summary,
+        }),
+      403,
+      "an agent save may change only stage_notes",
+    ]),
   ];
   for (const [name, call, status, text] of cases) {
     const before = s.puts().length;
@@ -675,9 +689,10 @@ test("an agent save refuses global, no If-Match, no summary and a third save a d
     assert.deepEqual([response.status, await response.text()], [status, text], name);
     assert.equal(s.puts().length, before, name);
   }
-  for (const merge of ["human", "auto"])
+  for (const review of ["first", "second"])
     assert.equal(
-      (await s.save(doc({ merge }), { "If-Match": await s.etag(), ...s.summary })).status,
+      (await s.save(doc({ stage_notes: { review } }), { "If-Match": await s.etag(), ...s.summary }))
+        .status,
       200,
     );
   const before = s.puts().length;

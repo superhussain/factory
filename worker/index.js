@@ -1107,9 +1107,11 @@ function pipelineReply(obj, version) {
 const AGENT_SAVE_GLOBAL = "global pipeline settings are saved only by a signed-in person";
 const AGENT_SAVE_CONDITION = 'an agent save needs If-Match: "<etag>" of the version it read';
 const AGENT_SAVE_SUMMARY = "summary: an agent save needs X-Pipeline-Summary";
+const AGENT_SAVE_KEYS = "an agent save may change only stage_notes";
 
 // A signed-in person, or a bound host on a project scope, saves against the exact version they
-// read. A host save needs If-Match and a summary, is capped per scope per day, and is recorded as
+// read. A host save needs If-Match and a summary, may change only stage_notes, is capped per
+// scope per day, and is recorded as
 // "agent" with the host id. Every saved version is also kept create-only under pipeline-history/,
 // so nothing is ever lost or rewritten.
 async function pipelinePut(request, env, principal, scope) {
@@ -1153,6 +1155,10 @@ async function pipelinePut(request, env, principal, scope) {
     return reply("precondition failed", 412);
   if (!host)
     return pipelineStore(env, scope, bytes, current, cond, { saved_by: principal.email, summary });
+  // F11: a host may change only stage_notes; every other key must match the version it read.
+  const outside = (d) => canonicalJson({ ...d, stage_notes: null });
+  const stored = JSON.parse(await (await env.BUCKET.get(pipelineKey(scope))).text());
+  if (outside(doc) !== outside(stored)) return reply(AGENT_SAVE_KEYS, 403);
   const since = Date.now() - DAY_MS;
   const recent = (await listVersions(env, `pipeline-history/${scope}/`, pipelineKey(scope))).filter(
     (v) => v.saved_by === "agent" && Date.parse(v.saved_at) > since,
