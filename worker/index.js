@@ -2453,6 +2453,9 @@ function auditFlagRows(rows, job, host) {
     )
     .map((row) => {
       const paseo = auditFlagPaseo(row.paseo);
+      const severity = row.severity === "high" || row.severity === "low" ? row.severity : null;
+      const auto =
+        severity === "low" && (row.auto === "denied" || row.auto === "scratch") ? row.auto : null;
       return {
         time: row.time,
         job,
@@ -2463,6 +2466,8 @@ function auditFlagRows(rows, job, host) {
           .slice(0, AUDIT_FLAGS_FLAGS_MAX)
           .map((flag) => cap(flag, AUDIT_FLAGS_FLAG_MAX)),
         target: cap(row.target, AUDIT_FLAGS_TEXT_MAX),
+        ...(severity && { severity }),
+        ...(auto && { auto }),
         ...(paseo && { paseo }),
       };
     });
@@ -2491,7 +2496,10 @@ function auditFlagsKeep(rows) {
 const auditFlagKey = (row) =>
   JSON.stringify([row.time, row.job, row.host, row.agent, row.tool, row.target]);
 
-// Replaces the job and host's rows in the index and keeps their ack and backlog. False after ten lost conditional puts.
+const auditFlagAckNow = () => new Date().toISOString().slice(0, 19) + "Z";
+
+// Replaces the job and host's rows in the index and keeps their ack and backlog. A new auto row is
+// acknowledged at once, unless the index held it with a severity and no ack. False after ten lost conditional puts.
 async function auditFlagsUpdate(env, job, host, rows) {
   const fresh = auditFlagRows(rows, job, host);
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -2500,12 +2508,13 @@ async function auditFlagsUpdate(env, job, host, rows) {
     const kept = old.filter((row) => row.job !== job || row.host !== host);
     const prior = new Map(
       old
-        .filter((row) => (row.ack || row.backlog) && row.job === job && row.host === host)
+        .filter((row) => row.job === job && row.host === host)
         .map((row) => [auditFlagKey(row), row]),
     );
     for (const row of fresh) {
       const was = prior.get(auditFlagKey(row));
       if (was?.ack) row.ack = was.ack;
+      else if (row.auto && !was?.severity) row.ack = auditFlagAckNow();
       else delete row.ack;
       if (was?.backlog) row.backlog = was.backlog;
       else delete row.backlog;
@@ -2557,7 +2566,7 @@ async function auditFlagsAck(request, env, principal) {
     const index = prev ? JSON.parse(await prev.text()) : { schema: AUDIT_FLAGS_SCHEMA, rows: [] };
     const target = index.rows.find((r) => auditFlagKey(r) === key);
     if (!target) return reply("that red flag is no longer in the index; reload", 409);
-    if (body.ack) target.ack = new Date().toISOString().slice(0, 19) + "Z";
+    if (body.ack) target.ack = auditFlagAckNow();
     else delete target.ack;
     const saved = await env.BUCKET.put(AUDIT_FLAGS_KEY, JSON.stringify(index), {
       ...JSON_TYPE,

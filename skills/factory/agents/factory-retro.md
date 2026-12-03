@@ -42,7 +42,7 @@ Each finding takes one category:
 its stats and excerpts of at most 160 characters. Never name its project or repo.
 Never name a host's home path or a pairing link.
 
-**Red flags.** `red_flags` in `aggregate` lists unacknowledged risky tool calls from
+**Red flags.** `red_flags` in `aggregate` lists unacknowledged high-severity risky tool calls from
 the dashboard's Red flags card, newest first, as `{time, job, project, host, agent,
 tool, flags, target, sessions}`. `sessions` holds the digest refs of that job on that host.
 - Group rows by each name in `flags` and by `tool`. A group with rows from 2 or more
