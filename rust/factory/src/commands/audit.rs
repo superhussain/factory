@@ -3028,6 +3028,91 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn outcome_of_skips_fix_inside_a_word() {
+        let dir = crate::shared::fs::temp_dir("outcome-word");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n", "start");
+        let merge = commit("a.py", "2\n", "the change");
+        commit("a.py", "3\n", "Drop the factory.py: prefix");
+        commit("a.py", "4\n", "Add the bench fixture");
+        commit("a.py", "5\n", "Add the fix-ci reading");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("held".into(), vec![])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_skips_a_fix_to_lines_the_job_did_not_write() {
+        let dir = crate::shared::fs::temp_dir("outcome-other-lines");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n2\n", "start");
+        let merge = commit("a.py", "1\nX\n", "the change");
+        commit("a.py", "Y\nX\n", "Fix line one");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("held".into(), vec![])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outcome_of_cites_a_fix_to_a_branch_commit_line() {
+        let dir = crate::shared::fs::temp_dir("outcome-branch-line");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.py", "1\n2\n", "start");
+        let trunk = run(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        run(&["checkout", "-q", "-b", "topic"]);
+        commit("a.py", "1\nB\n", "branch work");
+        commit("b.py", "b\n", "more");
+        run(&["checkout", "-q", &trunk]);
+        commit("c.py", "c\n", "main moved");
+        run(&[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "Merge pull request #7",
+            "topic",
+        ]);
+        let merge = run(&["rev-parse", "HEAD"]);
+        let fix = commit("a.py", "1\nF\n", "Fix the branch line");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("reworked".into(), vec![format!("commit {}", &fix[..12])])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn outcome_of_reads_a_repo_with_a_gitlink() {
         let dir = crate::shared::fs::temp_dir("outcome-gitlink");
         let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
