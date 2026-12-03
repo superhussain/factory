@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -6,7 +8,6 @@ use std::process::Command;
 
 const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark-mode","project":"sample","stage":"merged"}]}"#;
 
-#[cfg(unix)]
 fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args([
@@ -25,7 +26,6 @@ fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
-#[cfg(unix)]
 #[test]
 fn archive_workspace_saves_leftovers() {
     use std::os::unix::fs::PermissionsExt;
