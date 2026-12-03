@@ -4559,9 +4559,10 @@ $('inbox-list').addEventListener('click', (e) => {
   const proposal = e.target.closest('[data-inbox-proposal]');
   if (proposal) inboxProposalDecide(proposal.dataset.id, proposal.dataset.inboxProposal, proposal);
 });
+// Removing a focused, edited textarea fires change after the form has closed, so check it is still open.
 function inboxNeedsInput(e) {
   const form = e.target.closest('.inbox-needs');
-  if (!form) return;
+  if (!form || inboxAnswer?.kind !== 'needs') return;
   if (!storeNeedsDraft(jobs.find((x) => x.id === inboxAnswer.id), inboxAnswer.f, collectNeeds(form))) inboxAnswer.el.querySelector('.inbox-ask-storage').hidden = false;
   inboxNeedsBar();
 }
