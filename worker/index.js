@@ -245,11 +245,13 @@ function validateProjectDocument(text) {
   if (lines[0] !== "---" || end < 0) return "project document needs closed --- frontmatter";
   const meta = new Map();
   const fieldsError =
-    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit and weekly_tokens";
+    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports";
   for (const line of lines.slice(1, end)) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const match =
-      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens):\s*(.*)$/.exec(line);
+      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports):\s*(.*)$/.exec(
+        line,
+      );
     if (!match || meta.has(match[1])) return fieldsError;
     let value = match[2].trim();
     if (/^["']|["']$/.test(value)) {
@@ -264,7 +266,8 @@ function validateProjectDocument(text) {
       (meta.has("archive") ? 1 : 0) +
       (meta.has("buildkite_org") ? 1 : 0) +
       (meta.has("auto_babysit") ? 1 : 0) +
-      (meta.has("weekly_tokens") ? 1 : 0)
+      (meta.has("weekly_tokens") ? 1 : 0) +
+      (meta.has("dev_ports") ? 1 : 0)
   )
     return fieldsError;
   const repo = meta.get("repo"),
@@ -283,6 +286,11 @@ function validateProjectDocument(text) {
     return "invalid project auto_babysit";
   if (meta.has("weekly_tokens") && !WEEKLY_TOKENS.test(meta.get("weekly_tokens")))
     return "invalid project weekly_tokens";
+  if (meta.has("dev_ports")) {
+    const ports = /^([1-9]\d{0,4})-([1-9]\d{0,4})$/.exec(meta.get("dev_ports"));
+    if (!ports || Number(ports[1]) > Number(ports[2]) || Number(ports[2]) > 65535)
+      return "invalid project dev_ports";
+  }
   if (
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(base) ||
     base.includes("..") ||
@@ -1516,6 +1524,9 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const next = { ...doc, stage_notes: { ...doc.stage_notes, [p.stage]: p.note } };
   const invalid = validatePipeline(next);
   if (invalid) return reply(invalid, 400);
+  // Remove before saving, so a deny that lands first in another tab wins and nothing is saved.
+  const dropped = await drop();
+  if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
   const saved = await pipelineStore(
     env,
@@ -1525,9 +1536,12 @@ async function pipelineProposalDecide(request, env, principal, id) {
     cond,
     { saved_by: principal.email, summary: p.summary, run: p.run },
   );
-  if (saved.status !== 200) return saved;
-  const stop = await drop();
-  if (stop?.status === 503) return stop;
+  if (saved.status !== 200) {
+    await proposalsWrite(env, (proposals) => {
+      if (!proposals.some((q) => q.id === id)) proposals.push(p);
+    });
+    return saved;
+  }
   return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
 }
 
@@ -1786,7 +1800,7 @@ async function explainHold(env, saved, input) {
   const text = explainText(await env.AI.run(EXPLAIN_MODEL, input));
   if (
     !text ||
-    checkOperatorText(text, "explanation", "document") ||
+    checkOperatorText(text, "explanation", "note") ||
     hasReservedTag(text, "backlog-item")
   )
     return;
@@ -2649,8 +2663,7 @@ function auditFlagRows(rows, job, host) {
     .map((row) => {
       const paseo = auditFlagPaseo(row.paseo);
       const severity = row.severity === "high" || row.severity === "low" ? row.severity : null;
-      const auto =
-        severity === "low" && (row.auto === "denied" || row.auto === "scratch") ? row.auto : null;
+      const auto = severity === "low" && row.auto === "denied" ? row.auto : null;
       return {
         time: row.time,
         job,

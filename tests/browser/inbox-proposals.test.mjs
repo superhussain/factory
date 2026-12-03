@@ -307,6 +307,18 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await t.test("a decided proposal leaves proposalOpen", async () => {
+      const { page, errors, state } = await openPage();
+      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
+      await page.waitForFunction(() => proposalOpen.size === 1, wait);
+      assert.deepEqual(await page.evaluate(() => [...proposalOpen]), [PROPOSAL.id]);
+      state.list = [PROJECT_PROPOSAL];
+      await page.evaluate(() => loadProposals());
+      assert.deepEqual(await page.evaluate(() => [...proposalOpen]), []);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
     await t.test("Right and Left arrows skip proposal rows", async () => {
       const { page } = await openPage();
       await (

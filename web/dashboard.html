@@ -258,7 +258,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     #audit-flags td:nth-child(6)::before { content: 'Tool'; }
     #audit-flags td:nth-child(7)::before { content: 'Flags'; }
     #audit-flags td:nth-child(8)::before { content: 'Target'; }
-    #audit-flags td:nth-child(9)::before { content: 'Actions'; }
+    #audit-flags td:nth-child(9)::before { content: 'Severity'; }
+    #audit-flags td:nth-child(10)::before { content: 'Actions'; }
     #audit-flags .reference-table td:empty::after { content: '\00a0'; }
   }
   #inbox-page { max-width: 1040px; }
@@ -269,6 +270,10 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
   .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .inbox-why-full summary { cursor: pointer; color: var(--accent); }
+  .inbox-why-full p { margin: 2px 0 0; }
+  .inbox-why:has(> details[open]) > span:not(.chip) { display: none; }
+  @media (pointer: coarse) { .inbox-why-full summary { line-height: 44px; } }
   .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
@@ -1357,7 +1362,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
     <div class="reference-scroll" id="audit-flags-wrap" tabindex="0" role="region" aria-label="Red flags" hidden>
       <table class="reference-table">
-        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Job</th><th scope="col">Host</th><th scope="col">Agent</th><th scope="col">Session</th><th scope="col">Tool</th><th scope="col">Flags</th><th scope="col">Target</th><th scope="col">Severity</th><th scope="col">Actions</th></tr></thead>
         <tbody id="audit-flags-rows"></tbody>
       </table>
     </div>
@@ -3461,7 +3466,7 @@ async function saveProjectDocument() {
     } else {
       const allowed = extra
         ? ['body over 1 MiB','invalid document write condition','document needs text/markdown','document must be valid UTF-8','document contains control characters','PUT needs If-Match: "<etag>" or If-None-Match: *','project document: contains control, invisible or bidirectional characters','project document: contains the reserved envelope tag','project document: looks like a secret']
-        : ['project document must be valid UTF-8','project document contains control characters','project document needs closed --- frontmatter','project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit and weekly_tokens','invalid project repo','invalid project archive','invalid project buildkite_org','invalid project auto_babysit','invalid project weekly_tokens','invalid project base','invalid project title','body over 1 MiB',
+        : ['project document must be valid UTF-8','project document contains control characters','project document needs closed --- frontmatter','project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports','invalid project repo','invalid project archive','invalid project buildkite_org','invalid project auto_babysit','invalid project weekly_tokens','invalid project dev_ports','invalid project base','invalid project title','body over 1 MiB',
           'project document: contains control, invisible or bidirectional characters',
           'project document: contains the reserved envelope tag',
           'project document: looks like a secret'];
@@ -3827,6 +3832,13 @@ function renderAuditFlags() {
     const code = document.createElement('code');
     code.textContent = row.target;
     cell('').append(code);
+    const severity = cell(row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged');
+    if (row.auto === 'denied') {
+      const auto = document.createElement('span');
+      auto.className = 'muted';
+      auto.textContent = 'Auto-acknowledged: denied';
+      severity.append(document.createElement('br'), auto);
+    }
     if (row.ack) tr.className = 'acked';
     const actions = document.createElement('div'), summary = row.flags.join(', ') + ' call in ' + row.job;
     const ack = document.createElement('button');
@@ -4103,6 +4115,7 @@ let proposals = [];
 let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
 const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
+const whyOpen = new Set();  // backlog item keys whose Show the full reason is open, kept across redraws
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4192,16 +4205,19 @@ function triageExplanation(v) {
   return typeof text === 'string' && text.length && [...text].length <= 300 && typeof v.explainer === 'string' && Number.isInteger(v.confidence) ? text : '';
 }
 
-// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters.
-function inboxTriageWhy(ctx, v) {
+// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters,
+// with a toggle that shows a cut reason in full.
+function inboxTriageWhy(ctx, v, key) {
   const disagree = triageDisagree(ctx, v);
   const text = triageExplanation(v);
   if (!disagree && !text) return '';
   const points = [...text];
   const short = points.length > 120 ? points.slice(0, 119).join('') + '\u2026' : text;
-  return '<p class="inbox-why">' +
+  const full = short === text ? '' : '<details class="inbox-why-full" data-key="' + esc(key) + '"' + (whyOpen.has(key) ? ' open' : '') +
+    '><summary>Show the full reason</summary><p>' + esc('Why ' + v.confidence + '%: ' + text) + '</p></details>';
+  return '<div class="inbox-why">' +
     (disagree ? '<span class="chip inbox-disagree" title="' + esc(triageDisagreeText(ctx, v)) + '">Signals disagree</span>' : '') +
-    (text ? '<span title="' + esc(text) + '">' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + '</p>';
+    (text ? '<span>' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + full + '</div>';
 }
 
 function renderInboxPage() {
@@ -4218,6 +4234,7 @@ function renderInboxPage() {
     return;
   }
   const items = inboxItems();
+  for (const key of whyOpen) if (!items.some((it) => it.item?.key === key)) whyOpen.delete(key);
   if (inboxAnswer && !items.some((it) => it.job?.id === inboxAnswer.id && (inboxAnswer.kind === 'snooze' ? canSnooze(it.job) : it.kind === 'ask'))) inboxAnswer = null;
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
@@ -4231,7 +4248,7 @@ function renderInboxPage() {
     const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
     const verdict = item ? backlogTriageSeen.get(item.raw) : null;
     const chip = item ? inboxTriageChip(verdict) : '';
-    const why = item ? inboxTriageWhy(ctx, verdict) : '';
+    const why = item ? inboxTriageWhy(ctx, verdict, item.key) : '';
     let title, meta, actions, extra = '';
     if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
@@ -4285,8 +4302,9 @@ function renderInboxPage() {
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
   const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
-  // A focused Show the note toggle keeps focus on its own proposal, so Space never lands on Approve.
+  // A focused Show the note or Show the full reason toggle keeps focus on its own row, so Space never lands on Approve.
   const noteId = list.contains(active) && active.matches('.inbox-proposal-note > summary') ? active.parentElement.dataset.id : null;
+  const whyKey = list.contains(active) && active.matches('.inbox-why-full > summary') ? active.parentElement.dataset.key : null;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4296,7 +4314,8 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  const toggle = noteId && [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary');
+  const toggle = noteId ? [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary')
+    : whyKey && [...list.querySelectorAll('.inbox-why-full')].find((d) => d.dataset.key === whyKey)?.querySelector('summary');
   if (toggle) toggle.focus({ preventScroll: true });
   else if (row >= 0) {
     const li = list.children[Math.min(row, list.children.length - 1)];
@@ -4434,6 +4453,7 @@ async function loadProposals() {
     const list = (await r.json())?.proposals;
     if (!Array.isArray(list)) throw new Error('no proposals list');
     proposals = list;
+    for (const id of proposalOpen) if (!list.some((p) => p.id === id)) proposalOpen.delete(id);
     proposalsFailed = false;
   } catch {
     proposals = [];
@@ -4583,6 +4603,10 @@ $('inbox-list').addEventListener('input', inboxSnoozeInput);
 $('inbox-list').addEventListener('change', inboxSnoozeInput);
 // toggle does not bubble, so listen in the capture phase.
 $('inbox-list').addEventListener('toggle', (e) => {
+  if (e.target.matches('.inbox-why-full')) {
+    if (e.target.open) whyOpen.add(e.target.dataset.key);
+    else whyOpen.delete(e.target.dataset.key);
+  }
   if (!e.target.matches('.inbox-proposal-note')) return;
   if (e.target.open) proposalOpen.add(e.target.dataset.id);
   else proposalOpen.delete(e.target.dataset.id);

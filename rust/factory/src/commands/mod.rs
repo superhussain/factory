@@ -1,11 +1,13 @@
 pub mod audit;
 pub mod bootstrap;
 pub mod build_landed;
+pub mod build_scaffold;
 pub mod catch_up;
 pub mod checks;
 pub mod claims;
 pub mod daemon;
 pub mod daemon_catch_up;
+pub mod dev_port;
 pub mod ghpoll;
 pub mod heartbeat;
 pub mod install;
