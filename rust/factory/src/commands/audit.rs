@@ -3185,6 +3185,29 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn outcome_of_reads_hunks_after_a_deleted_dash_dash_line() {
+        let dir = crate::shared::fs::temp_dir("outcome-dash-dash");
+        let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
+        let commit = |file: &str, text: &str, message: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "-m", message]);
+            run(&["rev-parse", "HEAD"])
+        };
+        run(&["init", "-q"]);
+        commit("a.sql", "-- note\nkeep\n2\n", "start");
+        let merge = commit("a.sql", "-- note\nkeep\nX\n", "the change");
+        let fix = commit("a.sql", "keep\nF\n", "Fix the change");
+        run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(
+            outcome_of(&dir, "main", &merge, &[]),
+            ("reworked".into(), vec![format!("commit {}", &fix[..12])])
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn outcome_of_reads_a_repo_with_a_gitlink() {
         let dir = crate::shared::fs::temp_dir("outcome-gitlink");
         let run = |args: &[&str]| crate::shared::sh_git(&dir, args);
