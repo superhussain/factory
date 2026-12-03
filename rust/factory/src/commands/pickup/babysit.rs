@@ -194,14 +194,22 @@ pub(super) fn babysit_pass(
         );
         let argv = babysit_argv(launcher_argv(&template, &given), id);
         let env = launch_env(&given, &route.provider, &route.model);
-        let (ok, detail, log_path) = launch_idea(home, &entry, &route.name, &argv, &env)?;
+        let (ok, detail, log_path, wks) = launch_job(
+            home,
+            &entry,
+            &route.name,
+            &argv,
+            &env,
+            paseo_agent(j).as_deref(),
+        )?;
         if ok {
             outln!(
                 io,
-                "launched babysit {id} {project} on {} session {tag}",
-                route.name
+                "launched babysit {id} {project} on {} session {tag}{}",
+                route.name,
+                in_workspace_tail(&wks)
             );
-            let mut row = launch_row(&given, &argv, tag);
+            let mut row = delivered(launch_row(&given, &argv, tag), &wks);
             row["role"] = "babysit".into();
             record_launch(io, home, id, row);
         } else {

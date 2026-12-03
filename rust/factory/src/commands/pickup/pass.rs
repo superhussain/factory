@@ -637,21 +637,24 @@ pub(super) fn pickup_pass(
         let (arm, given) = job_given(j, &entry);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &given.provider, &given.model);
-        let (ok, detail, log_path) = launch_idea(home, &entry, &route.name, &argv, &env)?;
+        let linked = j.and_then(paseo_agent);
+        let (ok, detail, log_path, wks) =
+            launch_job(home, &entry, &route.name, &argv, &env, linked.as_deref())?;
         if ok {
             outln!(
                 io,
-                "launched {} {} on {} session {}",
+                "launched {} {} on {} session {}{}",
                 entry.id,
                 entry.project,
                 route.name,
-                entry.session
+                entry.session,
+                in_workspace_tail(&wks)
             );
             record_launch(
                 io,
                 home,
                 &entry.id,
-                launch_row(&given, &argv, &entry.session),
+                delivered(launch_row(&given, &argv, &entry.session), &wks),
             );
             if j.is_some_and(|j| j.get("launch_failure").is_some()) {
                 clear_launch_failure(io, home, &entry.id);

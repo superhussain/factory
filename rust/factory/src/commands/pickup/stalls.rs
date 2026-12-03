@@ -740,14 +740,22 @@ pub(super) fn takeover(
         }
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &given.provider, &given.model);
-        let (ok, why, log_path) = launch_idea(home, &entry, &live.name, &argv, &env)?;
+        let linked = paseo_agent(&job);
+        let (ok, why, log_path, wks) =
+            launch_job(home, &entry, &live.name, &argv, &env, linked.as_deref())?;
         if ok {
             outln!(
                 io,
-                "took over {job_id} {slug} from {session} on {} session {tag}",
-                live.name
+                "took over {job_id} {slug} from {session} on {} session {tag}{}",
+                live.name,
+                in_workspace_tail(&wks)
             );
-            record_launch(io, home, &job_id, launch_row(&given, &argv, &tag));
+            record_launch(
+                io,
+                home,
+                &job_id,
+                delivered(launch_row(&given, &argv, &tag), &wks),
+            );
             return Ok(1);
         }
         let tail = log_tail(&log_path)?;

@@ -76,13 +76,20 @@ pub(super) fn one_launch_pass(
             let given = values(j, &tag, &route);
             let argv = launcher_argv(&template, &given);
             let env = launch_env(&given, &route.provider, &route.model);
-            let (ok, detail, log_path) =
-                launch_idea(home, &given_entry(&given), &route.name, &argv, &env)?;
+            let (ok, detail, log_path, wks) = launch_job(
+                home,
+                &given_entry(&given),
+                &route.name,
+                &argv,
+                &env,
+                paseo_agent(j).as_deref(),
+            )?;
             if ok {
                 outln!(
                     io,
-                    "launched {noun} {id} {project} on {} session {tag}",
-                    route.name
+                    "launched {noun} {id} {project} on {} session {tag}{}",
+                    route.name,
+                    in_workspace_tail(&wks)
                 );
             } else {
                 let mut release = || release_pickup_claim(home, id, device, &tag);
