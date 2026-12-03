@@ -4424,6 +4424,7 @@ async function loadProposals() {
     const list = (await r.json())?.proposals;
     if (!Array.isArray(list)) throw new Error('no proposals list');
     proposals = list;
+    for (const id of proposalOpen) if (!list.some((p) => p.id === id)) proposalOpen.delete(id);
     proposalsFailed = false;
   } catch {
     proposals = [];

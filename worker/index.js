@@ -1800,7 +1800,7 @@ async function explainHold(env, saved, input) {
   const text = explainText(await env.AI.run(EXPLAIN_MODEL, input));
   if (
     !text ||
-    checkOperatorText(text, "explanation", "document") ||
+    checkOperatorText(text, "explanation", "note") ||
     hasReservedTag(text, "backlog-item")
   )
     return;
