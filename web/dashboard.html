@@ -4134,6 +4134,33 @@ let inboxStepHref = '';
 let inboxAnswer = null;
 // The Snooze form's options, in days.
 const SNOOZE_OPTIONS = [{ label: '1 day', days: 1 }, { label: '1 week', days: 7 }, { label: '1 month', days: 30 }];
+const SNOOZE_BAD_TEXT = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+// The Snooze question the inbox form and the snooze dialog both ask.
+function snoozeQuestion(j) {
+  return {
+    kind: 'question', index: 0, header: 'Snooze', pick: 'one',
+    prompt: 'Hide PR #' + prLink(j).n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
+    options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
+  };
+}
+function snoozeFieldsHtml(j) {
+  return needsFieldsets({ parts: [snoozeQuestion(j)] }, [{ picked: [], other: '' }], '', null) +
+    '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>';
+}
+function labelSnoozeOther(root) {
+  root.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
+  root.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
+}
+// Non-blank Other text wins over a picked option. ms is null when nothing is chosen or the text is bad.
+function snoozeChoice(form, nowMs) {
+  const [{ picked, other }] = collectNeeds(form);
+  const chosen = picked.length > 0 || other.trim() !== '';
+  const ms = other.trim() ? snoozeUntil(other, nowMs) : picked.length ? nowMs + SNOOZE_OPTIONS[picked[0]].days * 86400000 : null;
+  return { chosen, ms };
+}
+function snoozeStamp(ms) {
+  return new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+}
 // Retro's stage-note edits waiting on a person, from GET /api/pipeline/proposals.
 let proposals = [];
 let proposalsFailed = false;
@@ -4575,20 +4602,13 @@ $('inbox-list').addEventListener('click', (e) => {
       renderInboxPage();
       $('inbox-list').querySelector('[data-inbox-snooze="' + CSS.escape(id) + '"]')?.focus();
     } else {
-      const n = prLink(jobs.find((x) => x.id === id)).n;
-      const question = {
-        kind: 'question', index: 0, header: 'Snooze', pick: 'one',
-        prompt: 'Hide PR #' + n + ' from Needs you until when? It waits in PR open meanwhile. Pickup still moves the job to merged when the PR merges.',
-        options: SNOOZE_OPTIONS.map((o) => ({ label: o.label, desc: 'Back in Needs you ' + snoozeLocal(Date.now() + o.days * 86400000) })),
-      };
+      const j = jobs.find((x) => x.id === id);
       const el = document.createElement('div');
       el.id = 'inbox-answer';
       el.className = 'inbox-answer';
-      el.innerHTML = '<form class="inbox-snooze" novalidate>' + needsFieldsets({ parts: [question] }, [{ picked: [], other: '' }], '', null) +
-        '<p class="muted">In Other time, type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24.</p>' +
-        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
-      el.querySelector('.ask-other-label').firstChild.textContent = 'Other time';
-      el.querySelector('.ask-other').placeholder = '3 days, 2 weeks, 6 hours or 2026-12-24';
+      el.innerHTML = '<form class="inbox-snooze" novalidate>' + snoozeFieldsHtml(j) +
+        '<div class="ask-bar"><button class="btn primary" type="submit">Snooze PR #' + esc(prLink(j).n) + '</button><span class="inbox-snooze-status" role="status"></span></div></form>';
+      labelSnoozeOther(el);
       inboxAnswer = { kind: 'snooze', id, el, f: null, answersFile: null, saving: false };
       inboxSnoozeBar();
       renderInboxPage();
@@ -4629,26 +4649,22 @@ function inboxNeedsInput(e) {
 }
 function inboxSnoozeBar() {
   const form = inboxAnswer.el.querySelector('.inbox-snooze');
-  const [{ picked, other }] = collectNeeds(form);
-  const chosen = picked.length > 0 || other.trim() !== '';
+  const { chosen } = snoozeChoice(form, Date.now());
   form.querySelector('[type=submit]').disabled = inboxAnswer.saving || !chosen;
   form.querySelector('.inbox-snooze-status').textContent = inboxAnswer.saving ? 'Snoozing.' : chosen ? '' : 'Choose a time or type one in Other.';
 }
-// Non-blank Other text wins over a picked option.
 async function submitInboxSnooze() {
   const a = inboxAnswer;
   const form = a.el.querySelector('.inbox-snooze');
-  const [{ picked, other }] = collectNeeds(form);
-  const now = Date.now();
-  const ms = other.trim() ? snoozeUntil(other, now) : now + SNOOZE_OPTIONS[picked[0]].days * 86400000;
+  const { ms } = snoozeChoice(form, Date.now());
   if (ms === null) {
-    form.querySelector('.inbox-snooze-status').textContent = 'Type a time such as 3 days, 2 weeks, 6 hours or 2026-12-24, up to a year ahead.';
+    form.querySelector('.inbox-snooze-status').textContent = SNOOZE_BAD_TEXT;
     return;
   }
   a.saving = true;
   inboxSnoozeBar();
   inboxFocusRow = [...$('inbox-list').children].indexOf(a.el.closest('li'));
-  await snoozeAction({ id: a.id, until: new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'), report: inboxReport, live: () => inboxShown() });
+  await snoozeAction({ id: a.id, until: snoozeStamp(ms), report: inboxReport, live: () => inboxShown() });
   a.saving = false;
   if (inboxAnswer !== a) return;
   inboxSnoozeBar();
@@ -9594,6 +9610,7 @@ async function snoozeAction(ctx) {
     });
     await poll();
     if (ctx.live()) ctx.report('Snoozed ' + ctx.id + ' until ' + snoozeLocal(Date.parse(ctx.until)) + '. It waits in PR open until then.');
+    return true;
   } catch (x) {
     if (ctx.live()) ctx.report(failText(x));
   } finally {
