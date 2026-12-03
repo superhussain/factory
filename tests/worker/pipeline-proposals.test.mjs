@@ -295,6 +295,18 @@ test("a retry after a save answers saved false and drops the proposal", async ()
   assert.deepEqual(await s.list(), { proposals: [] });
 });
 
+test("a saved false answer counts a document with no version metadata as version 1", async () => {
+  const s = await setup();
+  await s.propose();
+  s.bucket.objects.set("pipeline/global.json", {
+    key: "pipeline/global.json",
+    bytes: Buffer.from(JSON.stringify({ schema: 1, stage_notes: { build: NOTE } })),
+    httpEtag: '"g"',
+  });
+  const r = await s.decide("approve");
+  assert.deepEqual(JSON.parse(r.text), { scope: "global", version: 1, saved: false });
+});
+
 test("approve refuses 409 when the stored note moved, and keeps the proposal", async () => {
   const s = await setup();
   await s.propose();

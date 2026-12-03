@@ -1503,7 +1503,7 @@ async function pipelineProposalDecide(request, env, principal, id) {
     reply(JSON.stringify({ scope: p.scope, version, saved }), 200, "application/json");
   if (stored === p.note) {
     const stop = await drop();
-    return stop?.status === 503 ? stop : answer(pipelineVersion(current), false);
+    return stop?.status === 503 ? stop : answer(storedVersion(current), false);
   }
   if (stored !== p.base_note)
     return reply(
