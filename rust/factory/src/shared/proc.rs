@@ -389,6 +389,7 @@ pub fn hostname() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::sh_git;
 
     #[cfg(unix)]
     #[test]
@@ -424,22 +425,17 @@ mod tests {
         assert_eq!(git(Path::new("/"), &["rev-parse", "--no-such-flag"]), "");
     }
 
-    /// git with a fixed identity and no hooks, panicking on failure.
-    fn sh_git(cwd: &Path, args: &[&str]) {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-            ])
-            .arg("-C")
-            .arg(cwd)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}");
+    #[test]
+    fn touches_files_skips_tree_diffs() {
+        assert!(touches_files(&["diff", "--name-only", "a^1", "a"]));
+        assert!(!touches_files(&[
+            "diff-tree",
+            "-r",
+            "-M",
+            "--name-only",
+            "a^1",
+            "a"
+        ]));
     }
 
     #[cfg(unix)]

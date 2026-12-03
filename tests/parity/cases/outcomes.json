@@ -639,29 +639,9 @@
             "argv": [
               "-C",
               "{home}/alpha",
-              "config",
-              "-z",
-              "--name-only",
-              "--get-regexp",
-              "^filter\\."
-            ],
-            "stdout": "",
-            "stderr": "",
-            "code": 1
-          },
-          {
-            "argv": ["-C", "{home}/alpha", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
-            "stdout": "",
-            "stderr": "",
-            "code": 0
-          },
-          {
-            "argv": [
-              "-C",
-              "{home}/alpha",
-              "-c",
-              "core.fsmonitor=",
-              "diff",
+              "diff-tree",
+              "-r",
+              "-M",
               "--name-only",
               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^1",
               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -837,29 +817,9 @@
             "argv": [
               "-C",
               "{home}/alpha",
-              "config",
-              "-z",
-              "--name-only",
-              "--get-regexp",
-              "^filter\\."
-            ],
-            "stdout": "",
-            "stderr": "",
-            "code": 1
-          },
-          {
-            "argv": ["-C", "{home}/alpha", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"],
-            "stdout": "",
-            "stderr": "",
-            "code": 0
-          },
-          {
-            "argv": [
-              "-C",
-              "{home}/alpha",
-              "-c",
-              "core.fsmonitor=",
-              "diff",
+              "diff-tree",
+              "-r",
+              "-M",
               "--name-only",
               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^1",
               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
