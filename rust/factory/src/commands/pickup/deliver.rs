@@ -262,12 +262,14 @@ pub(super) fn job_workspace(job_id: &str, linked: Option<&str>) -> Option<String
         })
 }
 
-/// A `paseo run --new-workspace` argv rewritten to run in workspace wks, or None for any other.
-pub(super) fn in_workspace(argv: &[String], wks: &str) -> Option<Vec<String>> {
+/// Where `run` sits in a `paseo run --new-workspace` argv, or None for any other.
+fn new_workspace_run(argv: &[String]) -> Option<usize> {
     let run = argv.iter().position(|a| a == "run")?;
-    if basename(&argv[0]) != "paseo" || !argv.iter().any(|a| a == "--new-workspace") {
-        return None;
-    }
+    (basename(&argv[0]) == "paseo" && argv.iter().any(|a| a == "--new-workspace")).then_some(run)
+}
+
+/// A `paseo run --new-workspace` argv, with `run` at index run, rewritten to run in workspace wks.
+fn in_workspace(argv: &[String], run: usize, wks: &str) -> Vec<String> {
     let dropped = [
         "--new-workspace",
         "--worktree-mode",
@@ -287,7 +289,7 @@ pub(super) fn in_workspace(argv: &[String], wks: &str) -> Option<Vec<String>> {
             out.push(a.clone());
         }
     }
-    Some(out)
+    out
 }
 
 /// launch_idea in the job's active workspace when it has one, plus the workspace it reused.
@@ -299,8 +301,10 @@ pub(super) fn launch_job(
     env: &[(String, String)],
     linked: Option<&str>,
 ) -> Res<(bool, Option<String>, PathBuf, Option<String>)> {
-    let reused =
-        job_workspace(&entry.id, linked).and_then(|wks| Some((in_workspace(argv, &wks)?, wks)));
+    let reused = new_workspace_run(argv).and_then(|run| {
+        let wks = job_workspace(&entry.id, linked)?;
+        Some((in_workspace(argv, run, &wks), wks))
+    });
     let (argv, wks) = match reused {
         Some((argv, wks)) => (argv, Some(wks)),
         None => (argv.to_vec(), None),

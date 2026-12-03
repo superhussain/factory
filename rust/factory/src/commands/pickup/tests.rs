@@ -13296,12 +13296,16 @@ mod job_workspace_test {
         drop(fx);
         let fx = Fx::new();
         alpha_on(&fx);
-        workspace(&fx, Some(WKS));
+        let asked = workspace(&fx, Some(WKS));
         fx.jobs(json!([idea("009-alpha", "alpha", json!({}))]));
         let (_, out, _) = fx.pickup(&[]);
         assert!(!out.contains("in workspace"), "{out}");
         assert_eq!(fx.launched()[0].argv[0], "009-alpha");
         assert_eq!(last_row(&fx, "009-alpha")["delivery"], "new");
+        assert!(
+            asked.borrow().is_empty(),
+            "a non-paseo launcher skips the lookup"
+        );
     }
 }
 
