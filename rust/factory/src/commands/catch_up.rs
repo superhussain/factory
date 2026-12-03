@@ -1608,10 +1608,10 @@ mod tests {
     use super::*;
     use crate::commands::install::install_skill;
     use crate::shared::fs::{temp_dir, TEMP_ROOT};
+    use crate::shared::sh_git;
     use serde_json::json;
     use std::collections::VecDeque;
     use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
 
     const GITHUB_URL: &str = "https://github.com/example/factory.git";
     const RUN_URL: &str = "https://github.com/example/factory/actions/runs/7";
@@ -1641,28 +1641,6 @@ mod tests {
     fn stop() {
         DAEMON_LOCK.with(|l| *l.borrow_mut() = None);
         UP.set(false);
-    }
-
-    fn sh_git(cwd: &Path, args: &[&str]) -> String {
-        let o = Command::new("git")
-            .arg("-C")
-            .arg(cwd)
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-            ])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            o.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-        String::from_utf8(o.stdout).unwrap().trim().to_string()
     }
 
     fn text(p: &Path) -> &str {
