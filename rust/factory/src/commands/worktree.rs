@@ -1378,7 +1378,12 @@ fn cleanup_port(home: &Path, job_id: &str, removed: &mut Vec<String>, left: &mut
 }
 
 /// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
-fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option<String>, String> {
+pub(crate) fn save_patch(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> Result<Option<String>, String> {
     let wt_text = wt.to_string_lossy();
     let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
     if git_in(&["status", "--porcelain"])?.is_empty() {
@@ -2933,17 +2938,17 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Only `git worktree remove` runs without the git cap, here cut to 2 s: a wrapper that stalls it for 3 s
+    /// Only `git worktree remove` runs without the git cap, here cut to 10 s: a wrapper that stalls it for 11 s
     /// still lets the removal finish, where a capped call would leave the worktree.
     #[cfg(unix)]
     #[test]
     fn only_worktree_remove_waits_without_a_cap() {
         let name = "commands::worktree::tests::only_worktree_remove_waits_without_a_cap";
         if std::env::var(FAKE_GIT_CHILD).is_err() {
-            in_fake_git_child(name, "remove", "    sleep 3");
+            in_fake_git_child(name, "remove", "    sleep 11");
             return;
         }
-        TEST_GIT_TIMEOUT.with(|t| t.set(Some(Duration::from_secs(2))));
+        TEST_GIT_TIMEOUT.with(|t| t.set(Some(Duration::from_secs(10))));
         let t = Checkout::new("wt-no-cap");
         t.merge();
         let started = std::time::Instant::now();
@@ -2951,7 +2956,7 @@ mod tests {
             t.clean(false, None),
             (vec![t.shown_wt(), format!("branch {BRANCH}")], vec![])
         );
-        assert!(started.elapsed() >= Duration::from_secs(3));
+        assert!(started.elapsed() >= Duration::from_secs(11));
     }
 
     #[test]

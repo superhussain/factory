@@ -245,11 +245,11 @@ function validateProjectDocument(text) {
   if (lines[0] !== "---" || end < 0) return "project document needs closed --- frontmatter";
   const meta = new Map();
   const fieldsError =
-    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens and dev_ports";
+    "project frontmatter allows one repo, base and title, plus an optional archive, buildkite_org, auto_babysit, weekly_tokens, dev_ports and ci";
   for (const line of lines.slice(1, end)) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const match =
-      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports):\s*(.*)$/.exec(
+      /^(repo|base|title|archive|buildkite_org|auto_babysit|weekly_tokens|dev_ports|ci):\s*(.*)$/.exec(
         line,
       );
     if (!match || meta.has(match[1])) return fieldsError;
@@ -267,7 +267,8 @@ function validateProjectDocument(text) {
       (meta.has("buildkite_org") ? 1 : 0) +
       (meta.has("auto_babysit") ? 1 : 0) +
       (meta.has("weekly_tokens") ? 1 : 0) +
-      (meta.has("dev_ports") ? 1 : 0)
+      (meta.has("dev_ports") ? 1 : 0) +
+      (meta.has("ci") ? 1 : 0)
   )
     return fieldsError;
   const repo = meta.get("repo"),
@@ -291,6 +292,7 @@ function validateProjectDocument(text) {
     if (!ports || Number(ports[1]) > Number(ports[2]) || Number(ports[2]) > 65535)
       return "invalid project dev_ports";
   }
+  if (meta.has("ci") && meta.get("ci") !== "none") return "invalid project ci";
   if (
     !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(base) ||
     base.includes("..") ||
@@ -534,6 +536,7 @@ async function boardRefusal(
         checkSpecApproval(stored.jobs, data.jobs, principal) ??
         checkResolve(stored.jobs, data.jobs, principal) ??
         checkSteer(stored.jobs, data.jobs, principal) ??
+        checkSnooze(stored.jobs, data.jobs) ??
         checkTrials(stored.doc, data) ??
         (await checkTrialSettle(env, stored, data)))
       : null)
@@ -1528,18 +1531,26 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const dropped = await drop();
   if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
-  const saved = await pipelineStore(
-    env,
-    p.scope,
-    new TextEncoder().encode(JSON.stringify(next)),
-    current,
-    cond,
-    { saved_by: principal.email, summary: p.summary, run: p.run },
-  );
-  if (saved.status !== 200) {
-    await proposalsWrite(env, (proposals) => {
+  const restore = () =>
+    proposalsWrite(env, (proposals) => {
       if (!proposals.some((q) => q.id === id)) proposals.push(p);
     });
+  let saved;
+  try {
+    saved = await pipelineStore(
+      env,
+      p.scope,
+      new TextEncoder().encode(JSON.stringify(next)),
+      current,
+      cond,
+      { saved_by: principal.email, summary: p.summary, run: p.run },
+    );
+  } catch (e) {
+    await restore();
+    throw e;
+  }
+  if (saved.status !== 200) {
+    await restore();
     return saved;
   }
   return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
@@ -3527,6 +3538,31 @@ function checkSteer(storedJobs, jobs, principal) {
         storedRow.steer.length > 0
       )
         return `a board write from a device cannot remove ${quoteIdCut(id, QUOTED_ID_MAX)} while it is open and holds steering notes: close or merge the job first. Nothing was written.`;
+  }
+  return null;
+}
+
+const SNOOZE_AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+// A changed snooze is null or {until, at} in UTC seconds, with until at most 366 days ahead.
+// A row whose snooze matches the stored row passes. An error message, or null.
+function checkSnooze(storedJobs, jobs) {
+  const stored = new Map();
+  for (const j of storedJobs)
+    if (typeof j?.id === "string" && !stored.has(j.id)) stored.set(j.id, j);
+  for (const row of jobs) {
+    if (typeof row !== "object" || row === null || typeof row.id !== "string") continue;
+    const s = row.snooze;
+    if (s === undefined || s === null || sameJson(s, stored.get(row.id)?.snooze)) continue;
+    const time = (v) => (typeof v === "string" && SNOOZE_AT.test(v) ? Date.parse(v) : NaN);
+    const valid =
+      typeof s === "object" &&
+      !Array.isArray(s) &&
+      Object.keys(s).sort().join() === "at,until" &&
+      !Number.isNaN(time(s.at)) &&
+      time(s.until) <= Date.now() + 366 * 86400000;
+    if (!valid)
+      return `snooze on ${quoteIdCut(row.id, QUOTED_ID_MAX)} must be null or {"until": <UTC time>, "at": <UTC time>} with until at most 366 days ahead. Nothing was written.`;
   }
   return null;
 }

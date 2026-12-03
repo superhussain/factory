@@ -416,3 +416,44 @@ each("stage reads", async () => {
   }
   assert.equal(s.etag(), before);
 });
+
+// A changed snooze is null or {until, at} with until at most 366 days ahead. A stored value
+// sent back unchanged passes, even one a later rule would refuse.
+const PR = { id: "1998-synthetic-pr", project: "sample", stage: "pr-open" };
+const ahead = (days) =>
+  new Date(Date.now() + days * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+const NOW = ahead(0);
+
+each("refuses a bad snooze", async () => {
+  const s = setup({ updated: "", jobs: [PR] });
+  const before = s.etag();
+  for (const snooze of [
+    { until: ahead(367), at: NOW },
+    "2030-01-01T00:00:00Z",
+    { until: ahead(30), at: NOW, by: "person" },
+  ]) {
+    const response = await s.patch({ rows: [{ id: PR.id, expect: PR, row: { ...PR, snooze } }] });
+    assert.equal(response.status, 400, JSON.stringify(snooze));
+    assert.equal(
+      await response.text(),
+      'snooze on "1998-synthetic-pr" must be null or {"until": <UTC time>, "at": <UTC time>} with until at most 366 days ahead. Nothing was written.',
+    );
+  }
+  assert.equal(s.etag(), before);
+});
+
+each("accepts a valid snooze", async () => {
+  const legacy = { ...PR, snooze: "2030-01-01T00:00:00Z" };
+  const s = setup({ updated: "", jobs: [legacy] });
+  const needs = { ...legacy, needs: "Pick a CSV delimiter." };
+  const kept = await s.patch({ rows: [{ id: PR.id, expect: legacy, row: needs }] });
+  assert.equal(kept.status, 200, "an unchanged stored snooze passes");
+  let prior = needs;
+  for (const snooze of [null, { until: ahead(30), at: NOW }]) {
+    const row = { ...PR, snooze };
+    const response = await s.patch({ rows: [{ id: PR.id, expect: prior, row }] });
+    assert.equal(response.status, 200, JSON.stringify(snooze));
+    assert.deepEqual((await s.stored()).jobs, [row]);
+    prior = row;
+  }
+});

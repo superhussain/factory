@@ -74,14 +74,17 @@ pub fn build_landed(call: &Call) -> Res<()> {
     Ok(())
 }
 
-/// ("Run N", a line of the section under the last `## Run N` heading, up to the next `## `
-/// line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`, else its first non-empty
-/// line. None when that first line is still the scaffold's routing placeholder.
+/// ("Run N", a line of the section under the last `## Run N` heading, which may go on after a
+/// space, up to the next `## ` line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`,
+/// else its first non-empty line. None when that first line is still the scaffold's routing
+/// placeholder.
 pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let (at, run) = lines.iter().enumerate().rev().find_map(|(i, line)| {
-        let n = line.strip_prefix("## Run ")?.trim_end();
-        (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then(|| (i, format!("Run {n}")))
+        let rest = line.strip_prefix("## Run ")?;
+        let (n, after) = rest.split_at(rest.bytes().take_while(u8::is_ascii_digit).count());
+        (!n.is_empty() && after.chars().next().is_none_or(char::is_whitespace))
+            .then(|| (i, format!("Run {n}")))
     })?;
     let section: Vec<&str> = lines[at + 1..]
         .iter()
@@ -117,6 +120,15 @@ mod tests {
             latest_run_line(text),
             Some(("Run 2".to_string(), "Routing: two.".to_string()))
         );
+    }
+
+    #[test]
+    fn build_landed_accepts_text_after_the_number() {
+        assert_eq!(
+            latest_run_line("## Run 1 (2026-12-03)\n\nRouting: one.\n"),
+            Some(("Run 1".to_string(), "Routing: one.".to_string()))
+        );
+        assert_eq!(latest_run_line("## Run 1x\n\nRouting: one.\n"), None);
     }
 
     #[test]

@@ -58,7 +58,7 @@ sessions stalled on a Claude usage limit; see references/pickup.md.
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job.
 It archives the session's Paseo workspace only when the job is at `merged` or `closed`, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
-`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from Paseo's `projects/workspaces.json`, or whose stored labels value is not a list, is kept too. Git state never skips the archive.
+`factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged or closed and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from Paseo's `projects/workspaces.json`, or whose stored labels value is not a list, is kept too. Unpushed commits or a failed git call keep the workspace. Uncommitted leftovers are first saved as a checked patch under `<home>/backups/<slug>/<id>/`, and a failed save keeps the workspace.
 The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommitted file,
 `commit: <hash> <subject>` for each commit that no remote and no other local branch holds
 (so inherited commits are not listed, such as those a stale local `main` holds or the
@@ -67,9 +67,12 @@ history the branch was created from while its reflog keeps the creation entry), 
 or runs longer than 20 seconds. It lists at most 20, then `and <n> more`.
 Ignored files are not listed, and neither is untracked `.context/` scratch at the worktree root, whether git ignores it or not.
 `--check` runs the guards and prints
-`would_archive` with the leftovers, and never archives, so the session can queue a follow-up
+`would_archive` with the leftovers, `save_to` (the patch folder, set only when an `uncommitted:` line exists)
+and `keep` (the first `git <verb> failed:` line, else `<n> unpushed commits`, else null). It never saves or archives, so the session can queue a follow-up
 first. When that follow-up cannot be queued, the pipeline skips the archive and keeps the
-workspace. Without `--check`, `archive-workspace` also archives the session's agent when
+workspace. Without `--check`, a set `keep` or a failed save prints `reason` as `workspace <wks> kept: <keep>`
+or `workspace <wks> kept: leftovers not saved: <error>` and archives nothing. Otherwise the
+archived JSON adds `saved`, the patch and the HEAD it applies to, or null. `archive-workspace` also archives the session's agent when
 the workspace archive left it running.
 Without `PASEO_AGENT_ID`, a Paseo server id or `paseo` on PATH, the command prints a skip and
 exits 0.
@@ -79,7 +82,7 @@ Cleanup rule: on a merged or closed job, the pipeline runs
 without asking. They remove only worktrees this pipeline created: a `factory-<id>`
 Paseo workspace or the orchestrator worktree workspace its jobs ran from, or the job's worktree under the factory home, and that job's private prompt folder under
 `prompts/<slug>/<id>`, refusing a link. `archive-workspace` archives
-a merged or closed job's own workspace whatever its git state, never one labeled
+a merged or closed job's own workspace once its leftovers are saved, never one with `keep` set or one labeled
 `persistent` or `poc`, and reports leftovers first. `cleanup` refuses a dirty worktree and keeps a branch that is not merged into HEAD or, for a `merged` job, the board's `github.head` or, when that is missing, its merged pull request's head on GitHub when the pull request's owner/name matches the project file's `repo:`. A branch matched through `github.head` or the pull request's head is deleted with a tip-guarded `git update-ref -d`. `factory cleanup --all` runs `cleanup` on every merged or closed board job whose worktree or branch this host still holds. It first saves it as a patch under `<home>/backups/<slug>/<id>/` and resets the worktree when it is dirty, so the removal still needs no force. Neither
 forces. A host owner who runs Claude Code in auto mode can allow them with this sample
 entry under `autoMode.allow` in their settings:

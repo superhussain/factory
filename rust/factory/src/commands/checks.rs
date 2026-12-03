@@ -601,10 +601,12 @@ fn pr_behind(h: &mut dyn Host, pr: &str) -> Res<(u64, String, String)> {
 }
 
 /// The `while True` of checks: read the head's checks every 10 seconds until they settle or timeout passes.
+/// A head with no checks after 120 seconds passes only when ci_none; otherwise it exits 9.
 fn checks_loop(
     h: &mut dyn Host,
     pr: &str,
     timeout: u64,
+    ci_none: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<String> {
@@ -691,13 +693,27 @@ fn checks_loop(
             let state = gh_pr_view(
                 h,
                 pr,
-                &["--json", "mergeStateStatus", "--jq", ".mergeStateStatus"],
+                &[
+                    "--json",
+                    "mergeable,mergeStateStatus",
+                    "--jq",
+                    ".mergeable + \" \" + .mergeStateStatus",
+                ],
             )?;
-            if strip(&state) == "DIRTY" {
-                let n = pr.rsplit('/').next().unwrap();
+            let n = pr.rsplit('/').next().unwrap();
+            if state
+                .split_whitespace()
+                .any(|w| w == "CONFLICTING" || w == "DIRTY")
+            {
                 return Err(fail(
                     format!("PR #{n} conflicts with {base}, so GitHub ran no checks: merge {base} into the branch and push"),
                     6,
+                ));
+            }
+            if !ci_none {
+                return Err(fail(
+                    format!("PR #{n} reported no checks after {CHECKS_REGISTER} seconds, and the project file does not set ci: none. Start the repo's CI on the PR, or add ci: none to the project frontmatter if the repo has no CI."),
+                    9,
                 ));
             }
             writeln!(out, "no checks reported").ok();
@@ -760,6 +776,7 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
     };
     let pr = board_pr(&home, &slug, &job_id, false)?;
     merge_hold(&home, &slug, &job_id, &pr)?;
+    let ci_none = fm_get(&project_meta(&home, &slug)?, "ci") == Some("none");
     let mut host = Cached::new(&home, CHECKS_INTERVAL);
     let state = gh_pr_view(&mut host, &pr, &["--json", "state", "--jq", ".state"])?;
     let state = strip(&state);
@@ -780,6 +797,7 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
         &mut host,
         &pr,
         timeout,
+        ci_none,
         &mut io::stdout(),
         &mut io::stderr(),
     )?;
@@ -2580,9 +2598,9 @@ mod tests {
     }
 
     /// (exit code, stdout, stderr) of checks_loop.
-    fn run_loop(fake: &mut Fake, timeout: u64) -> (i32, String, String) {
+    fn run_loop(fake: &mut Fake, timeout: u64, ci_none: bool) -> (i32, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = match checks_loop(fake, PR, timeout, &mut out, &mut err) {
+        let code = match checks_loop(fake, PR, timeout, ci_none, &mut out, &mut err) {
             Ok(_) => 0,
             Err(e) => {
                 err.extend(e.stderr.as_bytes());
@@ -2602,10 +2620,22 @@ mod tests {
         behind: &[(u64, &str)],
     ) -> ((i32, String, String), Fake) {
         let mut fake = behind_fake(behind, polls, reply(0, "", "")).on(
-            &["pr", "view", PR, "--json", "mergeStateStatus"],
-            vec![ok("CLEAN\n")],
+            &["pr", "view", PR, "--json", "mergeable,mergeStateStatus"],
+            vec![ok("MERGEABLE CLEAN\n")],
         );
-        (run_loop(&mut fake, timeout), fake)
+        (run_loop(&mut fake, timeout, false), fake)
+    }
+
+    fn checks_no_ci(
+        polls: Vec<Option<GhOut>>,
+        timeout: u64,
+        behind: &[(u64, &str)],
+    ) -> ((i32, String, String), Fake) {
+        let mut fake = behind_fake(behind, polls, reply(0, "", "")).on(
+            &["pr", "view", PR, "--json", "mergeable,mergeStateStatus"],
+            vec![ok("MERGEABLE CLEAN\n")],
+        );
+        (run_loop(&mut fake, timeout, true), fake)
     }
 
     fn up_to_date() -> Vec<(u64, &'static str)> {
@@ -2721,18 +2751,30 @@ mod tests {
     // ChecksTest.test_no_checks_after_120_seconds_exits_0
     #[test]
     fn no_checks_after_120_seconds() {
-        let (result, fake) = checks(vec![listed(&[])], 540, &up_to_date());
+        let (result, fake) = checks_no_ci(vec![listed(&[])], 540, &up_to_date());
         assert_eq!(result, got(0, "no checks reported\n", ""));
         assert_eq!(fake.now, 120.0);
     }
 
     #[test]
-    fn no_checks_on_a_conflicting_pr_exits_6() {
+    fn no_checks_with_ci_exits_9() {
+        let ((code, out, err), fake) = checks(vec![listed(&[])], 540, &up_to_date());
+        assert_eq!((code, out.as_str()), (9, ""), "{err}");
+        assert!(err.contains("does not set ci: none"), "{err}");
+        assert_eq!(fake.now, 120.0);
+    }
+
+    fn no_checks_with_merge_state(state: &str) -> (i32, String, String) {
         let mut fake = behind_fake(&up_to_date(), vec![listed(&[])], reply(0, "", "")).on(
-            &["pr", "view", PR, "--json", "mergeStateStatus"],
-            vec![ok("DIRTY\n")],
+            &["pr", "view", PR, "--json", "mergeable,mergeStateStatus"],
+            vec![ok(state)],
         );
-        let (code, out, err) = run_loop(&mut fake, 540);
+        let result = run_loop(&mut fake, 540, false);
+        assert_eq!(fake.now, 120.0);
+        result
+    }
+
+    fn assert_conflict_exit((code, out, err): (i32, String, String)) {
         assert_eq!(code, 6);
         assert_eq!(out, "");
         assert!(err.contains("PR #"), "{err}");
@@ -2740,7 +2782,16 @@ mod tests {
             err.contains("conflicts with main, so GitHub ran no checks"),
             "{err}"
         );
-        assert_eq!(fake.now, 120.0);
+    }
+
+    #[test]
+    fn no_checks_on_a_conflicting_pr_exits_6() {
+        assert_conflict_exit(no_checks_with_merge_state("MERGEABLE DIRTY\n"));
+    }
+
+    #[test]
+    fn no_checks_on_a_conflicting_unknown_pr_exits_6() {
+        assert_conflict_exit(no_checks_with_merge_state("CONFLICTING UNKNOWN\n"));
     }
 
     // ChecksTest.test_no_usable_reply_by_120_seconds_exits_5
@@ -2795,7 +2846,7 @@ mod tests {
         let mut polls = vec![listed(&[])];
         polls.extend(vec![miss(); 12]);
         polls.push(listed(&[]));
-        let (result, fake) = checks(polls, 540, &up_to_date());
+        let (result, fake) = checks_no_ci(polls, 540, &up_to_date());
         assert_eq!(
             result,
             (0, "no checks reported\n".to_string(), WARN.repeat(12))
@@ -2830,7 +2881,7 @@ mod tests {
         ] {
             let mut fake = behind_fake(&[(2, &old())], vec![listed(&[("pass", "ci")])], update);
             assert_eq!(
-                run_loop(&mut fake, 300),
+                run_loop(&mut fake, 300, false),
                 (5, String::new(), format!("{why}\n"))
             );
         }
