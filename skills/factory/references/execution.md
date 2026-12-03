@@ -216,7 +216,8 @@ again once. A second exit 3 in a row from `checks` or `pr-merge` moves the job t
 `needs-human` with the note `merge stalled: exit 3 twice` and `needs` `merge or
 close PR #<n>: checks or mergeability stayed pending`. Nothing merges. Exit 1
 names failing checks. Exit 4: no open PR. Exit 5: no usable gh
-reply. Exit 6: `gh pr update-branch` failed; treat it as a merge conflict.
+reply. Exit 6: `gh pr update-branch` failed, or the PR conflicts with `$BASE`
+and GitHub ran no checks; treat it as a merge conflict.
 Exit 7 means the approver escalated the job: the board marks
 it escalated or its decision.md says ESCALATE. Nothing merges. Patch
 {"automerge": false, "escalated": true, "needs": "review and merge PR #<n>: the

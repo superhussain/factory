@@ -524,7 +524,7 @@ these rules in order:
 | --- | --- | --- | --- |
 | 1 | `reverted` | a commit body contains `This reverts commit <merge oid>` | `commit <sha12>` |
 | 2 | `reworked` | a board job has the ref `{"kind": "rework-of", "id": <job>}` | `rework-of <id>` |
-| 2 | `reworked` | a commit at most 7 days after the merge whose subject contains `fix` or `revert` in any case touches a file the merge changed | `commit <sha12>` |
+| 2 | `reworked` | a commit at most 7 days after the merge whose subject holds the word `fix`, `fixes`, `fixed`, `fixing`, `revert`, `reverts` or `reverted` in any case, and that changes or deletes a line a commit of the merged pull request last wrote | `commit <sha12>` |
 | 3 | `held` | none of the above | none |
 
 `reworked` lists every matching ref and commit. Batched riders share their
