@@ -194,6 +194,7 @@ const MAX_RETRO_EDITS: usize = 2;
 const MAX_LESSON_CARDS: usize = 1;
 const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
+const RETRO_FIXES_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
 const RETRO_EDIT_SCOPE: &str = "retro edits only allowlisted project scopes; global is person-only";
 const RETRO_DOC_EDIT_SCOPE: &str = "retro edits only allowlisted projects";
@@ -1516,6 +1517,47 @@ fn pickup_config(slug: &str, get: &mut Get) -> Res<Vec<String>> {
         .collect())
 }
 
+/// The fixed rows of the uploaded retro runs: the newest merge per theme, newest first, at most
+/// RETRO_FIXES_MAX. No runs gives none.
+fn fixes(get: &mut Get) -> Res<Vec<Value>> {
+    let r = get("/api/retros", &[200, 404])?;
+    if r.status != 200 {
+        return Ok(Vec::new());
+    }
+    let runs = json_of(&r.text()?)?;
+    let mut newest: HashMap<String, (i128, Value)> = HashMap::new();
+    let rows = runs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|run| run.get("fixed").and_then(Value::as_array))
+        .flatten();
+    for row in rows {
+        let fields = ["theme", "title", "project", "job", "merged"];
+        if !fields
+            .iter()
+            .all(|k| row.get(*k).is_some_and(Value::is_string))
+        {
+            continue;
+        }
+        let Some(at) = when(row.get("merged")) else {
+            continue;
+        };
+        let theme = py_str(&row["theme"]);
+        if newest.get(&theme).is_none_or(|(t, _)| at > *t) {
+            let kept = fields.iter().map(|k| (k.to_string(), row[*k].clone()));
+            newest.insert(theme, (at, Value::Object(kept.collect())));
+        }
+    }
+    let mut out: Vec<(i128, Value)> = newest.into_values().collect();
+    out.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1["theme"].as_str().cmp(&b.1["theme"].as_str()))
+    });
+    out.truncate(RETRO_FIXES_MAX);
+    Ok(out.into_iter().map(|(_, row)| row).collect())
+}
+
 /// Pull every host's digest for the last days into <home>/retro/<run>/ for the retro agent.
 fn aggregate(days: i64) -> Res<()> {
     let home = factory_home()?;
@@ -1776,6 +1818,7 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
     merged.sort_by(|a, b| b["merged"].as_str().cmp(&a["merged"].as_str()));
     merged.truncate(RETRO_MERGED_MAX);
     agg["merged"] = json!(merged);
+    agg["fixes"] = json!(fixes(get)?);
     let r = get("/api/audit-flags", &[200, 404])?;
     let index = if r.status == 200 {
         json_of(&r.text()?)?
@@ -5064,7 +5107,7 @@ mod tests {
                     "factory/notes.md": {"version": 4, "text": "- Run pnpm test.\n"},
                     "factory/decisions.md": {"version": 0, "text": "# Decisions\n"},
                     "factory/runbook.md": {"version": 1, "text": "# Runbook\n"}},
-                "merged": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
+                "merged": [], "fixes": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
         );
     }
 
@@ -5098,6 +5141,75 @@ mod tests {
                 {"id": "1700-guard-the-ls", "project": "factory", "title": cut(&long, 120), "merged": inside},
                 {"id": "1680-pin-node", "project": "sample-tools", "title": "Pin node", "merged": earlier}])
         );
+    }
+
+    fn fixes_window() -> HashMap<String, Reply> {
+        window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-a",
+                    lines(&[digest_row("host-a", S1, "1017", json!({}))]),
+                )],
+            )],
+        )
+    }
+
+    #[test]
+    fn aggregate_fixes_newest_per_theme() {
+        let fix = |theme: &str, job: &str, merged: &str| json!({"theme": theme, "title": "Orchestrator polls", "project": "factory", "job": job, "merged": merged});
+        let runs = json!([
+            {"run": "r3", "fixed": [fix("orchestrator-polling", "2421-make-round-wait", "2026-11-30T15:00:00Z"),
+                                    fix("ls-alias", "1600-alias-ls", "2026-11-10T12:00:00Z")]},
+            {"run": "r2", "fixed": [fix("orchestrator-polling", "2342-poll-less", "2026-11-26T09:00:00Z"),
+                                    fix("no-date", "1500-x", "soon"),
+                                    {"theme": "bad-row", "title": 7, "project": "factory", "job": "1", "merged": "2026-11-01T00:00:00Z"}]},
+            {"run": "r1"},
+            "not a record"
+        ]);
+        let mut routes = fixes_window();
+        routes.insert("/api/retros".into(), reply(runs));
+        let (_, agg) = aggregate_of("fixes", &routes, 7);
+        assert_eq!(
+            agg["fixes"],
+            json!([
+                fix(
+                    "orchestrator-polling",
+                    "2421-make-round-wait",
+                    "2026-11-30T15:00:00Z"
+                ),
+                fix("ls-alias", "1600-alias-ls", "2026-11-10T12:00:00Z")
+            ])
+        );
+        let keys: Vec<&String> = agg.as_object().unwrap().keys().collect();
+        let at = keys.iter().position(|k| *k == "merged").unwrap();
+        assert_eq!(keys[at + 1], "fixes");
+        let many: Vec<Value> = (0..25)
+            .map(|n| {
+                fix(
+                    &format!("theme-{n:02}"),
+                    "1-x",
+                    &format!("2026-11-{:02}T00:00:00Z", n + 1),
+                )
+            })
+            .collect();
+        routes.insert("/api/retros".into(), reply(json!([{"fixed": many}])));
+        let (_, agg) = aggregate_of("fixes-cap", &routes, 7);
+        let themes: Vec<&str> = agg["fixes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["theme"].as_str().unwrap())
+            .collect();
+        assert_eq!(themes.len(), 20);
+        assert_eq!((themes[0], themes[19]), ("theme-24", "theme-05"));
+    }
+
+    #[test]
+    fn aggregate_fixes_404_empty() {
+        let (_, agg) = aggregate_of("fixes-404", &fixes_window(), 7);
+        assert_eq!(agg["fixes"], json!([]));
     }
 
     fn lessons_of(name: &str, jobs: Value, pushed: Option<Vec<(&str, String)>>) -> Value {
