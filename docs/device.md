@@ -256,7 +256,11 @@ transcript changed in the last N days (default 1, at most 90). It reads
 `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set, and
 takes the host name from `device:` in `config.md`, else the hostname. Each row
 counts turns, tokens once per message, tools, errors and denials, and folds
-subagents in by type. It writes nothing and makes no network call. Error and
+subagents in by type. `human_msgs` counts person messages: user lines after the
+launch prompt, without daemon nudges, usage-limit resumes, compaction summaries,
+Paseo agent messages or finish notices. `interrupts` counts an interrupt marker
+only when a person message or the session end follows it. `human_days` and
+`interrupt_days` split both by UTC date. It writes nothing and makes no network call. Error and
 denial excerpts are redacted, have paths and digits normalized, and are clipped
 to 160 characters. Header values, URL passwords, bearer tokens, `curl -u` user:pass,
 a password glued to `mysql -p`, the `sshpass -p` password, `MYSQL_PWD`,
@@ -288,7 +292,10 @@ no host pushed prints a note on stderr and exits 0. Raw transcripts never leave
 the host.
 
 `retro aggregate` pulls every host's digest for the last N days (default 7, at
-most 30), oldest date first, into a new run folder `<home>/retro/<run>/`. The run
+most 30), oldest date first, into a new run folder `<home>/retro/<run>/`. It keeps
+one row per host and session, the one with the latest `end`, and sums `human_days`
+and `interrupt_days` over the window's dates only. A row without them adds its
+totals. The run
 tag is the UTC time plus 6 random hex digits. It writes `digest.jsonl`, the rows,
 and `aggregate.json`: token sums, context medians (job sessions only, a missing
 attachment kind counted as 0), error, denial and command
