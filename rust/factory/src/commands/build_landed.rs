@@ -73,14 +73,16 @@ pub fn build_landed(call: &Call) -> Res<()> {
     Ok(())
 }
 
-/// ("Run N", a line of the section under the last `## Run N` heading, up to the next `## `
-/// line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`, else its first non-empty
+/// ("Run N", a line of the section under the last `## Run N` heading, which may go on after a
+/// space, up to the next `## ` line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`, else its first non-empty
 /// line.
 pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let (at, run) = lines.iter().enumerate().rev().find_map(|(i, line)| {
-        let n = line.strip_prefix("## Run ")?.trim_end();
-        (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then(|| (i, format!("Run {n}")))
+        let rest = line.strip_prefix("## Run ")?;
+        let (n, after) = rest.split_at(rest.bytes().take_while(u8::is_ascii_digit).count());
+        (!n.is_empty() && after.chars().next().is_none_or(char::is_whitespace))
+            .then(|| (i, format!("Run {n}")))
     })?;
     let section: Vec<&str> = lines[at + 1..]
         .iter()
