@@ -172,17 +172,21 @@ feature.
     Leftovers never include untracked `.context/` scratch, so a non-empty list means real work would be lost.
     If `leftovers` is not empty, write a file that starts with
     `Recommend: approve`, then `Left in Paseo workspace <would_archive> when <id> merged:`,
-    then one leftover per line, and run
+    then one leftover per line. When `save_to` is set and `keep` is null, add
+    `Saved as a patch under <save_to> before the archive.` When `keep` is set, add
+    `Workspace <would_archive> kept: <keep>.` Then run
     `"$RUNTIME" backlog add "<slug>: Recover or drop what <id> left in Paseo workspace <would_archive> (follow-up-of <id>)" --context <file>`.
     If that exits non-zero, skip the archive: patch
     `{"note": "workspace kept: leftovers follow-up not queued: <stderr line>"}` and stop.
     An `already in backlog:` line exits 0 and counts as queued.
     As the session's last command, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
     It archives this session's Paseo workspace when it is the job's own worktree workspace,
-    whatever its git state, or its orchestrator worktree workspace once
+    or its orchestrator worktree workspace once
     every job its workspace's agents ran is merged or closed, and can end the session.
-    It never archives a workspace labeled `persistent` or `poc` in Paseo, or one whose
-    labels it cannot read, and prints the reason instead.
+    It first saves uncommitted leftovers as a patch under `save_to`. It never archives a
+    workspace labeled `persistent` or `poc` in Paseo, one whose labels it cannot read,
+    one with `keep` set, or one whose save failed, and prints the reason instead.
+    An output with a `reason` is patched as `{"note": "<reason>"}`.
     A session that will start another job after this one skips both archive-workspace
     calls. When the workspace archive leaves this session's agent running, it archives
     the agent too. On exit 1, a stderr line holding `agent archive failed` is patched as `{"note": "<stderr line>"}`.

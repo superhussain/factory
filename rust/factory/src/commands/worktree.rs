@@ -1378,7 +1378,12 @@ fn cleanup_port(home: &Path, job_id: &str, removed: &mut Vec<String>, left: &mut
 }
 
 /// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
-fn save_patch(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Result<Option<String>, String> {
+pub(crate) fn save_patch(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> Result<Option<String>, String> {
     let wt_text = wt.to_string_lossy();
     let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
     if git_in(&["status", "--porcelain"])?.is_empty() {

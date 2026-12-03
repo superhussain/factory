@@ -320,14 +320,23 @@ pub(super) fn pickup_pass(
         &mut settings,
         dry,
     )?;
-    if !dry && taken >= limit {
-        return Ok(());
-    }
+    let mut statuses = None;
+    let sent = approved_send_pass(
+        io,
+        home,
+        &data,
+        device,
+        minutes,
+        &paths,
+        &mut settings,
+        dry,
+        &mut statuses,
+    )?;
     let mut jobs: Vec<&Value> = jobs_of(&data)
         .iter()
         .filter(|j| {
             (get_str(j, "stage") == Some(IDEA) || approved_start(j) || moved_here(j, device))
-                && safe_id(j).is_some()
+                && safe_id(j).is_some_and(|id| !sent.iter().any(|s| s == id))
         })
         .collect();
     jobs.sort_by_key(|j| !prioritized(j));
@@ -418,6 +427,19 @@ pub(super) fn pickup_pass(
     holds.extend(backpressure_holds(home, &jobs, &waiting, &runnable)?);
     holds.extend(daily_cap_holds(io, home, device, &jobs, &runnable, dry)?);
     let skip = |j: &Value| base[&id_of(j)].is_some() || holds.contains_key(&id_of(j));
+    let actions: Vec<&Value> = jobs
+        .iter()
+        .copied()
+        .filter(|j| action_row(j, device))
+        .collect();
+    if !dry {
+        for j in &actions {
+            if let Some(line) = base[&id_of(j)].as_ref().or(holds.get(&id_of(j))) {
+                outln!(io, "{line}");
+            }
+        }
+    }
+    let actions: Vec<&Value> = actions.into_iter().filter(|j| !skip(j)).collect();
 
     let mut eligible: Vec<String> = Vec::new();
     for j in &jobs {
@@ -435,6 +457,19 @@ pub(super) fn pickup_pass(
         if settings[&slug].lists(device) {
             eligible.push(slug);
         }
+    }
+    let limit_reached = |_: &str| "launch limit reached".to_string();
+    if !dry && taken >= limit {
+        wait_lines(
+            io,
+            &actions,
+            &[],
+            &eligible,
+            &settings,
+            device,
+            &limit_reached,
+        );
+        return Ok(());
     }
 
     let host_cap = if eligible.is_empty() {
@@ -536,6 +571,12 @@ pub(super) fn pickup_pass(
                         Some(slot) => slot.1 += 1,
                         None => would.push((slug.clone(), 1)),
                     }
+                    if let (true, Ok(Some((agent, _)))) =
+                        (starts.contains(&id), ready_agent(j, &mut statuses))
+                    {
+                        outln!(io, "would send {id} {slug} to agent {agent}");
+                        continue;
+                    }
                     let entry = Entry {
                         id: id.clone(),
                         project: slug.clone(),
@@ -562,9 +603,13 @@ pub(super) fn pickup_pass(
         return Ok(());
     }
     let Some(route) = route.clone() else {
+        let no_route = |_: &str| "no route".to_string();
+        wait_lines(io, &actions, &[], &eligible, &settings, device, &no_route);
         return Ok(());
     };
-    let skip_ids: Vec<String> = holds.keys().cloned().collect();
+    let mut skip_ids: Vec<String> = holds.keys().cloned().chain(sent).collect();
+    // Ids this loop acted on, and the project of each claim it made.
+    let (mut done, mut claimed) = (Vec::<String>::new(), Vec::<String>::new());
     let mut launches = taken;
     while launches < limit {
         let mut picked = Vec::new();
@@ -584,29 +629,69 @@ pub(super) fn pickup_pass(
             }
         }
         let Some(entry) = picked.into_iter().next() else {
+            let cap_full = |slug: &str| {
+                let count = if by_host {
+                    inflight_count(&data, None, minutes, Some(device)) + claimed.len()
+                } else {
+                    inflight_count(&data, Some(slug), minutes, None)
+                        + claimed.iter().filter(|s| *s == slug).count()
+                };
+                if by_host && cap == 0 {
+                    format!("host {device} paused (max in flight 0)")
+                } else if count >= cap && by_host {
+                    format!("host {device} in-flight cap full ({count}/{cap})")
+                } else if count >= cap {
+                    format!("in-flight cap full ({count}/{cap})")
+                } else {
+                    "not picked this run".to_string()
+                }
+            };
+            wait_lines(io, &actions, &done, &eligible, &settings, device, &cap_full);
             return Ok(());
         };
+        done.push(entry.id.clone());
+        claimed.push(entry.project.clone());
         let j = jobs_of(&data)
             .iter()
             .find(|x| get_str(x, "id") == Some(entry.id.as_str()));
+        let ready = match j {
+            Some(j) if starts.contains(&entry.id) => ready_agent(j, &mut statuses),
+            _ => Ok(None),
+        };
+        if let (Some(j), Ok(Some((agent, idle)))) = (j, ready) {
+            let (id, tag) = (&entry.id, &entry.session);
+            if send_recover(io, home, j, &entry.project, &agent, idle, tag) {
+                skip_ids.push(id.clone());
+                continue;
+            }
+            if idle {
+                release_pickup_claim(home, id, device, tag)?;
+                skip_ids.push(id.clone());
+                claimed.pop();
+                continue;
+            }
+        }
         let (arm, given) = job_given(j, &entry);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &given.provider, &given.model);
-        let (ok, detail, log_path) = launch_idea(home, &entry, &route.name, &argv, &env)?;
+        let linked = j.and_then(paseo_agent);
+        let (ok, detail, log_path, wks) =
+            launch_job(home, &entry, &route.name, &argv, &env, linked.as_deref())?;
         if ok {
             outln!(
                 io,
-                "launched {} {} on {} session {}",
+                "launched {} {} on {} session {}{}",
                 entry.id,
                 entry.project,
                 route.name,
-                entry.session
+                entry.session,
+                in_workspace_tail(&wks)
             );
             record_launch(
                 io,
                 home,
                 &entry.id,
-                launch_row(&given, &argv, &entry.session),
+                delivered(launch_row(&given, &argv, &entry.session), &wks),
             );
             if j.is_some_and(|j| j.get("launch_failure").is_some()) {
                 clear_launch_failure(io, home, &entry.id);
@@ -637,6 +722,15 @@ pub(super) fn pickup_pass(
             Some(&mut backoff),
         );
     }
+    wait_lines(
+        io,
+        &actions,
+        &done,
+        &eligible,
+        &settings,
+        device,
+        &limit_reached,
+    );
     Ok(())
 }
 

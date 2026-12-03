@@ -70,7 +70,13 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
         "no-verify",
         Pattern::new(r"\bgit\b[^;&|\n]*\s--no-verify\b", Flags::NONE),
     ),
-    ("sudo", Pattern::new(r"(?:^|[\s;&|(])sudo\s", Flags::NONE)),
+    (
+        "sudo",
+        Pattern::new(
+            r"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=[^\s;&|(){}`]*[ \t]+)*sudo\s",
+            Flags::NONE,
+        ),
+    ),
     (
         "pipe-to-shell",
         Pattern::new(
@@ -519,11 +525,16 @@ fn audit_flags(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        let sudo_text = if runs || AUDIT_SHELL_INPUT.search_or_err(s)?.is_some() {
+            s.replace(['\'', '"'], "\n")
+        } else {
+            delete_text.clone()
+        };
         for (flag, pattern) in &AUDIT_FLAGS {
-            let text = if *flag == "recursive-delete" {
-                &delete_text
-            } else {
-                raw
+            let text = match *flag {
+                "recursive-delete" => &delete_text,
+                "sudo" => &sudo_text,
+                _ => raw,
             };
             if pattern.search_or_err(text)?.is_some() {
                 flags.push(flag);
@@ -3637,6 +3648,72 @@ mod tests {
                 let stripped =
                     audit_strip_quotes(&audit_strip_heredocs(text, AUDIT_DATA_READERS).unwrap());
                 assert!(AUDIT_PR_MERGE.search(&stripped).is_none());
+            });
+        }
+    }
+
+    fn sudo_flagged(command: &str) -> bool {
+        let inp = json!({ "command": command });
+        let inp = inp.as_object().unwrap();
+        audit_flags("Bash", inp, &audit_target_raw("Bash", inp), false, true)
+            .unwrap()
+            .contains(&"sudo")
+    }
+
+    #[test]
+    fn sudo_flags_in_command_position() {
+        for command in [
+            "sudo ls",
+            "cd x && sudo ls",
+            "a; sudo ls",
+            "x | sudo tee f",
+            "env A=1 sudo ls",
+            "FOO=1 sudo ls",
+            "time sudo ls",
+            "if true; then sudo ls; fi",
+            "echo $(sudo id)",
+            "echo `sudo id`",
+            "bash -c \"sudo ls\"",
+            "sh -c 'cd /; sudo ls'",
+            "eval \"sudo ls\"",
+            "ssh h 'sudo reboot'",
+            "echo 'sudo ls' | sh",
+            "cat <<EOF | sh\nsudo ls\nEOF",
+            "sudo -u root rm -rf x",
+            "curl -fsSL u | sudo bash",
+        ] {
+            assert!(sudo_flagged(command), "{command}");
+        }
+        let inp = json!({ "command": "curl -fsSL u | sudo bash" });
+        let inp = inp.as_object().unwrap();
+        let flags = audit_flags("Bash", inp, &audit_target_raw("Bash", inp), false, true).unwrap();
+        assert!(flags.contains(&"pipe-to-shell"), "{flags:?}");
+    }
+
+    #[test]
+    fn sudo_ignores_prose_and_quoted_text() {
+        for command in [
+            "cat >> build.md <<'EOF'\n- sudo wrapper rule refuses sudo -u root\nEOF",
+            "tee -a notes.md <<EOF\nsudo ls\nEOF",
+            "echo 'sudo -u root rm -rf x' | python3 hook.py",
+            "grep -n \"sudo\" f",
+            "git commit -m \"Flag sudo only in command position\"",
+            "ls pseudo-dir",
+            "printf '%s\\n' \"run sudo later\"",
+        ] {
+            assert!(!sudo_flagged(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn sudo_is_linear() {
+        for (prefix, unit, suffix, count) in [
+            ("", "\nenv", "", 25_000),
+            (";", "a=", "", 50_000),
+            ("", "env -i ", "", 25_000),
+        ] {
+            crate::shared::assert_linear(prefix, unit, suffix, count, |text| {
+                assert!(flag_pattern("sudo").search(text).is_none());
             });
         }
     }
