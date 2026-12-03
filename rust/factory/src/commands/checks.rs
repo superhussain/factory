@@ -691,9 +691,17 @@ fn checks_loop(
             let state = gh_pr_view(
                 h,
                 pr,
-                &["--json", "mergeStateStatus", "--jq", ".mergeStateStatus"],
+                &[
+                    "--json",
+                    "mergeable,mergeStateStatus",
+                    "--jq",
+                    ".mergeable + \" \" + .mergeStateStatus",
+                ],
             )?;
-            if strip(&state) == "DIRTY" {
+            if state
+                .split_whitespace()
+                .any(|w| w == "CONFLICTING" || w == "DIRTY")
+            {
                 let n = pr.rsplit('/').next().unwrap();
                 return Err(fail(
                     format!("PR #{n} conflicts with {base}, so GitHub ran no checks: merge {base} into the branch and push"),
@@ -2602,8 +2610,8 @@ mod tests {
         behind: &[(u64, &str)],
     ) -> ((i32, String, String), Fake) {
         let mut fake = behind_fake(behind, polls, reply(0, "", "")).on(
-            &["pr", "view", PR, "--json", "mergeStateStatus"],
-            vec![ok("CLEAN\n")],
+            &["pr", "view", PR, "--json", "mergeable,mergeStateStatus"],
+            vec![ok("MERGEABLE CLEAN\n")],
         );
         (run_loop(&mut fake, timeout), fake)
     }
@@ -2726,13 +2734,17 @@ mod tests {
         assert_eq!(fake.now, 120.0);
     }
 
-    #[test]
-    fn no_checks_on_a_conflicting_pr_exits_6() {
+    fn no_checks_with_merge_state(state: &str) -> (i32, String, String) {
         let mut fake = behind_fake(&up_to_date(), vec![listed(&[])], reply(0, "", "")).on(
-            &["pr", "view", PR, "--json", "mergeStateStatus"],
-            vec![ok("DIRTY\n")],
+            &["pr", "view", PR, "--json", "mergeable,mergeStateStatus"],
+            vec![ok(state)],
         );
-        let (code, out, err) = run_loop(&mut fake, 540);
+        let result = run_loop(&mut fake, 540);
+        assert_eq!(fake.now, 120.0);
+        result
+    }
+
+    fn assert_conflict_exit((code, out, err): (i32, String, String)) {
         assert_eq!(code, 6);
         assert_eq!(out, "");
         assert!(err.contains("PR #"), "{err}");
@@ -2740,7 +2752,16 @@ mod tests {
             err.contains("conflicts with main, so GitHub ran no checks"),
             "{err}"
         );
-        assert_eq!(fake.now, 120.0);
+    }
+
+    #[test]
+    fn no_checks_on_a_conflicting_pr_exits_6() {
+        assert_conflict_exit(no_checks_with_merge_state("MERGEABLE DIRTY\n"));
+    }
+
+    #[test]
+    fn no_checks_on_a_conflicting_unknown_pr_exits_6() {
+        assert_conflict_exit(no_checks_with_merge_state("CONFLICTING UNKNOWN\n"));
     }
 
     // ChecksTest.test_no_usable_reply_by_120_seconds_exits_5
