@@ -1442,7 +1442,8 @@ fn outcomes_change(
 }
 
 /// Whether commit sha changes or deletes, in paths, a line that a commit in own last wrote, blaming
-/// only the commits after merge commit oid's first parent.
+/// only the commits after merge commit oid's first parent. It reads a `--- ` path only between
+/// `diff --git` and the file's first hunk.
 fn fix_edits_own_lines(
     checkout: &Path,
     oid: &str,
@@ -1468,10 +1469,16 @@ fn fix_edits_own_lines(
     let diff = git(checkout, &args);
     let mut ranges: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut path: Option<&str> = None;
+    let mut header = false;
     for line in diff.lines() {
-        if let Some(old) = line.strip_prefix("--- ") {
+        if line.starts_with("diff --git ") {
+            header = true;
+            path = None;
+        } else if let (true, Some(old)) = (header, line.strip_prefix("--- ")) {
             path = old.strip_prefix("a/");
-        } else if let (Some(p), Some(hunk)) = (path, line.strip_prefix("@@ -")) {
+        } else if let Some(hunk) = line.strip_prefix("@@ -") {
+            header = false;
+            let Some(p) = path else { continue };
             let old = hunk.split(' ').next().unwrap_or("");
             let (start, count) = old.split_once(',').unwrap_or((old, "1"));
             if count.parse::<u64>().is_ok_and(|n| n > 0) {
