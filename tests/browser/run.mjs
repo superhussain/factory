@@ -3060,6 +3060,26 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-lesson-1280", 1280, 900, "light", openInboxLesson);
     await view("inbox-lesson-390", 390, 844, "dark", openInboxLesson);
+    const openInboxTriage = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#/inbox";
+      });
+      await page.waitForFunction(
+        () =>
+          [...backlogTriageSeen.values()].some(Boolean) &&
+          [...document.querySelectorAll("#inbox-list .inbox-title")].some((t) =>
+            t.textContent.includes("Synthetic follow-on slice"),
+          ),
+      );
+      await page.evaluate(() =>
+        [...document.querySelectorAll("#inbox-list .inbox-title")]
+          .find((t) => t.textContent.includes("Synthetic follow-on slice"))
+          .closest("li")
+          .scrollIntoView({ block: "center" }),
+      );
+    };
+    await view("inbox-triage-1280", 1280, 900, "light", openInboxTriage);
+    await view("inbox-triage-390", 390, 844, "dark", openInboxTriage);
     // The reference page has no proposal row, so its side centers the first backlog row, which
     // the proposal row sits above.
     const openInboxProposal = async (page, side) => {

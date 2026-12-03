@@ -64,8 +64,9 @@ The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommi
 (so inherited commits are not listed, such as those a stale local `main` holds or the
 history the branch was created from while its reflog keeps the creation entry), and
 `git <verb> failed: <reason>` when a git call fails
-or runs longer than 20 seconds. It lists at most 20, then `and <n> more`. Ignored
-files such as `.context/` scratch are not listed. `--check` runs the guards and prints
+or runs longer than 20 seconds. It lists at most 20, then `and <n> more`.
+Ignored files are not listed, and neither is untracked `.context/` scratch at the worktree root, whether git ignores it or not.
+`--check` runs the guards and prints
 `would_archive` with the leftovers, and never archives, so the session can queue a follow-up
 first. When that follow-up cannot be queued, the pipeline skips the archive and keeps the
 workspace. Without `--check`, `archive-workspace` also archives the session's agent when

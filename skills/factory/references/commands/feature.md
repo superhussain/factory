@@ -167,7 +167,9 @@ feature.
     A non-zero exit from either never stops close-out.
     After the `merged:` line and the final summary are sent, run
     `"$RUNTIME" archive-workspace "$SLUG/<id>" --check`. If the output has a
-    `reason`, stop. If `leftovers` is not empty, write a file that starts with
+    `reason` (the workspace is gone, protected or not this job's), stop without filing anything.
+    Leftovers never include untracked `.context/` scratch, so a non-empty list means real work would be lost.
+    If `leftovers` is not empty, write a file that starts with
     `Recommend: approve`, then `Left in Paseo workspace <would_archive> when <id> merged:`,
     then one leftover per line, and run
     `"$RUNTIME" backlog add "<slug>: Recover or drop what <id> left in Paseo workspace <would_archive> (follow-up-of <id>)" --context <file>`.
