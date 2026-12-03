@@ -3836,8 +3836,12 @@ function renderAuditFlags() {
   const pages = Math.ceil(rows.length / AUDIT_FLAGS_PAGE);
   auditFlagsPage = Math.max(0, Math.min(auditFlagsPage, pages - 1));
   const start = auditFlagsPage * AUDIT_FLAGS_PAGE, shown = rows.slice(start, start + AUDIT_FLAGS_PAGE);
+  // A redraw puts focus back on the same row and control, so a background reload never drops it.
+  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
+  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
   $('audit-flags-rows').replaceChildren(...shown.map((row) => {
     const tr = document.createElement('tr'), label = hostName(row.host);
+    tr.dataset.flagKey = auditFlagRowKey(row);
     const cell = (text) => {
       const td = document.createElement('td');
       td.textContent = text;
@@ -3912,6 +3916,11 @@ function renderAuditFlags() {
     }
     return tr;
   }));
+  const sameRow = focusKey && [...$('audit-flags-rows').rows].find((tr) => tr.dataset.flagKey === focusKey);
+  if (sameRow) {
+    const controls = [...sameRow.querySelectorAll('a, button')];
+    (controls.find((c) => (c.getAttribute('aria-label') || c.textContent) === focusName) || controls[0])?.focus();
+  }
   const prev = $('audit-flags-prev'), next = $('audit-flags-next');
   $('audit-flags-pager').hidden = pages < 2;
   $('audit-flags-page').textContent = 'Rows ' + (start + 1) + ' to ' + (start + shown.length) + ' of ' + rows.length;
