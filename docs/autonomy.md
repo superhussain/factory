@@ -314,6 +314,29 @@ Retro edits never change the Babysit note.
   version before it, type a Change summary such as `Undo retro run a1b2c3`, and Save.
   That writes a new version; history keeps every one.
 
+## Retro pipeline proposals
+
+Retro never writes `global` or a project off the autonomy allowlist. `retro admit` posts
+a stage-note edit to one of those scopes to `POST /api/pipeline/proposals` as
+`{"schema": "factory.retro-proposal/1", "run", "index", "scope", "stage", "note", "summary", "finding"}`.
+`finding` is the title of the reply finding the edit's optional `finding` number names, when
+that finding passed admission, else `null`. The Worker keeps the proposal in R2
+`pipeline-proposals.json` and writes no pipeline key. The dashboard Inbox shows it as a
+Pipeline proposal row with Approve and Deny.
+
+| Route | Who | Effect |
+| --- | --- | --- |
+| `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal with `base_note`, the stored note now; the same id, or the same scope, stage and note, answers `added: false`; at most 20 open |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each with `current`, the stored note now |
+| `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
+
+- **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
+  `already proposed edits[i]: <id>`, or `skipped edits[i]: proposal not saved: <status> <text>`.
+  An older Worker answers 404 and the edit is skipped.
+- **Approve.** A note changed since the proposal answers 409; deny it and let the next retro
+  propose again. A retry after a save answers `saved: false` and drops the proposal.
+- **Undo.** Restore to draft in Settings, Pipeline, as for a retro edit.
+
 ## Retro edit trials
 
 Each stage-note edit `retro admit` saves runs as a trial over the next jobs. After the

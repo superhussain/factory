@@ -102,6 +102,9 @@ const BASE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const PIPELINE = /^\/api\/pipeline\/(global|projects\/([\w-]+))$/;
 const PIPELINE_HISTORY = /^\/api\/pipeline\/history\/(global|projects\/([\w-]+))(?:\/([1-9]\d*))?$/;
 const PIPELINE_EFFECTIVE = /^\/api\/pipeline\/effective\/([\w-]+)$/;
+// Retro's stage-note edits to person-only scopes, waiting for a person's approve or deny.
+const PROPOSALS_KEY = "pipeline-proposals.json";
+const PROPOSAL_ROUTE = /^\/api\/pipeline\/proposals(?:\/([A-Za-z0-9_-]{1,70}))?$/;
 const MAX_PIPELINE = 16 << 10;
 // 2000 + 6000 characters at up to 4 UTF-8 bytes each, plus JSON keys and escapes.
 const MAX_TRIAGE = 64 << 10;
@@ -1334,6 +1337,198 @@ async function pipelineRetroPut(request, env, principal, scope) {
     run: body.run,
     host: host.id,
   });
+}
+
+const PROPOSAL_KEYS = ["schema", "run", "index", "scope", "stage", "note", "summary", "finding"];
+const PROPOSALS_MAX = 20;
+const PROPOSAL_PERSON = "pipeline proposals are read and decided only by a signed-in person";
+
+// Reads pipeline-proposals.json, lets mutate change its proposals list in place, and writes it
+// back conditional on the read etag. mutate returns a Response to stop without writing. Returns
+// null once written, mutate's Response, or 503 after 10 conflicting writes.
+async function proposalsWrite(env, mutate) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const prev = await env.BUCKET.get(PROPOSALS_KEY);
+    const doc = prev ? JSON.parse(await prev.text()) : { schema: 1, proposals: [] };
+    const stop = mutate(doc.proposals);
+    if (stop) return stop;
+    const saved = await env.BUCKET.put(PROPOSALS_KEY, JSON.stringify(doc), {
+      ...JSON_TYPE,
+      onlyIf: new Headers(prev ? { "If-Match": prev.httpEtag } : { "If-None-Match": "*" }),
+    });
+    if (saved) return null;
+  }
+  return reply("the proposal list kept changing; try again", 503);
+}
+
+// retro admit's stage-note edit to a person-only scope: a bound host queues it while autonomy
+// runs. It never writes a pipeline key; a person approves or denies it on the dashboard.
+async function pipelineProposalPost(request, env, principal) {
+  const host = await boundHost(env, principal);
+  if (!host) return reply(RETRO_EDIT_HOST, 403);
+  if (!(await boardAutonomy(env)).running)
+    return reply("autonomy is paused; no retro proposal", 409);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== PROPOSAL_KEYS.length ||
+    !PROPOSAL_KEYS.every((key) => key in body)
+  )
+    return reply(`body: needs keys ${PROPOSAL_KEYS.join(", ")}`, 400);
+  if (body.schema !== "factory.retro-proposal/1")
+    return reply("schema: must be factory.retro-proposal/1", 400);
+  const run = retroRunError(body.run);
+  if (run) return reply(run, 400);
+  if (body.index !== 0 && body.index !== 1) return reply("index: must be 0 or 1", 400);
+  const scope = typeof body.scope === "string" && body.scope.match(/^(global|projects\/([\w-]+))$/);
+  if (!scope) return reply("scope: must be global or projects/<slug>", 400);
+  if (scope[2] !== undefined && !(await env.BUCKET.head(`projects/${scope[2]}.md`)))
+    return notFound();
+  if (!RETRO_STAGES.includes(body.stage))
+    return reply(`stage: must be one of ${RETRO_STAGES.join(", ")}`, 400);
+  const current = await env.BUCKET.get(pipelineKey(body.scope));
+  let doc = { schema: 1 };
+  if (current) {
+    try {
+      doc = JSON.parse(await current.text());
+    } catch {
+      doc = undefined;
+    }
+    if (validatePipeline(doc)) return reply(PIPELINE_INVALID, 409);
+  }
+  const base = doc.stage_notes?.[body.stage] ?? "";
+  if (typeof body.note === "string" && changedChars(base, body.note) > RETRO_EDIT_CHANGE)
+    return reply(`retro edit changes more than ${RETRO_EDIT_CHANGE} characters`, 413);
+  const error = checkOperatorText(body.note, "note") ?? checkSummary(body.summary);
+  if (error) return reply(error, 400);
+  const finding = body.finding;
+  if (
+    finding !== null &&
+    (typeof finding !== "string" ||
+      [...finding].length < 1 ||
+      [...finding].length > 80 ||
+      finding.includes("\n") ||
+      finding.includes("\r") ||
+      checkOperatorText(finding, "finding"))
+  )
+    return reply("finding: must be null or one line of 1 to 80 characters", 400);
+  const id = `${body.run}-${body.index}`;
+  let added = false;
+  const stop = await proposalsWrite(env, (proposals) => {
+    const open = proposals.find(
+      (p) =>
+        p.id === id || (p.scope === body.scope && p.stage === body.stage && p.note === body.note),
+    );
+    if (open) return reply(JSON.stringify({ id: open.id, added: false }), 200, "application/json");
+    if (proposals.length >= PROPOSALS_MAX)
+      return reply(`retro proposal cap: ${PROPOSALS_MAX} open; a person decides some first`, 429);
+    proposals.push({
+      id,
+      scope: body.scope,
+      stage: body.stage,
+      note: body.note,
+      base_note: base,
+      summary: body.summary,
+      finding,
+      run: body.run,
+      host: host.id,
+      proposed_at: new Date().toISOString().slice(0, 19) + "Z",
+    });
+    added = true;
+  });
+  return stop ?? reply(JSON.stringify({ id, added }), 200, "application/json");
+}
+
+// Every open proposal, oldest first, each with `current`, the stage note stored now.
+async function pipelineProposalsGet(env, principal) {
+  if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
+  const obj = await env.BUCKET.get(PROPOSALS_KEY);
+  const proposals = obj ? JSON.parse(await obj.text()).proposals : [];
+  proposals.sort((a, b) => a.proposed_at.localeCompare(b.proposed_at));
+  const notes = {};
+  for (const p of proposals) {
+    if (!(p.scope in notes)) {
+      const stored = await env.BUCKET.get(pipelineKey(p.scope));
+      try {
+        notes[p.scope] = stored ? JSON.parse(await stored.text()).stage_notes : undefined;
+      } catch {
+        notes[p.scope] = undefined;
+      }
+    }
+    p.current = notes[p.scope]?.[p.stage] ?? "";
+  }
+  return reply(JSON.stringify({ proposals }), 200, "application/json");
+}
+
+// A person's approve saves the proposed note as the next pipeline version under their email,
+// then drops the proposal. Deny drops it and touches no pipeline key.
+async function pipelineProposalDecide(request, env, principal, id) {
+  if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== 1 ||
+    (body.decision !== "approve" && body.decision !== "deny")
+  )
+    return reply('body must be {"decision": "approve"} or {"decision": "deny"}', 400);
+  const missing = reply(`no open proposal ${id}`, 404);
+  const drop = () =>
+    proposalsWrite(env, (proposals) => {
+      const i = proposals.findIndex((p) => p.id === id);
+      if (i < 0) return missing;
+      proposals.splice(i, 1);
+    });
+  if (body.decision === "deny")
+    return (await drop()) ?? reply(JSON.stringify({ id, denied: true }), 200, "application/json");
+  const obj = await env.BUCKET.get(PROPOSALS_KEY);
+  const p = obj && JSON.parse(await obj.text()).proposals.find((q) => q.id === id);
+  if (!p) return missing;
+  const slug = p.scope.match(/^projects\/([\w-]+)$/)?.[1];
+  if (slug !== undefined && !(await env.BUCKET.head(`projects/${slug}.md`))) return notFound();
+  const current = await env.BUCKET.get(pipelineKey(p.scope));
+  let doc = { schema: 1 };
+  if (current) {
+    try {
+      doc = JSON.parse(await current.text());
+    } catch {
+      doc = undefined;
+    }
+    if (validatePipeline(doc)) return reply(PIPELINE_INVALID, 409);
+  }
+  const stored = doc.stage_notes?.[p.stage] ?? "";
+  const answer = (version, saved) =>
+    reply(JSON.stringify({ scope: p.scope, version, saved }), 200, "application/json");
+  if (stored === p.note) {
+    const stop = await drop();
+    return stop?.status === 503 ? stop : answer(storedVersion(current), false);
+  }
+  if (stored !== p.base_note)
+    return reply(
+      `the ${p.stage} note changed after retro proposed this; deny it and let the next retro propose again`,
+      409,
+    );
+  const next = { ...doc, stage_notes: { ...doc.stage_notes, [p.stage]: p.note } };
+  const invalid = validatePipeline(next);
+  if (invalid) return reply(invalid, 400);
+  const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
+  const saved = await pipelineStore(
+    env,
+    p.scope,
+    new TextEncoder().encode(JSON.stringify(next)),
+    current,
+    cond,
+    { saved_by: principal.email, summary: p.summary, run: p.run },
+  );
+  if (saved.status !== 200) return saved;
+  const stop = await drop();
+  if (stop?.status === 503) return stop;
+  return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
 }
 
 async function pipelineHistoryVersion(env, scope, version) {
@@ -3715,6 +3910,15 @@ async function api(request, env, path, principal, ctx) {
     if (!p || method !== "PUT") return notFound();
     if (p[2] !== undefined && !(await env.BUCKET.head(`projects/${p[2]}.md`))) return notFound();
     return pipelineRetroPut(request, env, principal, p[1]);
+  }
+  const proposal = path.match(PROPOSAL_ROUTE);
+  if (proposal) {
+    if (proposal[1] === undefined && method === "POST")
+      return pipelineProposalPost(request, env, principal);
+    if (proposal[1] === undefined && method === "GET") return pipelineProposalsGet(env, principal);
+    if (proposal[1] !== undefined && method === "POST")
+      return pipelineProposalDecide(request, env, principal, proposal[1]);
+    return notFound();
   }
   const p = path.match(PIPELINE) || path.match(PIPELINE_HISTORY) || path.match(PIPELINE_EFFECTIVE);
   if (p) {

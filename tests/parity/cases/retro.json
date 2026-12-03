@@ -769,11 +769,63 @@
             "X-Pipeline-Version": "8"
           }
         ],
+        "POST /api/pipeline/proposals": [200, { "id": "edit-global-0", "added": true }],
         "PUT /api/board": [200, ""],
         "PUT /api/retros/edit-global": [200, "ok"]
       },
       "exit": 0,
       "from": "tests/cli/test_retro.py::RetroEditTest.test_global_and_unlisted_scopes_are_skipped"
+    },
+    {
+      "id": "retro/admit-edit-proposal-refused",
+      "argv": ["--home", "{home}", "retro", "admit", "edit-global"],
+      "home": "retro-admit",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-12T09:00:00Z",
+            "jobs": [],
+            "autonomy": {
+              "paused": false,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "POST /api/pipeline/proposals": [
+          429,
+          "retro proposal cap: 20 open; a person decides some first"
+        ],
+        "PUT /api/board": [200, ""],
+        "PUT /api/retros/edit-global": [200, "ok"]
+      },
+      "exit": 0
+    },
+    {
+      "id": "retro/admit-edit-bad-finding",
+      "argv": ["--home", "{home}", "retro", "admit", "edit-bad-finding"],
+      "home": "retro-admit",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-12T09:00:00Z",
+            "jobs": [],
+            "autonomy": {
+              "paused": false,
+              "projects": ["factory"],
+              "self": []
+            }
+          }
+        ],
+        "POST /api/pipeline/proposals": [200, { "id": "edit-bad-finding-1", "added": true }],
+        "PUT /api/board": [200, ""],
+        "PUT /api/retros/edit-bad-finding": [200, "ok"]
+      },
+      "exit": 0
     },
     {
       "id": "retro/admit-edit-paused",
