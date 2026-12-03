@@ -2536,7 +2536,6 @@ async function capture(outdir, referencePath) {
       await view("retros-flags-mobile", 390, 844, "dark", openRetrosFlags);
       await view("retros-flags-acked-desktop", 1440, 900, "light", async (page, side) => {
         await openRetrosFlags(page, side);
-        if (side !== "after") return;
         await page.click("#audit-flags-show-acked");
         await page.waitForSelector("#audit-flags-rows tr.acked");
       });
