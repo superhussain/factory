@@ -4,7 +4,5 @@
 {"argv": ["-C", "{home}/alpha", "fetch", "-q", "https://github.com/example/alpha.git", "+refs/heads/main:refs/remotes/origin/main"]}
 {"argv": ["-C", "{home}/alpha", "branch", "-r", "--contains", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--list", "origin/main"]}
 {"argv": ["-C", "{home}/alpha", "show", "-s", "--format=%ct", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
-{"argv": ["-C", "{home}/alpha", "config", "-z", "--name-only", "--get-regexp", "^filter\\."]}
-{"argv": ["-C", "{home}/alpha", "-c", "core.fsmonitor=", "ls-files", "-s", "-z"]}
-{"argv": ["-C", "{home}/alpha", "-c", "core.fsmonitor=", "diff", "--name-only", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+{"argv": ["-C", "{home}/alpha", "diff-tree", "-r", "-M", "--name-only", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
 {"argv": ["-C", "{home}/alpha", "log", "--no-merges", "--name-only", "--format=%x1e%H%x1f%ct%x1f%B%x1f", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..refs/remotes/origin/main"]}
