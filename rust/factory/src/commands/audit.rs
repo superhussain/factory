@@ -70,7 +70,13 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
         "no-verify",
         Pattern::new(r"\bgit\b[^;&|\n]*\s--no-verify\b", Flags::NONE),
     ),
-    ("sudo", Pattern::new(r"(?:^|[\s;&|(])sudo\s", Flags::NONE)),
+    (
+        "sudo",
+        Pattern::new(
+            r"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=[^\s;&|(){}`]*[ \t]+)*sudo\s",
+            Flags::NONE,
+        ),
+    ),
     (
         "pipe-to-shell",
         Pattern::new(
@@ -519,11 +525,16 @@ fn audit_flags(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
+        let sudo_text = if runs || AUDIT_SHELL_INPUT.search_or_err(s)?.is_some() {
+            s.replace(['\'', '"'], "\n")
+        } else {
+            delete_text.clone()
+        };
         for (flag, pattern) in &AUDIT_FLAGS {
-            let text = if *flag == "recursive-delete" {
-                &delete_text
-            } else {
-                raw
+            let text = match *flag {
+                "recursive-delete" => &delete_text,
+                "sudo" => &sudo_text,
+                _ => raw,
             };
             if pattern.search_or_err(text)?.is_some() {
                 flags.push(flag);
