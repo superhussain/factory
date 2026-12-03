@@ -193,6 +193,10 @@ Each audit push also rewrites that job and host's rows in the red-flag index
 of strings and whose `time` is a `YYYY-MM-DD HH:MM:SS` UTC time no more than one
 day ahead of the Worker clock, as `{time, job, host, agent, tool, flags, target}`, plus an optional
 `paseo: {server, agent}` kept only when both ids match `[A-Za-z0-9_-]{1,64}`.
+It also keeps `severity` when it is `high` or `low`, and `auto` when it is `denied`
+or `scratch` on a low row. A pushed row with `auto` gets `ack` set to the push time,
+unless the index already held that row with a `severity` and no `ack`, because then
+a person cleared it.
 `agent`, `tool` and `target` are cut to 120 code points, and `flags` to its first
 16 names of 32 code points each. The host file keeps the full row. Rows sort by
 `time` descending, then `job`, `host` and `agent` ascending. Each host keeps
@@ -206,7 +210,7 @@ acknowledge a row, which stores an optional `ack` UTC time (`YYYY-MM-DDTHH:MM:SS
 on it. A row is identified by its `time`, `job`, `host`, `agent`, `tool` and
 `target`, and a re-push keeps the `ack` of each row it sends again. The
 `#/retros` page shows the index as `Red flags`, hides acknowledged rows unless
-`Show acknowledged` is checked, and offers `Make an idea` on each row. `retro aggregate` copies the rows without `ack` into `aggregate.json` as `red_flags`, so a retro can turn a recurring flag into a backlog card. `retro admit` stores the backlog line of each admitted `Red flag: <flag> via <tool>` card on the rows it grouped, as `backlog`; a re-push and an ack keep it, and the card links it to the Backlog decision page.
+`Show acknowledged` is checked, and offers `Make an idea` on each row. `retro aggregate` copies the high-severity rows without `ack` into `aggregate.json` as `red_flags`, so a retro can turn a recurring flag into a backlog card. `retro admit` stores the backlog line of each admitted `Red flag: <flag> via <tool>` card on the rows it grouped, as `backlog`; a re-push and an ack keep it, and the card links it to the Backlog decision page.
 
 | Route | Who | Effect |
 | --- | --- | --- |

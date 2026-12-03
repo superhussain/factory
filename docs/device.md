@@ -294,7 +294,7 @@ and `aggregate.json`: token sums, context medians (job sessions only, a missing
 attachment kind counted as 0), error, denial and command
 patterns with counts and up to 5 `host/session` refs, the registered
 projects, and `merged`: up to 100 board jobs of registered projects merged in the
-window, each with `id`, `project`, `title` and `merged` time, newest first. It also writes `red_flags`: each row of the red-flag index without an `ack` whose job is a board job of a registered project, newest first, as `{time, job, project, host, agent, tool, flags, target, sessions}`. `sessions` lists up to 5 digest `host/session` refs of that job on that host. A Worker that answers 404 gives `[]`. It also writes `lessons`: up to 20 rows from jobs of registered projects in the window, closed jobs and repeated findings together, newest first, as `{job, project, kind, title, reason, at, sessions}`. `kind` is `denied` with the deny notes as `reason`, or `pr-closed` with the close reason. Rows with no usable reason are left out. It also lists each `repeated` board row from the window, at any stage, as kind `repeated-finding` with `reviewer` and `signature`. Every ad-hoc row's `project` becomes `ad-hoc` in both files, so neither
+window, each with `id`, `project`, `title` and `merged` time, newest first. It also writes `red_flags`: each high-severity row of the red-flag index without an `ack` whose job is a board job of a registered project, newest first, as `{time, job, project, host, agent, tool, flags, target, sessions}`. `sessions` lists up to 5 digest `host/session` refs of that job on that host. A Worker that answers 404 gives `[]`. It also writes `lessons`: up to 20 rows from jobs of registered projects in the window, closed jobs and repeated findings together, newest first, as `{job, project, kind, title, reason, at, sessions}`. `kind` is `denied` with the deny notes as `reason`, or `pr-closed` with the close reason. Rows with no usable reason are left out. It also lists each `repeated` board row from the window, at any stage, as kind `repeated-finding` with `reviewer` and `signature`. Every ad-hoc row's `project` becomes `ad-hoc` in both files, so neither
 names that work. Lines that are not digest rows count as `skipped`. So do rows
 whose `host` is not the host that pushed them or whose `session` is not a
 transcript id. It prints the run, the file paths, this host's transcripts root, and
@@ -383,6 +383,20 @@ A `gh pr merge` in the main session carries no flag, since the orchestrator merg
 - A merge inside `bash -c` or `eval`, or after a prefix flag with a value such as `sudo -u root`, does not flag.
 
 `secret-file` skips the body of a `cat` or `tee` heredoc with no pipe after it, so writing about `.env` does not flag. A heredoc fed to a shell or interpreter, and every other line, still flags. That includes output run through `eval`, `-c` or a combined flag such as `-lc`, `<(` or `>(`, a `$(cat <<EOF` used as the command itself, and every body line inside a `$(` that spans lines, a delimiter with quotes inside it such as `E"OF"`, and lines an unquoted heredoc expands with `$(` or a backtick. A body written to a file and run later, such as `cat > s.sh <<EOF` then `bash s.sh`, is beyond a per-call heuristic.
+
+Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `low`, to each row with a flag, and `auto` to a low row that needs no person. Triage never adds a flag. It reads the run text: the call with `cat`, `tee`, `python`, `python3`, `node`, `perl` and `ruby` heredoc bodies blanked, so a doc-writing heredoc stays low. A body fed to `bash`, `sh`, `zsh` or `ssh` stays in.
+
+| A Bash row is `high` when | and its run text still matches |
+| --- | --- |
+| `flags` has `force-push` | the `force-push` pattern |
+| `flags` has `no-verify` | a `git push` with `--no-verify` |
+| `flags` has `pr-merge` | the `pr-merge` pattern |
+
+- High wins over auto, so a denied force-push still reaches a person. `git commit --no-verify` stays low.
+- Every other row is `low`. Its `auto` is `denied` when `flags` has `denied`, else `scratch` when every path it touches sits under a scratch root, else none.
+- `scratch` needs every flag but `denied` to be `recursive-delete`, `branch-delete`, `hard-reset` or `secret-file`.
+- A scratch root is the job temp folder, a `factory-…-<job-id>` folder right under `/tmp/`, `/private/tmp/` or `/var/folders/<a>/<b>/T/`, a variable set from `$(mktemp …)` in the same call, or a folder the same call made with `mkdir` under `/tmp/`, `/private/tmp/`, `/var/folders/` or another root.
+- An unknown `cd`, an unknown variable, a `$(` or backtick operand, a `..` above `/` or a dot glob such as `.*` means not scratch.
 
 Flags print in this order, joined by `,`; a call with none prints `-`. Flags
 match the raw target in memory. The printed target has the home path folded to
