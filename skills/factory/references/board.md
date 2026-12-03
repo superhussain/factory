@@ -81,7 +81,8 @@ It refuses PASS, CHANGES or SKIPPED unless `round-<n>/review-<reviewer>.md` in t
 A `board` patch cannot rewrite a recorded round: it may only keep the stored rounds and append all-pending ones.
 `factory grounding` may add `"unverified": ["review-code.md export.py:412 bad-line"]` to a round entry: the review citations whose path or line did not check out. It never changes a verdict.
 Set `port` when you assign one and clear it when you run `cleanup`, so other sessions can see
-which ports live jobs hold. Only `factory` writes `claim`.
+which ports live jobs hold. With the project's `dev_ports` set, `prompt build` writes `port` and
+single-job `cleanup` clears it once the worktree is gone. Only `factory` writes `claim`.
 A `board` patch that would change only `updated` stamps, or only this session's `claim.seen` while the stored one is under 10 minutes old, sends no PUT and prints the stored row.
 `depends-on` holds an idea back from pickup, `ideas` and `batch` until the named job is merged, closed or off the board. Pickup and `ideas` also let it run when the named job is a `pr-open` job with `draft` true; `batch` still waits.
 Approving a backlog line turns each `Depends on: <slug>: <feature>` context line into this ref, and is refused while that line is unchecked. The dashboard's refusal links to that prerequisite's backlog item. `next` and `batch` skip such a line while its prerequisite is unchecked or still open, and add this ref to the job they make. `batch` allows a prerequisite that is the lead or one of its riders.

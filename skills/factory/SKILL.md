@@ -230,7 +230,7 @@ patch exits non-zero, or when you need a field's meaning.
   and handle its non-zero exits as theirs. It names the job folder, worktree, base
   branch, `$PROJECT`, the absolute path in `$DOCUMENTS` and the role's own lines.
   Roles are `spec`, `build`, `review-security`, `review-ux`, `review-ui`, `review-code` and `approve`.
-  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`.
+  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. Without `--port`, `build` claims a port from the project's `dev_ports` and exits 4 when the range is full. `build` also writes the empty `## Run N` section into `build.md`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`.
   Dispatch the agent with `Your full prompt is in <printed path>. Read it first and follow it exactly.`
   Never edit the file or paste its contents. Only the builder's tier, source and
   reason, its round or rework file, and the approver's `Rounds left` go on short
@@ -420,7 +420,8 @@ patch exits non-zero, or when you need a field's meaning.
   commands in `timeout`.
 - Reviewers review read-only (diff, spec, `build.md`, screenshots) and don't start dev
   servers.
-- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"` and clear `port`. It
+- On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It releases a `dev_ports` claim itself;
+  clear any other `port`. It
   stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
   then deletes `factory/<id>` only once it is merged, as [integrations](references/integrations.md) says, and
   prints `{"removed": [...], "left": [...]}`.
