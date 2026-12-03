@@ -269,6 +269,7 @@ pub(super) fn request(
             assert_eq!(ok_codes, &[200, 404, 409]);
             ok(status, &text)
         }
+        _ if method == "GET" && path.starts_with("/api/jobs/") => ok(404, ""),
         _ => panic!("unexpected request {method} {path}"),
     }
 }
@@ -3518,6 +3519,25 @@ mod idle_watch_test {
     }
 
     #[test]
+    fn test_idle_merge_queues_open_items() {
+        let (fx, _p) = setup();
+        let files = Files::install(&fx);
+        let calls = backlog_calls(&fx, true);
+        merge_files(&files);
+        unlisted(&fx);
+        github(&fx, &[(7, "MERGED")]);
+        needs_human(&fx, merge_rounds());
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(code, 0);
+        assert!(out.contains("synced idle 042-sample-export alpha: merged on GitHub\nqueued 2 open items of 042-sample-export alpha as one follow-up\n"), "{out}");
+        assert_eq!(
+            *calls.borrow(),
+            [(MERGE_ITEM.to_string(), Some(MERGE_CONTEXT.to_string()))]
+        );
+        assert_eq!(files.get(MERGE_DECISION).unwrap(), MERGE_TABLE);
+    }
+
+    #[test]
     fn test_needs_human_closed_pr_queues_a_close_when_pickup_skips_it() {
         let (fx, _p) = setup();
         let files = Files::install(&fx);
@@ -6497,7 +6517,7 @@ mod backpressure_test {
     }
 }
 
-/// decision.md files the faked Worker keeps, with the CAS condition of each write.
+/// Job files the faked Worker keeps, with the CAS condition of each write.
 pub(super) struct Files {
     pub files: Rc<RefCell<HashMap<String, String>>>,
     pub conditions: Rc<RefCell<Vec<Vec<(String, String)>>>>,
@@ -6512,7 +6532,7 @@ impl Files {
         let (files, conditions, state) = (f.files.clone(), f.conditions.clone(), fx.state.clone());
         let calls = Rc::downgrade(&state);
         let fake_api: Api = Rc::new(move |_, method, path, body, ok_codes, headers| {
-            if !path.ends_with("/decision.md") {
+            if !path.starts_with("/api/jobs/") {
                 return request(&state, method, path, body, ok_codes, headers);
             }
             if let Some(s) = calls.upgrade() {
@@ -6551,6 +6571,58 @@ impl Files {
     pub fn is_empty(&self) -> bool {
         self.files.borrow().is_empty()
     }
+
+    pub fn put(&self, path: &str, text: &str) {
+        self.files.borrow_mut().insert(path.into(), text.into());
+    }
+}
+
+pub(super) const MERGE_DECISION: &str = "/api/jobs/alpha/042-sample-export/decision.md";
+pub(super) const MERGE_ITEM: &str = "alpha: Triage the open items 042-sample-export left when a person merged PR #7 (follow-up-of 042-sample-export)";
+pub(super) const MERGE_CONTEXT: &str = "Recommend: approve\nLeft open by 042-sample-export (PR #7): build.md, round-2/review-code.md\nA person merged the PR on GitHub, so factory pickup queued these open items without an agent's review. Split them into jobs, and drop any that main already fixed.\n- build.md: No test covers the CSV header row.\n- round-2/review-code.md: `export.rs:40` retries without a cap.";
+pub(super) const MERGE_TABLE: &str = "APPROVED: ship it\n\n## Follow-ups\n\n| Item | Source | Outcome |\n| --- | --- | --- |\n| No test covers the CSV header row. | build.md | queued |\n| `export.rs:40` retries without a cap. | round-2/review-code.md | queued |\n";
+
+/// The 042 board fields of the spec's running example: round 2, ux and ui skipped.
+pub(super) fn merge_rounds() -> Value {
+    let verdicts = json!({"security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS"});
+    json!({"round": 2, "rounds": [verdicts.clone(), verdicts]})
+}
+
+/// The 042 job files a person merge of PR #7 reads: build.md, the round 2 reviews and decision.md.
+pub(super) fn merge_files(files: &Files) {
+    let base = "/api/jobs/alpha/042-sample-export";
+    files.put(MERGE_DECISION, "APPROVED: ship it\n");
+    files.put(
+        &format!("{base}/build.md"),
+        "## Run 1\n\n### Left open\n\n- Fixed in run 2.\n\n## Run 2\n\n### Left open\n\n- No test covers the CSV header row.\n\n### Tests changed\n\nNone.\n",
+    );
+    files.put(
+        &format!("{base}/round-2/review-security.md"),
+        "PASS\n\n### Follow-up\n\nNone.\n",
+    );
+    files.put(
+        &format!("{base}/round-2/review-code.md"),
+        "PASS\n\n### Follow-up\n\n- `export.rs:40` retries without a cap.\n- No test covers the CSV header row.\n",
+    );
+    files.put(
+        &format!("{base}/round-2/review-ux.md"),
+        "SKIPPED\n\n### Follow-up\n\n- Not read.\n",
+    );
+}
+
+/// Record each backlog_add call and answer added.
+pub(super) fn backlog_calls(fx: &Fx, added: bool) -> Rc<RefCell<Vec<(String, Option<String>)>>> {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let log = calls.clone();
+    fx.set_fakes(|f| {
+        f.audit_stamp = Some(Rc::new(|_| None));
+        f.backlog_add = Some(Rc::new(move |_, item, context| {
+            log.borrow_mut()
+                .push((item.to_string(), context.map(String::from)));
+            Ok(added)
+        }))
+    });
+    calls
 }
 
 mod close_test {
@@ -7804,6 +7876,23 @@ mod pr_sync_test {
         }
     }
 
+    #[test]
+    fn open_items_reads_bullets() {
+        let text = "## Run 1\n\n### Left open\n\n- Old item.\n\n## Run 2\n\n### Left open\n\n- No test covers the CSV\n  header row.\n- None.\n\nNot a bullet.\n- Second item.  \n### Tests changed\n\n- Not open.\n";
+        let run = last_run_section(text);
+        assert_eq!(
+            open_items(run, "### Left open"),
+            [
+                "No test covers the CSV header row.".to_string(),
+                "Second item.".into()
+            ]
+        );
+        assert_eq!(open_items(text, "### Left open"), ["Old item."]);
+        assert!(open_items("### Follow-up\n\n- None\n", "### Follow-up").is_empty());
+        assert!(open_items("### Follow-up\n\nNone.\n", "### Follow-up").is_empty());
+        assert_eq!(last_run_section("# Build\n\nno runs\n"), "");
+    }
+
     fn export(extra: Value) -> Value {
         with(
             json!({"id": "042-sample-export", "stage": "needs-human", "project": "alpha", "pr": PR7, "automerge": false, "needs": "review and merge PR #7", "note": "held for review", "updated": "2026-01-01T00:00:00Z"}),
@@ -7871,6 +7960,132 @@ mod pr_sync_test {
             }
             ps.clear_calls();
             ps.assert_silent(ps.pickup(&[]));
+        }
+    }
+
+    const SYNCED: &str = "synced 042-sample-export alpha: merged on GitHub\n";
+
+    fn merging(ps: &Ps) {
+        ps.jobs(json!([export(with(
+            json!({"stage": "pr-open"}),
+            merge_rounds()
+        ))]));
+    }
+
+    #[test]
+    fn test_person_merge_queues_open_items() {
+        let ps = setup();
+        let calls = backlog_calls(&ps, true);
+        merge_files(&ps.files);
+        merging(&ps);
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(
+                0,
+                &format!(
+                    "{SYNCED}queued 2 open items of 042-sample-export alpha as one follow-up\n"
+                ),
+                ""
+            )
+        );
+        assert_eq!(
+            *calls.borrow(),
+            [(MERGE_ITEM.to_string(), Some(MERGE_CONTEXT.to_string()))]
+        );
+        assert_eq!(ps.files.get(MERGE_DECISION).unwrap(), MERGE_TABLE);
+        assert_eq!(
+            ps.puts(),
+            [
+                ("PUT".to_string(), "/api/board".to_string()),
+                ("PUT".into(), MERGE_DECISION.into())
+            ]
+        );
+        assert!(!ps
+            .calls()
+            .iter()
+            .any(|c| c.1.ends_with("review-ux.md") || c.1.ends_with("review-ui.md")));
+    }
+
+    #[test]
+    fn test_person_merge_skips_done_follow_ups() {
+        let ps = setup();
+        let calls = backlog_calls(&ps, true);
+        merge_files(&ps.files);
+        let done = "APPROVED: ship it\n\n## Follow-ups\n\nNone.\n";
+        ps.files.put(MERGE_DECISION, done);
+        merging(&ps);
+        assert_eq!(ps.pickup(&[]), out_err(0, SYNCED, ""));
+        assert!(calls.borrow().is_empty());
+        assert_eq!(ps.puts(), [("PUT".to_string(), "/api/board".to_string())]);
+        assert_eq!(ps.files.get(MERGE_DECISION).unwrap(), done);
+    }
+
+    #[test]
+    fn test_person_merge_without_open_items() {
+        let ps = setup();
+        let calls = backlog_calls(&ps, true);
+        ps.files.put(MERGE_DECISION, "APPROVED: ship it");
+        merging(&ps);
+        assert_eq!(ps.pickup(&[]), out_err(0, SYNCED, ""));
+        assert!(calls.borrow().is_empty());
+        assert_eq!(
+            ps.files.get(MERGE_DECISION).unwrap(),
+            "APPROVED: ship it\n\n## Follow-ups\n\nNone.\n"
+        );
+        ps.files.files.borrow_mut().clear();
+        ps.clear_calls();
+        merging(&ps);
+        assert_eq!(ps.pickup(&[]), out_err(0, SYNCED, ""));
+        assert!(calls.borrow().is_empty());
+        assert_eq!(ps.puts(), [("PUT".to_string(), "/api/board".to_string())]);
+        assert!(ps.files.is_empty());
+    }
+
+    #[test]
+    fn test_person_merge_records_usage_and_audit() {
+        let ps = setup();
+        backlog_calls(&ps, false);
+        fs::write(
+            ps.home.join("config.md"),
+            format!("---\ndevice: {DEVICE}\n---\n"),
+        )
+        .unwrap();
+        let (pushed, recorded) = (
+            Rc::new(RefCell::new(Vec::<String>::new())),
+            Rc::new(RefCell::new(Vec::<String>::new())),
+        );
+        let (p, r) = (pushed.clone(), recorded.clone());
+        ps.set_fakes(|f| {
+            f.audit_push = Some(Rc::new(move |id| {
+                p.borrow_mut().push(id.to_string());
+                Ok(())
+            }));
+            f.usage_totals = Some(Rc::new(|_, _, _| {
+                Ok(json!({"transcripts": 1, "models": {"model-a": {"input": 10}}}))
+            }));
+            f.usage_record = Some(Rc::new(move |_, _, id, _, _| {
+                r.borrow_mut().push(id.to_string());
+                Ok(())
+            }));
+        });
+        for stamp in [None, Some(1)] {
+            ps.set_fakes(|f| f.audit_stamp = Some(Rc::new(move |_| stamp)));
+            merge_files(&ps.files);
+            merging(&ps);
+            let (code, out, err) = ps.pickup(&[]);
+            assert_eq!((code, err.as_str()), (0, ""));
+            let queued = format!("{SYNCED}open items of 042-sample-export alpha already queued\n");
+            if stamp.is_none() {
+                assert_eq!(out, queued);
+                assert!(pushed.borrow().is_empty() && recorded.borrow().is_empty());
+            } else {
+                assert_eq!(
+                    out,
+                    format!("{queued}recorded {DEVICE} tokens on 042-sample-export\n")
+                );
+                assert_eq!(*pushed.borrow(), ["042-sample-export"]);
+                assert_eq!(*recorded.borrow(), ["042-sample-export"]);
+            }
         }
     }
 
@@ -13022,6 +13237,31 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_closed_after_sent() {
+        let (fx, p) = setup("closed", own_claim());
+        agent_marker(&fx);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("sent {APPROVED} alpha to agent synthetic-agent session a1b2c3\n"),
+                ""
+            )
+        );
+        *p.send_ok.borrow_mut() = false;
+        let (code, out, _) = fx.pickup(&[]);
+        assert_eq!(
+            (code, out),
+            (
+                0,
+                format!("launched {APPROVED} alpha on primary session a1b2c3\n")
+            )
+        );
+        assert_eq!(p.sent().len(), 2);
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
@@ -13054,7 +13294,38 @@ mod approved_send_test {
             );
             assert!(p.sent().is_empty() && fx.job(APPROVED).get("claim").is_none());
         }
+    }
+
+    #[test]
+    fn approved_send_unclaimed_running_launches() {
         let (fx, p) = setup("running", json!({}));
+        let (code, out, err) = fx.pickup(&["--dry-run"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(
+            out.starts_with(&format!("would launch {APPROVED} alpha on primary")),
+            "{out}"
+        );
+        assert!(!out.contains("skip"), "{out}");
+        let (code, out, err) = fx.pickup(&[]);
+        let job = fx.job(APPROVED);
+        let tag = job["claim"]["session"].as_str().unwrap().to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert_eq!(fx.launched().len(), 1);
+        assert!(p.sent().is_empty());
+        assert_eq!(job["claim"]["device"], DEVICE);
+    }
+
+    #[test]
+    fn approved_send_own_claim_running_skips() {
+        let (fx, p) = setup("running", own_claim());
+        agent_marker(&fx);
         assert_eq!(
             fx.pickup(&[]),
             out_err(
@@ -13064,19 +13335,37 @@ mod approved_send_test {
             )
         );
         assert!(p.sent().is_empty() && fx.launched().is_empty());
-        assert!(fx.job(APPROVED).get("claim").is_none());
+        assert_eq!(fx.job(APPROVED)["claim"]["session"], "a1b2c3");
     }
 
     #[test]
     fn approved_send_guards() {
         let waits =
             format!("skip {APPROVED} alpha: agent synthetic-agent waits at a permission dialog\n");
-        for extra in [json!({}), own_claim()] {
-            let (fx, p) = setup("idle", extra);
+        {
+            let (fx, p) = setup("idle", own_claim());
             agent_marker(&fx);
             fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
             assert_eq!(fx.pickup(&[]), out_err(0, &waits, ""));
             assert!(p.sent().is_empty() && fx.launched().is_empty());
+        }
+        {
+            let (fx, p) = setup("idle", json!({}));
+            fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(|_| Some(true))));
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(APPROVED)["claim"]["session"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                    ""
+                )
+            );
+            assert!(p.sent().is_empty());
         }
         {
             let (fx, p) = setup(

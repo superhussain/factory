@@ -163,7 +163,9 @@ feature.
    queue them and never set `needs` for them. Then append `## Follow-ups` to
    `decision.md` as a table with Item, Source and Outcome (`queued`,
    `already queued` or `for a person`) columns, or `None.` when there are none, and run
-   `push "$SLUG/<id>"`.
+   `push "$SLUG/<id>"`. When a person merges the PR on GitHub, pickup's
+   `merged_close_out` runs this step and step 10's usage and audit instead, without
+   dropping nits.
 10. Run `"$RUNTIME" usage record "$SLUG/<id>"`, then `"$RUNTIME" audit push <id>`.
     A non-zero exit from either never stops close-out.
     After the `merged:` line and the final summary are sent, run

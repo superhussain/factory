@@ -45,6 +45,224 @@ pub(super) fn pr_states(
     crate::commands::checks::pr_states(repo, numbers, device)
 }
 
+pub(super) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res<bool> {
+    #[cfg(test)]
+    if let Some(f) = fake!(backlog_add) {
+        return f(home, item, context);
+    }
+    crate::commands::intake::backlog_add(home, item, context)
+}
+
+/// The bullets under heading, each joined with its continuation lines, without None.
+pub(super) fn open_items(text: &str, heading: &str) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    let (mut inside, mut open) = (false, false);
+    for line in text.lines() {
+        if !inside {
+            inside = line.trim_end() == heading;
+            continue;
+        }
+        if line.starts_with("## ") || line.starts_with("### ") {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("- ") {
+            items.push(rest.to_string());
+            open = true;
+        } else if line.trim().is_empty() {
+            open = false;
+        } else if open {
+            let last = items.last_mut().unwrap();
+            last.push(' ');
+            last.push_str(line.trim());
+        }
+    }
+    items
+        .into_iter()
+        .map(|i| i.trim().to_string())
+        .filter(|i| i != "None" && i != "None.")
+        .collect()
+}
+
+/// The text after the last `## Run ` line, up to the next `## ` line, or "" with none.
+pub(super) fn last_run_section(text: &str) -> &str {
+    let Some(start) = text
+        .match_indices("## Run ")
+        .filter(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'\n')
+        .map(|(i, _)| i)
+        .last()
+    else {
+        return "";
+    };
+    let body = text[start..]
+        .find('\n')
+        .map_or("", |n| &text[start + n + 1..]);
+    let end = body
+        .match_indices("## ")
+        .find(|(i, _)| *i == 0 || body.as_bytes()[i - 1] == b'\n')
+        .map_or(body.len(), |(i, _)| i);
+    &body[..end]
+}
+
+/// The backlog context for a person-merged job's open items, cut to 6000 characters.
+fn open_items_context(id: &str, pr: &str, items: &[(String, String)]) -> String {
+    let mut sources: Vec<&str> = Vec::new();
+    for (source, _) in items {
+        if !sources.contains(&source.as_str()) {
+            sources.push(source);
+        }
+    }
+    let mut text = format!(
+        "Recommend: approve\nLeft open by {id} (PR #{pr}): {}\nA person merged the PR on GitHub, so factory pickup queued these open items without an agent's review. Split them into jobs, and drop any that main already fixed.",
+        sources.join(", ")
+    );
+    let more = |k: usize| format!("\n- {k} more items are in the files above.");
+    for (i, (source, item)) in items.iter().enumerate() {
+        let line = format!("\n- {source}: {item}");
+        let rest = items.len() - i - 1;
+        let tail = if rest > 0 {
+            more(rest).chars().count()
+        } else {
+            0
+        };
+        if text.chars().count() + line.chars().count() + tail > 6000 {
+            text += &more(items.len() - i);
+            break;
+        }
+        text += &line;
+    }
+    text
+}
+
+/// A decision.md table cell: whitespace collapsed, pipes escaped, cut to 120 characters.
+fn follow_up_cell(text: &str) -> String {
+    let cell = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cell = cell.replace('|', "\\|");
+    if cell.chars().count() > 120 {
+        cell.chars().take(117).collect::<String>() + "..."
+    } else {
+        cell
+    }
+}
+
+fn has_follow_ups(text: &str) -> bool {
+    text.lines().any(|l| l == "## Follow-ups")
+}
+
+/// Queue a person-merged job's open items as one follow-up backlog line and record them in
+/// decision.md, unless decision.md already has a Follow-ups section.
+fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
+    let (id, project) = (text_of(row.get("id")), text_of(row.get("project")));
+    let base = format!("/api/jobs/{project}/{id}");
+    let read = |name: &str| -> Res<Option<String>> {
+        let r = api(
+            home,
+            "GET",
+            &format!("{base}/{name}"),
+            None,
+            &[200, 404],
+            &[],
+        )?;
+        (r.status == 200).then(|| r.text()).transpose()
+    };
+    if read("decision.md")?.is_some_and(|d| has_follow_ups(&d)) {
+        return Ok(());
+    }
+    let mut items: Vec<(String, String)> = Vec::new();
+    let mut add = |source: &str, found: Vec<String>| {
+        for item in found {
+            if !items.iter().any(|(_, i)| *i == item) {
+                items.push((source.to_string(), item));
+            }
+        }
+    };
+    let build = read("build.md")?.unwrap_or_default();
+    add(
+        "build.md",
+        open_items(last_run_section(&build), "### Left open"),
+    );
+    if let Some(n) = int_of(row.get("round")).filter(|n| *n >= 1) {
+        let verdicts = row
+            .get("rounds")
+            .and_then(Value::as_array)
+            .and_then(|r| r.get(n as usize - 1));
+        for kind in ["security", "ux", "ui", "code"] {
+            let verdict = verdicts.and_then(|v| get_str(v, kind));
+            if verdict.is_none_or(|v| v == "SKIPPED") {
+                continue;
+            }
+            let name = format!("round-{n}/review-{kind}.md");
+            let review = read(&name)?.unwrap_or_default();
+            add(&name, open_items(&review, "### Follow-up"));
+        }
+    }
+    let mut outcome = "";
+    if !items.is_empty() {
+        let pr = get_str(row, "pr")
+            .and_then(|p| GH_PR_PARTS.fullmatch(p))
+            .map_or(String::new(), |m| m[3].to_string());
+        let item = format!("{project}: Triage the open items {id} left when a person merged PR #{pr} (follow-up-of {id})");
+        let mut context = open_items_context(&id, &pr, &items);
+        if crate::commands::intake::backlog_context_error(&context).is_some() {
+            context = context.split('\n').take(3).collect::<Vec<_>>().join("\n");
+        }
+        if backlog_add(home, &item, Some(&context))? {
+            outln!(
+                io,
+                "queued {} open items of {id} {project} as one follow-up",
+                items.len()
+            );
+            outcome = "queued";
+        } else {
+            outln!(io, "open items of {id} {project} already queued");
+            outcome = "already queued";
+        }
+    }
+    let section = if items.is_empty() {
+        "\n## Follow-ups\n\nNone.\n".to_string()
+    } else {
+        let rows: String = items
+            .iter()
+            .map(|(source, item)| {
+                format!(
+                    "| {} | {} | {outcome} |\n",
+                    follow_up_cell(item),
+                    follow_up_cell(source)
+                )
+            })
+            .collect();
+        format!("\n## Follow-ups\n\n| Item | Source | Outcome |\n| --- | --- | --- |\n{rows}")
+    };
+    cas(home, &format!("{base}/decision.md"), |text| {
+        let Some(text) = text.filter(|t| !has_follow_ups(t)) else {
+            return Ok((None, ()));
+        };
+        let sep = if text.ends_with('\n') { "" } else { "\n" };
+        Ok((Some(format!("{text}{sep}{section}")), ()))
+    })
+}
+
+/// After pickup syncs a person merge: queue the job's open items, then record its usage and push
+/// its audit when this host has its transcripts. Best effort, never retried.
+pub(super) fn merged_close_out(io: &mut Io, home: &Path, row: &Value) {
+    let id = text_of(row.get("id"));
+    if let Err(e) = queue_open_items(io, home, row) {
+        let _ = io.err.write_all(e.stderr.as_bytes());
+        errln!(
+            io,
+            "pickup could not queue the open items of {id}: exit {}; queue them as feature.md step 9 says",
+            e.code
+        );
+    }
+    if audit_stamp(&id).is_some() {
+        if let Err(e) = usage_pickup_record(io, home, row) {
+            let _ = audit_push_stopped(io, e);
+        }
+        if let Err(e) = audit_push(&id) {
+            let _ = audit_push_stopped(io, e);
+        }
+    }
+}
+
 /// The board patch for a job whose pull request GitHub reports merged, or else closed.
 pub(super) fn pr_sync_patch(merged: bool, head: &Value) -> Value {
     if merged {
@@ -175,9 +393,12 @@ pub(super) fn pr_sync_pass(
     for (j, row, line) in rows {
         let jobs = data["jobs"].as_array_mut().unwrap();
         if let Some(slot) = jobs.iter_mut().find(|x| **x == j) {
-            *slot = row;
+            *slot = row.clone();
         }
         outln!(io, "synced {line}");
+        if get_str(&row, "stage") == Some("merged") {
+            merged_close_out(io, home, &row);
+        }
     }
     Ok(handled)
 }
