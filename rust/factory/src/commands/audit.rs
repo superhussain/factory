@@ -112,6 +112,17 @@ static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
     r"\b(?:node|perl|ruby)\b(?:\s+--?[A-Za-z][\w-]*(?:=[^\s=]*)?)*\s+(?:-[A-Za-z]*[ep][A-Za-z]*(?=\s|$)|--(?:eval|print)(?:=|(?=\s|$)))",
     Flags::NONE,
 );
+static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
+    r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s--no-verify\b",
+    Flags::NONE,
+);
+/// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
+static AUDIT_SHELL_INPUT: Pattern =
+    Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
+/// The heredoc readers whose bodies are data for the flag scan.
+const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
+/// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
+const AUDIT_TEXT_READERS: &[&str] = &["cat", "tee", "python", "python3", "node", "perl", "ruby"];
 const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
@@ -397,9 +408,9 @@ fn audit_target_raw(name: &str, inp: &Map<String, Value>) -> String {
     }
 }
 
-/// command with the body lines of cat and tee heredocs blanked, unless Bash runs or expands them.
+/// command with the body lines of heredocs fed to one of readers blanked, unless Bash runs or expands them.
 /// Err holds why the runs-output check could not finish, since a body blanked wrongly would hide its flags.
-fn audit_strip_data_heredocs(command: &str) -> Result<String, String> {
+fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, String> {
     let mut out: Vec<&str> = Vec::new();
     let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut depth: i64 = 0;
@@ -429,7 +440,7 @@ fn audit_strip_data_heredocs(command: &str) -> Result<String, String> {
             let (before, after) = (&line[..m.start()], &line[m.end()..]);
             let segment = before.rsplit([';', '&', '|', '(']).next().unwrap_or("");
             let first = segment.split(is_space).find(|w| !w.is_empty());
-            let data = matches!(first, Some("cat" | "tee"))
+            let data = first.is_some_and(|w| readers.contains(&w))
                 && after.chars().next().is_none_or(is_space)
                 && AUDIT_RUNS_OUTPUT.search_or_err(before)?.is_none()
                 && !(after.contains('|') || after.contains(">("));
@@ -493,7 +504,7 @@ fn audit_flags(
 ) -> Result<Vec<&'static str>, String> {
     let mut flags: Vec<&'static str> = Vec::new();
     let stripped = match name {
-        "Bash" => Some(audit_strip_data_heredocs(raw)?),
+        "Bash" => Some(audit_strip_heredocs(raw, AUDIT_DATA_READERS)?),
         _ => None,
     };
     if let Some(s) = &stripped {
@@ -549,7 +560,55 @@ fn audit_flags(
     Ok(flags)
 }
 
-/// {time, tool, flags, target} for every tool_use block in one transcript. main skips isSidechain lines.
+/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
+/// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
+fn audit_run_text(raw: &str) -> Result<String, String> {
+    let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
+    if AUDIT_RUNS_OUTPUT.search_or_err(&s)?.is_some()
+        || AUDIT_SSH.search_or_err(&s)?.is_some()
+        || AUDIT_RUNS_SCRIPT.search_or_err(&s)?.is_some()
+        || AUDIT_SHELL_INPUT.search_or_err(&s)?.is_some()
+    {
+        return Ok(s.replace(['\'', '"'], " "));
+    }
+    Ok(s.split('\n')
+        .map(audit_strip_quotes)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
+/// A row is high when a force-push, a push with --no-verify or a merge still matches its run text.
+/// Only `const AUDIT_MERGE_ROLES: &[&str] = &["main"];` merges, and audit_flags leaves pr-merge out for
+/// main, so every pr-merge row that runs is high. Triage only lowers a flag; it never adds one.
+/// Err holds why a pattern could not finish.
+fn audit_triage(
+    name: &str,
+    raw: &str,
+    flags: &[&str],
+) -> Result<(&'static str, Option<&'static str>), String> {
+    if name == "Bash" {
+        let run = audit_run_text(raw)?;
+        let force_push = &AUDIT_FLAGS
+            .iter()
+            .find(|(f, _)| *f == "force-push")
+            .unwrap()
+            .1;
+        for (flag, pattern) in [
+            ("force-push", force_push),
+            ("no-verify", &AUDIT_PUSH_NO_VERIFY),
+            ("pr-merge", &AUDIT_PR_MERGE),
+        ] {
+            if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
+                return Ok(("high", None));
+            }
+        }
+    }
+    Ok(("low", flags.contains(&"denied").then_some("denied")))
+}
+
+/// {time, tool, flags, target} for every tool_use block in one transcript, plus severity and auto on a
+/// flagged row. main skips isSidechain lines.
 fn audit_scan(path: &Path, main: bool) -> Res<Vec<Map<String, Value>>> {
     let lines = read_lines(path, None).map_err(|e| fail(os_error(&e, Some(path)), 1))?;
     let (mut calls, mut denied) = (Vec::new(), Vec::new());
@@ -606,7 +665,16 @@ fn audit_scan(path: &Path, main: bool) -> Res<Vec<Map<String, Value>>> {
                 target
             };
             let row = json!({"time": stamp, "tool": name, "flags": flags, "target": target});
-            Ok(row.as_object().unwrap().clone())
+            let mut row = row.as_object().unwrap().clone();
+            if !flags.is_empty() {
+                let (severity, auto) = audit_triage(&name, &raw, &flags)
+                    .map_err(|why| fail(format!("{}: {why}", path.display()), LIMIT))?;
+                row.insert("severity".into(), Value::from(severity));
+                if let Some(auto) = auto {
+                    row.insert("auto".into(), Value::from(auto));
+                }
+            }
+            Ok(row)
         })
         .collect()
 }
@@ -3379,10 +3447,151 @@ mod tests {
             ("", "($a/", 30_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
-                let stripped = audit_strip_quotes(&audit_strip_data_heredocs(text).unwrap());
+                let stripped =
+                    audit_strip_quotes(&audit_strip_heredocs(text, AUDIT_DATA_READERS).unwrap());
                 assert!(AUDIT_PR_MERGE.search(&stripped).is_none());
             });
         }
+    }
+
+    /// (sorted flags, severity, auto) for one call by the main session or a subagent.
+    fn triage(
+        name: &str,
+        input: Value,
+        denied: bool,
+        main: bool,
+    ) -> (Vec<&'static str>, &'static str, Option<&'static str>) {
+        let inp = input.as_object().unwrap();
+        let raw = audit_target_raw(name, inp);
+        let mut flags = audit_flags(name, inp, &raw, denied, main).unwrap();
+        let (severity, auto) = audit_triage(name, &raw, &flags).unwrap();
+        flags.sort();
+        (flags, severity, auto)
+    }
+
+    fn bash(
+        command: &str,
+        denied: bool,
+        main: bool,
+    ) -> (Vec<&'static str>, &'static str, Option<&'static str>) {
+        triage("Bash", json!({ "command": command }), denied, main)
+    }
+
+    #[test]
+    fn triage_high_push_no_verify() {
+        let command = "git -C $W push --no-verify -u origin factory/1017-add-x";
+        assert_eq!(
+            bash(command, false, true),
+            (vec!["no-verify"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_force_push_denied() {
+        assert_eq!(
+            bash("git push --force origin x", true, true),
+            (vec!["denied", "force-push"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_commit_no_verify_is_low() {
+        assert_eq!(
+            bash("git commit --no-verify -m x", false, true),
+            (vec!["no-verify"], "low", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_builder() {
+        assert_eq!(
+            bash("gh pr merge 7 --squash", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_reviewer() {
+        assert_eq!(
+            bash("\"$RUNTIME\" pr-merge factory/1017-add-x", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_pr_merge_api() {
+        assert_eq!(
+            bash("gh api -X PUT repos/o/r/pulls/7/merge", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_high_quoted_shell_input() {
+        for command in [
+            "echo 'git push --force origin main' | sh",
+            "bash <<< 'git push --force origin main'",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["force-push"], "high", None),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn triage_code_heredoc_python_is_low() {
+        assert_eq!(
+            bash(
+                "python3 - <<'EOF'\ngh pr merge 7 runs only in main\nEOF",
+                false,
+                false
+            ),
+            (vec!["pr-merge"], "low", None)
+        );
+    }
+
+    #[test]
+    fn triage_code_heredoc_bash_stays_high() {
+        assert_eq!(
+            bash("bash <<'EOF'\ngh pr merge 7\nEOF", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_auto_none_for_scratch_delete() {
+        assert_eq!(
+            bash(
+                "T=/tmp/factory-factory-1017-add-x; rm -rf $T/home",
+                false,
+                false
+            ),
+            (vec!["recursive-delete"], "low", None)
+        );
+        let read =
+            json!({"file_path": "/var/folders/ab/cd/T/factory-factory-1017-add-x/home/.env"});
+        assert_eq!(
+            triage("Read", read, false, false),
+            (vec!["secret-file"], "low", None)
+        );
+        assert_eq!(
+            bash(
+                "T=/tmp/factory-factory-1017-add-x; git push --force origin x; rm -rf $T",
+                false,
+                false
+            ),
+            (vec!["force-push", "recursive-delete"], "high", None)
+        );
+    }
+
+    #[test]
+    fn triage_auto_denied() {
+        assert_eq!(
+            bash("rm -rf ~/dev/app", true, true),
+            (vec!["denied", "recursive-delete"], "low", Some("denied"))
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 wrote {home}/retro/edit-global/findings.md
-skipped edits[0]: retro edits only allowlisted project scopes; global is person-only
-skipped edits[1]: retro edits only allowlisted project scopes; global is person-only
+proposed edits[0] to a person: global stage_notes.spec: Spec note: name the test file for each criterion
+proposed edits[1] to a person: projects/sample-tools stage_notes.spec: Spec note: name the test file for each criterion
 no suggestions
 uploaded retro run edit-global

@@ -314,6 +314,29 @@ Retro edits never change the Babysit note.
   version before it, type a Change summary such as `Undo retro run a1b2c3`, and Save.
   That writes a new version; history keeps every one.
 
+## Retro pipeline proposals
+
+Retro never writes `global` or a project off the autonomy allowlist. `retro admit` posts
+a stage-note edit to one of those scopes to `POST /api/pipeline/proposals` as
+`{"schema": "factory.retro-proposal/1", "run", "index", "scope", "stage", "note", "summary", "finding"}`.
+`finding` is the title of the reply finding the edit's optional `finding` number names, when
+that finding passed admission, else `null`. The Worker keeps the proposal in R2
+`pipeline-proposals.json` and writes no pipeline key. The dashboard Inbox shows it as a
+Pipeline proposal row with Approve and Deny.
+
+| Route | Who | Effect |
+| --- | --- | --- |
+| `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal with `base_note`, the stored note now; the same id, or the same scope, stage and note, answers `added: false`; at most 20 open |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each with `current`, the stored note now |
+| `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
+
+- **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
+  `already proposed edits[i]: <id>`, or `skipped edits[i]: proposal not saved: <status> <text>`.
+  An older Worker answers 404 and the edit is skipped.
+- **Approve.** A note changed since the proposal answers 409; deny it and let the next retro
+  propose again. A retry after a save answers `saved: false` and drops the proposal.
+- **Undo.** Restore to draft in Settings, Pipeline, as for a retro edit.
+
 ## Retro edit trials
 
 Each stage-note edit `retro admit` saves runs as a trial over the next jobs. After the
@@ -547,7 +570,7 @@ text to the Worker. The Worker reads the effective `triage` block and answers:
   where `<n>` is the item's position in the request, and asks one `build.<n>` question per item
   that judges only item `<n>`, under the same rules envelope. The verdict's `reason` is fixed
   text: `Rated by clef-flash against the project rules.`, or `Rated by clef-flash.` when the rules
-  are empty, so an item can move the score but write no text. An item or context holding either
+  are empty, so an item can move the score but write no verdict text. An item or context holding either
   tag, including fullwidth, Cyrillic, Greek or other lookalike forms, or a letter that reads as
   either l or I, is refused with a 400.
   For an item whose context has `## Question:` sections, the same call adds one `choice`
@@ -558,6 +581,13 @@ text to the Worker. The Worker reads the effective `triage` block and answers:
   percent and reason. The drawer shows them under Held by triage. If the questions do not parse,
   the binding is missing, or the call fails or gives an unusable reply, the item gets the fixed
   hold with no `choices`.
+- **Explanation.** After a hold with an integer score is stored, the Worker asks
+  `@cf/ibm-granite/granite-4.0-h-micro` for one or two sentences on why the score landed where it
+  did. The call runs after the reply, inside the same `operator-preferences` and `backlog-item`
+  envelopes, followed by score and recommendation facts the Worker writes itself. The text is
+  stored on the hold record as `explanation`, with the model name as `explainer`. Any failure, a
+  refused text or a record replaced in the meantime stores nothing. The dashboard shows it as
+  `Why <n>%` with the model named.
 - **Duplicate check.** After a `queue` decision, the Worker makes one more clef-flash call per
   single line or batch, covering only the queued items. Its candidates are the open jobs of the
   same project on `board.json`: not `merged` or `closed`, newest `updated` first, at most 20,

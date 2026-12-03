@@ -53,7 +53,7 @@ device data. Locked integrity for the reviewed hook-bearing packages:
 | --- | --- |
 | Device runtime and installed bundle | `skills/factory/` (merged 086): skill, nine roles, references, schedules, installer. Contains no Worker, web, browser or deployment file. |
 | Hosted Worker/dashboard/assets | `worker/`, `web/`, imported text, fixed asset allowlist, v1 R2 keys and browser storage. |
-| Pipeline configuration | Hosted Worker: R2 `pipeline/` (current global and per-project documents) and `pipeline-history/` (create-only copy of every saved version). `worker/admission.js` holds the schema, text admission and security floors; see [trust.md](trust.md). Nothing is deleted; recovery is a forward save of an old version. |
+| Pipeline configuration | Hosted Worker: R2 `pipeline/` (current global and per-project documents) and `pipeline-history/` (create-only copy of every saved version). `worker/admission.js` holds the schema, text admission and security floors; see [trust.md](trust.md). Nothing is deleted; recovery is a forward save of an old version. R2 `pipeline-proposals.json`, written only by the Worker, holds retro stage-note edits waiting for a person; a missing key reads as empty. |
 | Archived jobs | Hosted Worker only: `worker/archive.js` runs hourly (cron `17 * * * *`) when the global pipeline sets `archive`. It writes R2 `board-archive.json` first, then removes the moved rows from `board.json` and updates the board's top-level `archived` field (`max_id`, `fingerprints`). Clients round-trip `archived` unchanged; a board write that changes it, or adds an id up to `max_id`, gets a 400. `GET /api/board/archive` reads it by `id`, `page` or `q`. `q` matches id, title, project, Jira key, PR link and idea text. Job files stay where they are. A refused write makes the pass return `conflict` and log a `console.warn` that starts `archive pass conflict:` and names the key, visible in `wrangler tail`. The dashboard's "Show archived jobs" button under the merged and closed columns, and on the "No jobs yet" board once `archived` is set, pages it 50 rows at a time. A failed page shows its error under the clicked column and announces it once in the board status. |
 | Spend rollup | Hosted Worker only: worker/spend.js answers GET /api/spend from board.json and board-archive.json, read only. The Retros page shows it as Cost per merged PR. With weekly_tokens in a project file, it adds this week's percent, and the hourly cron pushes one nudge per project, week and threshold (50, 80, 100), recorded in spend-nudges.json after a device accepts the push. |
 | Project files and documents | Hosted Worker: R2 `projects/<slug>.md` and `project-documents/<slug>/<name>` (current), and `project-history/<slug>/<name>/` (create-only copy of every saved version, `<name>` being `project.md`, `notes.md`, `decisions.md` or `runbook.md`). An object saved before history existed counts as version 1. Nothing is deleted; recovery is a forward save of an old version. |
@@ -172,6 +172,9 @@ date.
 | `GET /api/retro/<date>` | any service token | JSON list of host ids with a digest that day, in host record order |
 | `GET /api/retro/<id>/<date>.jsonl` | any service token | that host's digest as `application/x-ndjson` |
 | `PUT /api/pipeline/retro/<scope>` | the bound service token of a paired or active host, while autonomy runs, for an allowlisted project scope only (never `global`) | replace one stage note as the next pipeline version, saved by `retro`; see [autonomy.md](autonomy.md#retro-pipeline-edits) |
+| `POST /api/pipeline/proposals` | the bound service token of a paired or active host, while autonomy runs | store one retro stage-note edit to `global` or an unlisted project in R2 `pipeline-proposals.json` for a person to decide; writes no pipeline key; see [autonomy.md](autonomy.md#retro-pipeline-proposals) |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each with the stage note stored now |
+| `POST /api/pipeline/proposals/<id>` | a signed-in person | approve saves the proposed note as the next pipeline version under the person's email; deny drops the proposal |
 | `PUT /api/project-retro/<slug>/<name>` | the bound service token of a paired or active host, while autonomy runs, for an allowlisted project only | splice one find-and-replace into a project file or document as the next version, saved by `retro`; see [autonomy.md](autonomy.md#retro-file-edits) |
 | `POST /api/backlog/lesson` | a signed-in person | append an open lesson card's bullet to `<slug>/notes.md` as the next version |
 
@@ -193,6 +196,10 @@ Each audit push also rewrites that job and host's rows in the red-flag index
 of strings and whose `time` is a `YYYY-MM-DD HH:MM:SS` UTC time no more than one
 day ahead of the Worker clock, as `{time, job, host, agent, tool, flags, target}`, plus an optional
 `paseo: {server, agent}` kept only when both ids match `[A-Za-z0-9_-]{1,64}`.
+It also keeps `severity` when it is `high` or `low`, and `auto` when it is `denied`
+on a low row. It also accepts `scratch`, which `audit push` no longer sends.
+A pushed row with `auto` gets `ack` set to the push time, unless the index already held that row with a `severity` and no `ack`, because then
+a person cleared it.
 `agent`, `tool` and `target` are cut to 120 code points, and `flags` to its first
 16 names of 32 code points each. The host file keeps the full row. Rows sort by
 `time` descending, then `job`, `host` and `agent` ascending. Each host keeps
@@ -206,7 +213,7 @@ acknowledge a row, which stores an optional `ack` UTC time (`YYYY-MM-DDTHH:MM:SS
 on it. A row is identified by its `time`, `job`, `host`, `agent`, `tool` and
 `target`, and a re-push keeps the `ack` of each row it sends again. The
 `#/retros` page shows the index as `Red flags`, hides acknowledged rows unless
-`Show acknowledged` is checked, and offers `Make an idea` on each row. `retro aggregate` copies the rows without `ack` into `aggregate.json` as `red_flags`, so a retro can turn a recurring flag into a backlog card. `retro admit` stores the backlog line of each admitted `Red flag: <flag> via <tool>` card on the rows it grouped, as `backlog`; a re-push and an ack keep it, and the card links it to the Backlog decision page.
+`Show acknowledged` is checked, and offers `Make an idea` on each row. `retro aggregate` copies the high-severity rows without `ack` into `aggregate.json` as `red_flags`, so a retro can turn a recurring flag into a backlog card. `retro admit` stores the backlog line of each admitted `Red flag: <flag> via <tool>` card on the rows it grouped, as `backlog`; a re-push and an ack keep it, and the card links it to the Backlog decision page.
 
 | Route | Who | Effect |
 | --- | --- | --- |

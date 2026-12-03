@@ -56,6 +56,7 @@ import {
   validateHostStatus,
 } from "./hosts.js";
 import {
+  EXPLAIN_MODEL,
   TRIAGE_MODEL,
   TRIAGE_REASON,
   TRIAGE_REASON_NO_RULES,
@@ -63,6 +64,8 @@ import {
   duplicateCandidates,
   duplicateInput,
   duplicatePick,
+  explainInput,
+  explainText,
   needsInput,
   needsQuestions,
   triageBatchConfidence,
@@ -99,6 +102,9 @@ const BASE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const PIPELINE = /^\/api\/pipeline\/(global|projects\/([\w-]+))$/;
 const PIPELINE_HISTORY = /^\/api\/pipeline\/history\/(global|projects\/([\w-]+))(?:\/([1-9]\d*))?$/;
 const PIPELINE_EFFECTIVE = /^\/api\/pipeline\/effective\/([\w-]+)$/;
+// Retro's stage-note edits to person-only scopes, waiting for a person's approve or deny.
+const PROPOSALS_KEY = "pipeline-proposals.json";
+const PROPOSAL_ROUTE = /^\/api\/pipeline\/proposals(?:\/([A-Za-z0-9_-]{1,70}))?$/;
 const MAX_PIPELINE = 16 << 10;
 // 2000 + 6000 characters at up to 4 UTF-8 bytes each, plus JSON keys and escapes.
 const MAX_TRIAGE = 64 << 10;
@@ -1333,6 +1339,198 @@ async function pipelineRetroPut(request, env, principal, scope) {
   });
 }
 
+const PROPOSAL_KEYS = ["schema", "run", "index", "scope", "stage", "note", "summary", "finding"];
+const PROPOSALS_MAX = 20;
+const PROPOSAL_PERSON = "pipeline proposals are read and decided only by a signed-in person";
+
+// Reads pipeline-proposals.json, lets mutate change its proposals list in place, and writes it
+// back conditional on the read etag. mutate returns a Response to stop without writing. Returns
+// null once written, mutate's Response, or 503 after 10 conflicting writes.
+async function proposalsWrite(env, mutate) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const prev = await env.BUCKET.get(PROPOSALS_KEY);
+    const doc = prev ? JSON.parse(await prev.text()) : { schema: 1, proposals: [] };
+    const stop = mutate(doc.proposals);
+    if (stop) return stop;
+    const saved = await env.BUCKET.put(PROPOSALS_KEY, JSON.stringify(doc), {
+      ...JSON_TYPE,
+      onlyIf: new Headers(prev ? { "If-Match": prev.httpEtag } : { "If-None-Match": "*" }),
+    });
+    if (saved) return null;
+  }
+  return reply("the proposal list kept changing; try again", 503);
+}
+
+// retro admit's stage-note edit to a person-only scope: a bound host queues it while autonomy
+// runs. It never writes a pipeline key; a person approves or denies it on the dashboard.
+async function pipelineProposalPost(request, env, principal) {
+  const host = await boundHost(env, principal);
+  if (!host) return reply(RETRO_EDIT_HOST, 403);
+  if (!(await boardAutonomy(env)).running)
+    return reply("autonomy is paused; no retro proposal", 409);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== PROPOSAL_KEYS.length ||
+    !PROPOSAL_KEYS.every((key) => key in body)
+  )
+    return reply(`body: needs keys ${PROPOSAL_KEYS.join(", ")}`, 400);
+  if (body.schema !== "factory.retro-proposal/1")
+    return reply("schema: must be factory.retro-proposal/1", 400);
+  const run = retroRunError(body.run);
+  if (run) return reply(run, 400);
+  if (body.index !== 0 && body.index !== 1) return reply("index: must be 0 or 1", 400);
+  const scope = typeof body.scope === "string" && body.scope.match(/^(global|projects\/([\w-]+))$/);
+  if (!scope) return reply("scope: must be global or projects/<slug>", 400);
+  if (scope[2] !== undefined && !(await env.BUCKET.head(`projects/${scope[2]}.md`)))
+    return notFound();
+  if (!RETRO_STAGES.includes(body.stage))
+    return reply(`stage: must be one of ${RETRO_STAGES.join(", ")}`, 400);
+  const current = await env.BUCKET.get(pipelineKey(body.scope));
+  let doc = { schema: 1 };
+  if (current) {
+    try {
+      doc = JSON.parse(await current.text());
+    } catch {
+      doc = undefined;
+    }
+    if (validatePipeline(doc)) return reply(PIPELINE_INVALID, 409);
+  }
+  const base = doc.stage_notes?.[body.stage] ?? "";
+  if (typeof body.note === "string" && changedChars(base, body.note) > RETRO_EDIT_CHANGE)
+    return reply(`retro edit changes more than ${RETRO_EDIT_CHANGE} characters`, 413);
+  const error = checkOperatorText(body.note, "note") ?? checkSummary(body.summary);
+  if (error) return reply(error, 400);
+  const finding = body.finding;
+  if (
+    finding !== null &&
+    (typeof finding !== "string" ||
+      [...finding].length < 1 ||
+      [...finding].length > 80 ||
+      finding.includes("\n") ||
+      finding.includes("\r") ||
+      checkOperatorText(finding, "finding"))
+  )
+    return reply("finding: must be null or one line of 1 to 80 characters", 400);
+  const id = `${body.run}-${body.index}`;
+  let added = false;
+  const stop = await proposalsWrite(env, (proposals) => {
+    const open = proposals.find(
+      (p) =>
+        p.id === id || (p.scope === body.scope && p.stage === body.stage && p.note === body.note),
+    );
+    if (open) return reply(JSON.stringify({ id: open.id, added: false }), 200, "application/json");
+    if (proposals.length >= PROPOSALS_MAX)
+      return reply(`retro proposal cap: ${PROPOSALS_MAX} open; a person decides some first`, 429);
+    proposals.push({
+      id,
+      scope: body.scope,
+      stage: body.stage,
+      note: body.note,
+      base_note: base,
+      summary: body.summary,
+      finding,
+      run: body.run,
+      host: host.id,
+      proposed_at: new Date().toISOString().slice(0, 19) + "Z",
+    });
+    added = true;
+  });
+  return stop ?? reply(JSON.stringify({ id, added }), 200, "application/json");
+}
+
+// Every open proposal, oldest first, each with `current`, the stage note stored now.
+async function pipelineProposalsGet(env, principal) {
+  if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
+  const obj = await env.BUCKET.get(PROPOSALS_KEY);
+  const proposals = obj ? JSON.parse(await obj.text()).proposals : [];
+  proposals.sort((a, b) => a.proposed_at.localeCompare(b.proposed_at));
+  const notes = {};
+  for (const p of proposals) {
+    if (!(p.scope in notes)) {
+      const stored = await env.BUCKET.get(pipelineKey(p.scope));
+      try {
+        notes[p.scope] = stored ? JSON.parse(await stored.text()).stage_notes : undefined;
+      } catch {
+        notes[p.scope] = undefined;
+      }
+    }
+    p.current = notes[p.scope]?.[p.stage] ?? "";
+  }
+  return reply(JSON.stringify({ proposals }), 200, "application/json");
+}
+
+// A person's approve saves the proposed note as the next pipeline version under their email,
+// then drops the proposal. Deny drops it and touches no pipeline key.
+async function pipelineProposalDecide(request, env, principal, id) {
+  if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== 1 ||
+    (body.decision !== "approve" && body.decision !== "deny")
+  )
+    return reply('body must be {"decision": "approve"} or {"decision": "deny"}', 400);
+  const missing = reply(`no open proposal ${id}`, 404);
+  const drop = () =>
+    proposalsWrite(env, (proposals) => {
+      const i = proposals.findIndex((p) => p.id === id);
+      if (i < 0) return missing;
+      proposals.splice(i, 1);
+    });
+  if (body.decision === "deny")
+    return (await drop()) ?? reply(JSON.stringify({ id, denied: true }), 200, "application/json");
+  const obj = await env.BUCKET.get(PROPOSALS_KEY);
+  const p = obj && JSON.parse(await obj.text()).proposals.find((q) => q.id === id);
+  if (!p) return missing;
+  const slug = p.scope.match(/^projects\/([\w-]+)$/)?.[1];
+  if (slug !== undefined && !(await env.BUCKET.head(`projects/${slug}.md`))) return notFound();
+  const current = await env.BUCKET.get(pipelineKey(p.scope));
+  let doc = { schema: 1 };
+  if (current) {
+    try {
+      doc = JSON.parse(await current.text());
+    } catch {
+      doc = undefined;
+    }
+    if (validatePipeline(doc)) return reply(PIPELINE_INVALID, 409);
+  }
+  const stored = doc.stage_notes?.[p.stage] ?? "";
+  const answer = (version, saved) =>
+    reply(JSON.stringify({ scope: p.scope, version, saved }), 200, "application/json");
+  if (stored === p.note) {
+    const stop = await drop();
+    return stop?.status === 503 ? stop : answer(storedVersion(current), false);
+  }
+  if (stored !== p.base_note)
+    return reply(
+      `the ${p.stage} note changed after retro proposed this; deny it and let the next retro propose again`,
+      409,
+    );
+  const next = { ...doc, stage_notes: { ...doc.stage_notes, [p.stage]: p.note } };
+  const invalid = validatePipeline(next);
+  if (invalid) return reply(invalid, 400);
+  const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
+  const saved = await pipelineStore(
+    env,
+    p.scope,
+    new TextEncoder().encode(JSON.stringify(next)),
+    current,
+    cond,
+    { saved_by: principal.email, summary: p.summary, run: p.run },
+  );
+  if (saved.status !== 200) return saved;
+  const stop = await drop();
+  if (stop?.status === 503) return stop;
+  return answer(Number(saved.headers.get("X-Pipeline-Version")), true);
+}
+
 async function pipelineHistoryVersion(env, scope, version) {
   const obj = await env.BUCKET.get(pipelineHistoryKey(scope, version));
   if (obj) return pipelineReply(obj, version);
@@ -1569,16 +1767,42 @@ function triageItemError(item, context) {
   return null;
 }
 
-// Keeps a hold so other hosts can read it, and drops any older hold for a queued item.
+// Keeps a hold so other hosts can read it, and drops any older hold for a queued item. A hold
+// returns its key, record and etag; anything else returns null.
 async function storeTriageVerdict(env, item, verdict) {
   const key = await triageKey(item);
-  if (verdict.decision === "hold")
-    await env.BUCKET.put(
-      key,
-      JSON.stringify({ item, ...verdict, at: new Date().toISOString() }),
-      JSON_TYPE,
-    );
-  else await env.BUCKET.delete(key);
+  if (verdict.decision !== "hold") {
+    await env.BUCKET.delete(key);
+    return null;
+  }
+  const record = { item, ...verdict, at: new Date().toISOString() };
+  const obj = await env.BUCKET.put(key, JSON.stringify(record), JSON_TYPE);
+  return { key, record, etag: obj.httpEtag };
+}
+
+// Writes why a scored hold landed where it did. Advisory: it runs after the reply and any failure
+// leaves the record as it was.
+async function explainHold(env, saved, input) {
+  const text = explainText(await env.AI.run(EXPLAIN_MODEL, input));
+  if (
+    !text ||
+    checkOperatorText(text, "explanation", "document") ||
+    hasReservedTag(text, "backlog-item")
+  )
+    return;
+  await env.BUCKET.put(
+    saved.key,
+    JSON.stringify({ ...saved.record, explanation: text, explainer: EXPLAIN_MODEL }),
+    { ...JSON_TYPE, onlyIf: new Headers({ "If-Match": saved.etag }) },
+  );
+}
+
+// Schedules explainHold after the reply for a stored hold that carries a model score.
+function explainLater(env, ctx, saved, source, triage, context) {
+  const { item, confidence } = saved?.record ?? {};
+  if (!env.AI || !Number.isInteger(confidence)) return;
+  const input = explainInput(source, triage.rules, item, context, confidence, triage.threshold);
+  ctx?.waitUntil(explainHold(env, saved, input).catch(() => {}));
 }
 
 // Marks each queued verdict whose line may repeat an open job of the project. The note is
@@ -1598,7 +1822,7 @@ async function flagDuplicates(env, slug, entries, verdicts) {
 
 // Rates one new backlog line against its project's triage rules. The Worker compares the
 // score with the threshold, so a device cannot move the bar.
-async function backlogTriage(request, env) {
+async function backlogTriage(request, env, ctx) {
   const body = await readJson(request, MAX_TRIAGE);
   if (body instanceof Response) return body;
   if (typeof body !== "object" || body === null || Array.isArray(body))
@@ -1618,8 +1842,11 @@ async function backlogTriage(request, env) {
   const json = (obj) => reply(JSON.stringify(obj), 200, "application/json");
   if (!triage.enabled) return json({ decision: "off" });
   const { threshold } = triage;
+  const source = project?.triage
+    ? `pipeline:${slug}@${projectVersion}`
+    : `pipeline:global@${globalVersion}`;
   const finish = async (verdict) => {
-    await storeTriageVerdict(env, item, verdict);
+    explainLater(env, ctx, await storeTriageVerdict(env, item, verdict), source, triage, context);
     return json(verdict);
   };
   const lines = (context ?? "").split(/\r\n|\r|\n/);
@@ -1632,9 +1859,6 @@ async function backlogTriage(request, env) {
     decider: "rule",
   });
   if (lines[0] === "Recommend: deny") return finish(held("its author recommends deny"));
-  const source = project?.triage
-    ? `pipeline:${slug}@${projectVersion}`
-    : `pipeline:global@${globalVersion}`;
   // A question item always holds. The model adds its pick and a reason per option when it can.
   if (lines.some((line) => line.startsWith("## Question:"))) {
     const reason = "it asks questions a person must answer";
@@ -1687,7 +1911,7 @@ async function backlogTriage(request, env) {
 
 // Rates up to 8 plain backlog lines of one project in one model call. Each entry gets its own
 // verdict, or its own error, so one bad item or answer holds only that line.
-async function backlogTriageBatch(request, env) {
+async function backlogTriageBatch(request, env, ctx) {
   const body = await readJson(request, MAX_TRIAGE_BATCH);
   if (body instanceof Response) return body;
   if (typeof body !== "object" || body === null || Array.isArray(body))
@@ -1717,6 +1941,9 @@ async function backlogTriageBatch(request, env) {
   const { triage } = effectivePipeline(slug, ...docs);
   if (!triage.enabled) return json({ decision: "off" });
   const { threshold } = triage;
+  const source = project?.triage
+    ? `pipeline:${slug}@${projectVersion}`
+    : `pipeline:global@${globalVersion}`;
   const verdicts = items.map(({ context }, i) => {
     if (errors[i]) return { error: errors[i], status: 400 };
     const lines = (context ?? "").split(/\r\n|\r|\n/);
@@ -1742,9 +1969,6 @@ async function backlogTriageBatch(request, env) {
   if (entries.length) {
     if (!env.AI)
       return reply("backlog triage needs the Workers AI binding; deploy the current Worker", 503);
-    const source = project?.triage
-      ? `pipeline:${slug}@${projectVersion}`
-      : `pipeline:global@${globalVersion}`;
     let result;
     try {
       result = await env.AI.run(
@@ -1771,8 +1995,11 @@ async function backlogTriageBatch(request, env) {
     const queued = entries.filter(({ n }) => verdicts[n - 1].decision === "queue");
     await flagDuplicates(env, slug, queued, verdicts);
   }
-  for (const [i, verdict] of verdicts.entries())
-    if (verdict.decision) await storeTriageVerdict(env, items[i].item, verdict);
+  for (const [i, verdict] of verdicts.entries()) {
+    if (!verdict.decision) continue;
+    const { item, context } = items[i];
+    explainLater(env, ctx, await storeTriageVerdict(env, item, verdict), source, triage, context);
+  }
   return json({ verdicts });
 }
 
@@ -2421,6 +2648,9 @@ function auditFlagRows(rows, job, host) {
     )
     .map((row) => {
       const paseo = auditFlagPaseo(row.paseo);
+      const severity = row.severity === "high" || row.severity === "low" ? row.severity : null;
+      const auto =
+        severity === "low" && (row.auto === "denied" || row.auto === "scratch") ? row.auto : null;
       return {
         time: row.time,
         job,
@@ -2431,6 +2661,8 @@ function auditFlagRows(rows, job, host) {
           .slice(0, AUDIT_FLAGS_FLAGS_MAX)
           .map((flag) => cap(flag, AUDIT_FLAGS_FLAG_MAX)),
         target: cap(row.target, AUDIT_FLAGS_TEXT_MAX),
+        ...(severity && { severity }),
+        ...(auto && { auto }),
         ...(paseo && { paseo }),
       };
     });
@@ -2459,7 +2691,10 @@ function auditFlagsKeep(rows) {
 const auditFlagKey = (row) =>
   JSON.stringify([row.time, row.job, row.host, row.agent, row.tool, row.target]);
 
-// Replaces the job and host's rows in the index and keeps their ack and backlog. False after ten lost conditional puts.
+const auditFlagAckNow = () => new Date().toISOString().slice(0, 19) + "Z";
+
+// Replaces the job and host's rows in the index and keeps their ack and backlog. A new auto row is
+// acknowledged at once, unless the index held it with a severity and no ack. False after ten lost conditional puts.
 async function auditFlagsUpdate(env, job, host, rows) {
   const fresh = auditFlagRows(rows, job, host);
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -2468,12 +2703,13 @@ async function auditFlagsUpdate(env, job, host, rows) {
     const kept = old.filter((row) => row.job !== job || row.host !== host);
     const prior = new Map(
       old
-        .filter((row) => (row.ack || row.backlog) && row.job === job && row.host === host)
+        .filter((row) => row.job === job && row.host === host)
         .map((row) => [auditFlagKey(row), row]),
     );
     for (const row of fresh) {
       const was = prior.get(auditFlagKey(row));
       if (was?.ack) row.ack = was.ack;
+      else if (row.auto && !was?.severity) row.ack = auditFlagAckNow();
       else delete row.ack;
       if (was?.backlog) row.backlog = was.backlog;
       else delete row.backlog;
@@ -2525,7 +2761,7 @@ async function auditFlagsAck(request, env, principal) {
     const index = prev ? JSON.parse(await prev.text()) : { schema: AUDIT_FLAGS_SCHEMA, rows: [] };
     const target = index.rows.find((r) => auditFlagKey(r) === key);
     if (!target) return reply("that red flag is no longer in the index; reload", 409);
-    if (body.ack) target.ack = new Date().toISOString().slice(0, 19) + "Z";
+    if (body.ack) target.ack = auditFlagAckNow();
     else delete target.ack;
     const saved = await env.BUCKET.put(AUDIT_FLAGS_KEY, JSON.stringify(index), {
       ...JSON_TYPE,
@@ -3675,6 +3911,15 @@ async function api(request, env, path, principal, ctx) {
     if (p[2] !== undefined && !(await env.BUCKET.head(`projects/${p[2]}.md`))) return notFound();
     return pipelineRetroPut(request, env, principal, p[1]);
   }
+  const proposal = path.match(PROPOSAL_ROUTE);
+  if (proposal) {
+    if (proposal[1] === undefined && method === "POST")
+      return pipelineProposalPost(request, env, principal);
+    if (proposal[1] === undefined && method === "GET") return pipelineProposalsGet(env, principal);
+    if (proposal[1] !== undefined && method === "POST")
+      return pipelineProposalDecide(request, env, principal, proposal[1]);
+    return notFound();
+  }
   const p = path.match(PIPELINE) || path.match(PIPELINE_HISTORY) || path.match(PIPELINE_EFFECTIVE);
   if (p) {
     const history = PIPELINE_HISTORY.test(path),
@@ -3768,10 +4013,10 @@ async function api(request, env, path, principal, ctx) {
   if (path === "/api/backlog/triage/rate" && method === "POST")
     return backlogTriageRate(request, env);
   if (path === "/api/backlog/triage/batch" && method === "POST")
-    return backlogTriageBatch(request, env);
+    return backlogTriageBatch(request, env, ctx);
   if (path === "/api/backlog/triage/verdicts" && method === "POST")
     return backlogTriageVerdicts(request, env);
-  if (path === "/api/backlog/triage" && method === "POST") return backlogTriage(request, env);
+  if (path === "/api/backlog/triage" && method === "POST") return backlogTriage(request, env, ctx);
   if (path === "/api/backlog/triage" && method === "GET") return backlogTriageGet(request, env);
   if (path === "/api/review/escalation" && method === "POST") return reviewEscalation(request, env);
   if (path === "/api/board/archive")

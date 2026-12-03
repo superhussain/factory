@@ -1950,11 +1950,11 @@ function offlineLessonRow() {
     [...view.meta(card, ctx)],
     [
       "sample",
-      "Agent recommends approve",
+      "Filing agent recommends approve",
       "Approve adds the lesson to sample/notes.md. No job starts.",
     ],
   );
-  assert.deepEqual([...view.meta(plain, ctx)], ["sample", "Agent recommends approve"]);
+  assert.deepEqual([...view.meta(plain, ctx)], ["sample", "Filing agent recommends approve"]);
   assert.deepEqual(
     [...view.meta({ project: "sample", feature: "Add PDF export" }, null)],
     ["sample"],

@@ -10,6 +10,8 @@ const DENY_ITEM = "sample: Rename the export button";
 const MEETS_ITEM = "sample: Add CSV export to the report page";
 const MISSING_ITEM = "sample: Add a footer";
 const MALFORMED_ITEM = "sample: Add a header";
+const EXPLANATION =
+  "The change is small and limited to the export, which helps the score. Billing totals sit near the billing work the rules hold, so the score stays low.";
 const BELOW_VERDICT = {
   item: BELOW_ITEM,
   decision: "hold",
@@ -18,9 +20,13 @@ const BELOW_VERDICT = {
   reason: "Rated by clef-flash against the project rules.",
   model: "@cf/cloudflare/clef-flash",
   at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+  explanation: EXPLANATION,
+  explainer: "@cf/ibm-granite/granite-4.0-h-micro",
 };
 const MEETS_VERDICT = {
   ...BELOW_VERDICT,
+  explanation: undefined,
+  explainer: undefined,
   item: MEETS_ITEM,
   confidence: 85,
   reason: "it asks questions a person must answer",
@@ -80,7 +86,14 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
         await send(
           "PUT",
           "/api/backlog",
-          "# Backlog\n\n" + lines.map((l) => `- [ ] ${l}\n`).join(""),
+          "# Backlog\n\n" +
+            lines
+              .map(
+                (l) =>
+                  `- [ ] ${l}\n` +
+                  (l === BELOW_ITEM ? "  Recommend: approve\n  Synthetic reason.\n" : ""),
+              )
+              .join(""),
           { "If-None-Match": "*", "Content-Type": "text/markdown" },
         )
       ).status,
@@ -95,10 +108,15 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
     const held = new Promise((resolve) => {
       release = resolve;
     });
+    let requestedNow;
+    const requested = new Promise((resolve) => {
+      requestedNow = resolve;
+    });
     await page.setRequestInterception(true);
     page.on("request", async (request) => {
       const url = new URL(request.url());
       if (url.pathname !== "/api/backlog/triage/verdicts") return request.continue();
+      requestedNow();
       const body = request.postData();
       const { items } = JSON.parse(body);
       const real = await fetch(origin + url.pathname, {
@@ -134,26 +152,75 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
       );
 
     await t.test("a late reply adds the chip", async () => {
+      await requested;
       assert.equal(await page.$$eval(".inbox-triage", (els) => els.length), 0);
+    });
+
+    await t.test("a redraw keeps focus on the same button", async () => {
+      await page.$$eval(
+        "#inbox-list .inbox-item",
+        (els, title) =>
+          els
+            .find((li) => li.querySelector(".inbox-title").textContent === title)
+            .querySelector('[data-inbox-decide="denied"]')
+            .focus(),
+        "Add billing totals to the CSV export",
+      );
       release();
       await page.waitForFunction(
         () => document.querySelectorAll(".inbox-triage").length === 3,
         wait,
       );
+      const focused = await page.evaluate(() => ({
+        decide: document.activeElement.dataset.inboxDecide,
+        title: document.activeElement.closest("li")?.querySelector(".inbox-title").textContent,
+      }));
+      assert.deepEqual(focused, {
+        decide: "denied",
+        title: "Add billing totals to the CSV export",
+      });
     });
 
     await t.test("chips match the stored verdicts", async () => {
       const shown = await rows();
       assert.deepEqual(Object.fromEntries(shown.map((r) => [r.title, r.chip])), {
-        "Add billing totals to the CSV export": "Triage 62% · below 80%",
+        "Add billing totals to the CSV export": "clef-flash 62% · below 80%",
         "Rename the export button": "Triage: deny, no score",
-        "Add CSV export to the report page": "Triage 85% · meets 80%",
+        "Add CSV export to the report page": "clef-flash 85% · meets 80%",
         "Add a footer": null,
         "Add a header": null,
       });
       assert.deepEqual(
         shown.filter((r) => /\b0%/.test(r.text)).map((r) => r.title),
         [],
+      );
+    });
+
+    await t.test("the row shows the reason and the disagree marker", async () => {
+      const whys = await page.$$eval("#inbox-list .inbox-item", (els) =>
+        els.map((li) => {
+          const why = li.querySelector(".inbox-why");
+          return {
+            title: li.querySelector(".inbox-title").textContent,
+            text: why?.textContent ?? null,
+            full: why?.querySelector("span:not(.chip)")?.title ?? null,
+            meta: li.querySelector(".inbox-meta").textContent,
+          };
+        }),
+      );
+      const [below, ...others] = whys;
+      assert.equal(below.title, "Add billing totals to the CSV export");
+      assert.ok(below.text.startsWith("Signals disagreeWhy 62%: "), below.text);
+      assert.ok(below.text.endsWith("…"), below.text);
+      assert.equal(
+        below.text,
+        "Signals disagreeWhy 62%: " + [...EXPLANATION].slice(0, 119).join("") + "…",
+      );
+      assert.equal(below.full, EXPLANATION);
+      assert.match(below.meta, /Filing agent recommends approve/);
+      assert.deepEqual(
+        others.map((r) => r.text),
+        [null, null, null, null],
       );
     });
 
@@ -164,9 +231,11 @@ test("inbox triage score", { timeout: 180000 }, async (t) => {
         const kind = chip.parentElement.querySelector(".inbox-kind");
         return {
           gap: Math.abs(chip.getBoundingClientRect().top - kind.getBoundingClientRect().top),
+          why: Boolean(document.querySelector(".inbox-why")),
           scrollWidth: document.documentElement.scrollWidth,
         };
       });
+      assert.ok(layout.why);
       assert.ok(layout.gap <= 2, "chip and kind chip tops differ by " + layout.gap + " px");
       assert.ok(layout.scrollWidth <= 390, "page scrolls sideways to " + layout.scrollWidth);
     });

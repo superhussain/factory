@@ -1,7 +1,7 @@
 # `/factory retro [--days N]`
 
 Turns every host's pushed session digests for the last N days (default 7, at most 30)
-and the unacknowledged red flags (`red_flags` in `aggregate.json`) and closed or denied jobs and repeated review findings (`lessons`)
+and the unacknowledged high-severity red flags (`red_flags` in `aggregate.json`) and closed or denied jobs and repeated review findings (`lessons`)
 into a ranked `findings.md`, up to 5 backlog lines that wait for a person, and up to 2
 stage-note edits that retro admit saves as restorable pipeline versions.
 
@@ -43,8 +43,13 @@ stage-note edits that retro admit saves as restorable pipeline versions.
    edit is saved; a `skipped edits[i]` line or `autonomy is paused; no pipeline edit`
    means it is not. findings.md lists each under Pipeline edits. Edits never change
    the exit code. Retro may edit only project scopes on the autonomy allowlist; `global`
-   is person-only, and admit skips any other scope. A person undoes an edit with Restore
-   to draft in Settings, Pipeline.
+   and other projects are person-only. Admit posts a stage-note edit to one of them to
+   `POST /api/pipeline/proposals` instead: a `proposed edits[i] to a person: <scope>
+   stage_notes.<stage>: <summary>` line means it waits as a Pipeline proposal row in the
+   dashboard Inbox, `already proposed edits[i]: <id>` means it was already open, and
+   `skipped edits[i]: proposal not saved: <status> <text>` means the Worker refused it. A
+   `skipped edits[i].finding` line means the edit's `finding` number was not a reply finding.
+   A person undoes an edit or an approved proposal with Restore to draft in Settings, Pipeline.
    A `trial <id> opened` line means that saved stage-note edit is on trial: alternate jobs
    keep the old note until `trial settle` decides. A `skipped edits[i]: a trial is open for
    <scope> stage_notes.<stage>` line means that stage already has an open trial, and

@@ -268,6 +268,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
+  .inbox-why { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .chip.inbox-disagree { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); margin-right: 6px; }
   .inbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inbox-actions a.btn { text-decoration: none; }
   .inbox-answer { grid-column: 2 / -1; margin-top: 12px; }
@@ -317,6 +319,12 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-title, .inbox-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .inbox-title { margin-top: 4px; }
   .retro-meta, .inbox-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .inbox-proposal-note { margin-top: 6px; font-size: 13px; }
+  .inbox-proposal-note summary { cursor: pointer; color: var(--accent); }
+  .inbox-proposal-note dl { margin: 6px 0 0; }
+  .inbox-proposal-note dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
   .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1797,6 +1805,7 @@ function refreshBacklog() {
   if (Date.now() - retrosReadAt >= RETROS_POLL_MS) loadRetros();
   tracerSettingRead = loadTracerSetting();
   loadHalt();
+  loadProposals();
   const version = boardReadVersion;
   // The backlog read never holds the board. It re-renders only when the list changed, so a poll still draws once.
   const seen = backlog.map((b) => b.raw).join('\n');
@@ -4089,6 +4098,11 @@ let inboxStepHref = '';
 let inboxAnswer = null;
 // The Snooze form's options, in days.
 const SNOOZE_OPTIONS = [{ label: '1 day', days: 1 }, { label: '1 week', days: 7 }, { label: '1 month', days: 30 }];
+// Retro's stage-note edits waiting on a person, from GET /api/pipeline/proposals.
+let proposals = [];
+let proposalsFailed = false;
+const proposalBusy = new Set();  // proposal ids with a decision in flight
+const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4096,7 +4110,7 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
-const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', backlog: 'Backlog decision' };
+const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
   if (j.stage === 'needs-human') return [SPEC_GATE_NOTE, 'gate: tracer-scope'].includes(j.note) ? 'spec' : 'human';
@@ -4105,16 +4119,19 @@ function inboxKind(j) {
   return null;
 }
 
-// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Backlog keeps file order.
+// Ranked by kind; within a job kind, prioritized jobs first, then the oldest. Pipeline proposals
+// come oldest first, as the Worker lists them. Backlog keeps file order.
 function inboxItems() {
   const waiting = jobs.filter((j) => waitsOnYou(j) && isShown(j.project))
     .sort((a, b) => Number(!!b.priority?.at) - Number(!!a.priority?.at) || (Date.parse(a.updated) || 0) - (Date.parse(b.updated) || 0));
   return ['ask', 'pr', 'spec', 'human'].flatMap((kind) => waiting.filter((j) => inboxKind(j) === kind).map((job) => ({ kind, job })))
+    .concat(proposals.map((proposal) => ({ kind: 'proposal', proposal })))
     .concat(backlogLoaded ? visibleBacklog().map((item) => ({ kind: 'backlog', item })) : []);
 }
 
-// The hash an inbox row's Open link goes to.
+// The hash an inbox row's Open link goes to. A pipeline proposal opens no drawer, so null.
 function inboxHref(it) {
+  if (it.proposal) return null;
   if (it.item) return '#/backlog/' + it.item.key;
   const id = it.job.id;
   if (it.kind === 'spec') return '#' + encodeURIComponent(id) + '/spec';
@@ -4123,7 +4140,7 @@ function inboxHref(it) {
 
 // The index of the inbox row open in the drawer, or -1.
 function inboxOpenIndex(items) {
-  return items.findIndex((it) => it.item ? it.item.raw === openBacklogRaw : it.job.id === openId);
+  return items.findIndex((it) => !it.proposal && (it.item ? it.item.raw === openBacklogRaw : it.job.id === openId));
 }
 
 function setIconCount(id, n) {
@@ -4142,7 +4159,7 @@ function syncInboxLink() {
 // An inbox backlog row's meta parts. A lesson card says what its one-click Approve does.
 function inboxBacklogMeta(item, ctx) {
   return [projectName(item)]
-    .concat(ctx ? 'Agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
+    .concat(ctx ? 'Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') : [])
     .concat(isLessonCard(item) ? 'Approve adds the lesson to ' + item.project + '/notes.md. No job starts.' : []);
 }
 
@@ -4156,7 +4173,35 @@ function inboxTriageChip(v) {
   const meets = v.confidence >= v.threshold;
   return '<span class="chip inbox-triage ' + (meets ? 'meets' : 'below') + '" title="' +
     esc('clef-flash gives a ' + v.confidence + '% chance this can be built without review. The threshold is ' + v.threshold + '%.') + '">' +
-    esc('Triage ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+    esc('clef-flash ' + v.confidence + '% · ' + (meets ? 'meets ' : 'below ') + v.threshold + '%') + '</span>';
+}
+
+// True when the filing agent's recommendation and the clef-flash score point different ways.
+function triageDisagree(ctx, v) {
+  return Number.isInteger(v?.confidence) && Number.isInteger(v.threshold) &&
+    (ctx?.recommend === 'approved' ? v.confidence < v.threshold : ctx?.recommend === 'denied' && v.confidence >= v.threshold);
+}
+
+const triageDisagreeText = (ctx, v) => ctx.recommend === 'approved'
+  ? 'The filing agent recommends approve, but clef-flash scored ' + v.confidence + '%, below the ' + v.threshold + '% threshold.'
+  : 'The filing agent recommends deny, but clef-flash scored ' + v.confidence + '%, at or above the ' + v.threshold + '% threshold.';
+
+// The model-written reason for a scored hold, or '' when it is missing or malformed.
+function triageExplanation(v) {
+  const text = v?.explanation;
+  return typeof text === 'string' && text.length && [...text].length <= 300 && typeof v.explainer === 'string' && Number.isInteger(v.confidence) ? text : '';
+}
+
+// The inbox row's line under the title: the disagree marker and the reason cut to 120 characters.
+function inboxTriageWhy(ctx, v) {
+  const disagree = triageDisagree(ctx, v);
+  const text = triageExplanation(v);
+  if (!disagree && !text) return '';
+  const points = [...text];
+  const short = points.length > 120 ? points.slice(0, 119).join('') + '\u2026' : text;
+  return '<p class="inbox-why">' +
+    (disagree ? '<span class="chip inbox-disagree" title="' + esc(triageDisagreeText(ctx, v)) + '">Signals disagree</span>' : '') +
+    (text ? '<span title="' + esc(text) + '">' + esc('Why ' + v.confidence + '%: ' + short) + '</span>' : '') + '</p>';
 }
 
 function renderInboxPage() {
@@ -4175,16 +4220,31 @@ function renderInboxPage() {
   const items = inboxItems();
   if (inboxAnswer && !items.some((it) => it.job?.id === inboxAnswer.id && (inboxAnswer.kind === 'snooze' ? canSnooze(it.job) : it.kind === 'ask'))) inboxAnswer = null;
   $('inbox-status').textContent = inboxError ||
-    (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.' : items.length ? '' : 'Nothing is waiting on you.');
+    (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
+      : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
+      : items.length ? '' : 'Nothing is waiting on you.');
   const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
   const html = items.map((it, i) => {
-    const { kind, job: j, item } = it;
+    const { kind, job: j, item, proposal: p } = it;
     const href = inboxHref(it);
-    const chip = item ? inboxTriageChip(backlogTriageSeen.get(item.raw)) : '';
-    let title, meta, actions;
-    if (item) {
-      const ctx = item.context === undefined ? null : parseBacklogContext(item.context);
+    const ctx = item?.context === undefined ? null : parseBacklogContext(item.context);
+    const verdict = item ? backlogTriageSeen.get(item.raw) : null;
+    const chip = item ? inboxTriageChip(verdict) : '';
+    const why = item ? inboxTriageWhy(ctx, verdict) : '';
+    let title, meta, actions, extra = '';
+    if (p) {
+      const busy = proposalBusy.has(p.id) ? ' disabled' : '';
+      const slug = p.scope.slice('projects/'.length);
+      title = p.summary;
+      meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage]
+        .concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
+      extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
+        '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '><summary>Show the note</summary><dl>' +
+        '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
+      actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
+        '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
+    } else if (item) {
       const busy = backlogBusy.has(item.raw) ? ' disabled' : '';
       title = item.text;
       meta = inboxBacklogMeta(item, ctx);
@@ -4210,8 +4270,8 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' +
-      '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p></div>' +
+      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
+      '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
   }).join('');
@@ -4224,6 +4284,9 @@ function renderInboxPage() {
   const at = inboxAnswer?.el.contains(active) ? controls().indexOf(active) : -1;
   const { selectionStart, selectionEnd } = active;
   const row = at >= 0 ? -1 : list.contains(active) ? [...list.children].indexOf(active.closest('li')) : active === document.body ? inboxFocusRow : -1;
+  const slot = list.contains(active) && active.closest('li') ? [...active.closest('li').querySelectorAll('.inbox-actions .btn')].indexOf(active) : -1;
+  // A focused Show the note toggle keeps focus on its own proposal, so Space never lands on Approve.
+  const noteId = list.contains(active) && active.matches('.inbox-proposal-note > summary') ? active.parentElement.dataset.id : null;
   inboxFocusRow = -1;
   inboxHtml = html;
   list.innerHTML = html;
@@ -4233,7 +4296,13 @@ function renderInboxPage() {
     el.focus({ preventScroll: true });
     if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
   }
-  if (row >= 0) (list.children[Math.min(row, list.children.length - 1)]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  const toggle = noteId && [...list.querySelectorAll('.inbox-proposal-note')].find((d) => d.dataset.id === noteId)?.querySelector('summary');
+  if (toggle) toggle.focus({ preventScroll: true });
+  else if (row >= 0) {
+    const li = list.children[Math.min(row, list.children.length - 1)];
+    const same = li?.querySelectorAll('.inbox-actions .btn')[slot];
+    (same && !same.disabled ? same : li?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
+  }
   if (current >= 0 && step === inboxHref(items[current])) {
     [...list.children[current].querySelectorAll('a.btn')].find((a) => a.getAttribute('href') === step).focus({ preventScroll: true });
   }
@@ -4242,11 +4311,12 @@ function renderInboxPage() {
 
 // Focus the first enabled action of the row for a job id or backlog raw line, else the heading.
 function focusInboxRow(id, raw) {
-  const at = inboxItems().findIndex((it) => it.item ? it.item.raw === raw : it.job.id === id);
+  const at = inboxItems().findIndex((it) => !it.proposal && (it.item ? it.item.raw === raw : it.job.id === id));
   ($('inbox-list').children[at]?.querySelector('.inbox-actions .btn:not(:disabled)') ?? $('inbox-page-heading')).focus();
 }
 
 // Right and Left step the drawer through the inbox rows; Left on the first row closes it.
+// Pipeline proposal rows open no drawer, so the steps skip them.
 function handleInboxArrows(e) {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
   if (!inboxShown()) return;
@@ -4254,7 +4324,7 @@ function handleInboxArrows(e) {
   if (e.target.closest('input, textarea, select, [contenteditable], #d-resize, video')) return;
   if (document.querySelector('dialog[open]')) return;
   e.preventDefault();
-  const items = inboxItems();
+  const items = inboxItems().filter((it) => !it.proposal);
   const at = inboxSplit() ? inboxOpenIndex(items) : -1;
   if (e.key === 'ArrowRight') {
     const next = items[at + 1];
@@ -4357,6 +4427,50 @@ async function inboxDecide(raw, pick, button) {
   }
 }
 
+async function loadProposals() {
+  try {
+    const r = await fetch('./api/pipeline/proposals', { cache: 'no-store' });
+    if (!r.ok || r.redirected) throw new Error(String(r.status));
+    const list = (await r.json())?.proposals;
+    if (!Array.isArray(list)) throw new Error('no proposals list');
+    proposals = list;
+    proposalsFailed = false;
+  } catch {
+    proposals = [];
+    proposalsFailed = true;
+  }
+  renderInboxPage();
+}
+
+// Approve or deny one pipeline proposal, then say what changed, or show the Worker's answer.
+async function inboxProposalDecide(id, decision, button) {
+  if (proposalBusy.has(id)) return;
+  proposalBusy.add(id);
+  button.disabled = true;
+  inboxReport('');
+  let message, refused = false;
+  try {
+    const r = await fetch('./api/pipeline/proposals/' + encodeURIComponent(id), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }),
+    });
+    if (r.status === 200 && !r.redirected) {
+      const a = await r.json();
+      proposals = proposals.filter((p) => p.id !== id);
+      message = decision === 'deny' ? 'Denied. The pipeline did not change.'
+        : (a.saved ? 'Saved ' : 'Already saved as ') + a.scope + ' pipeline version ' + a.version + '.';
+    } else {
+      message = await r.text();
+      refused = true;
+    }
+  } catch (x) {
+    message = String(x.message || x);
+  }
+  proposalBusy.delete(id);
+  inboxReport(message);
+  // Another tab may have decided it, so reread the list to match the Worker.
+  if (refused) loadProposals();
+}
+
 $('inbox-list').addEventListener('click', (e) => {
   const answer = e.target.closest('[data-inbox-answer]');
   if (answer) {
@@ -4402,7 +4516,7 @@ $('inbox-list').addEventListener('click', (e) => {
       el.querySelector('input').focus();
     }
   }
-  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
+  if (e.target.closest('[data-inbox-approve-spec], [data-inbox-babysit], [data-inbox-rework], [data-inbox-approve-as-is], [data-inbox-decide], [data-inbox-proposal]')) inboxFocusRow = [...$('inbox-list').children].indexOf(e.target.closest('li'));
   const approve = e.target.closest('[data-inbox-approve-spec]');
   if (approve) {
     approveSpecAction({ id: approve.dataset.inboxApproveSpec, button: approve, report: inboxReport, live: () => inboxShown() });
@@ -4422,6 +4536,8 @@ $('inbox-list').addEventListener('click', (e) => {
   }
   const decide = e.target.closest('[data-inbox-decide]');
   if (decide) inboxDecide(decide.dataset.raw, decide.dataset.inboxDecide, decide);
+  const proposal = e.target.closest('[data-inbox-proposal]');
+  if (proposal) inboxProposalDecide(proposal.dataset.id, proposal.dataset.inboxProposal, proposal);
 });
 function inboxNeedsInput(e) {
   const form = e.target.closest('.inbox-needs');
@@ -4465,6 +4581,12 @@ $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
 $('inbox-list').addEventListener('input', inboxSnoozeInput);
 $('inbox-list').addEventListener('change', inboxSnoozeInput);
+// toggle does not bubble, so listen in the capture phase.
+$('inbox-list').addEventListener('toggle', (e) => {
+  if (!e.target.matches('.inbox-proposal-note')) return;
+  if (e.target.open) proposalOpen.add(e.target.dataset.id);
+  else proposalOpen.delete(e.target.dataset.id);
+}, true);
 $('inbox-list').addEventListener('submit', (e) => {
   if (e.target.matches('.inbox-snooze')) {
     e.preventDefault();
@@ -10131,7 +10253,7 @@ function openBacklogItem(item) {
   $('d-gallery').hidden = true;
   $('d-files').replaceChildren();
   $('d-files').hidden = true;
-  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw))));
+  setDocHtml(renderBacklogDecision(item, backlogTriageHtml(backlogTriageSeen.get(item.raw), item.context === undefined ? null : parseBacklogContext(item.context))));
   updateBacklogBar();
   renderBoard();
   refreshPicker();
@@ -10167,9 +10289,14 @@ async function fetchReworkHistory(item) {
 }
 
 // A question item's verdict adds choices: the model's pick and a fixed reason for each option.
-function backlogTriageHtml(v) {
+// Both kinds add the filing agent's recommendation, any disagreement and the model-written reason.
+function backlogTriageHtml(v, ctx) {
   if (typeof v?.reason !== 'string' || typeof v.at !== 'string' || !Number.isInteger(v.threshold) || !(v.confidence === null || Number.isInteger(v.confidence))) return '';
-  const checked = '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
+  const text = triageExplanation(v);
+  const signals = (ctx?.recommend ? '<p class="triage-agent">' + esc('Filing agent recommends ' + (ctx.recommend === 'approved' ? 'approve' : 'deny') + '.') + '</p>' : '') +
+    (triageDisagree(ctx, v) ? '<p class="triage-disagree"><span class="chip inbox-disagree">Signals disagree</span> ' + esc(triageDisagreeText(ctx, v)) + '</p>' : '') +
+    (text ? '<p class="triage-why"><strong>' + esc('Why ' + v.confidence + '%') + '</strong>' + esc(', written by ' + v.explainer.split('/').pop() + ': ' + text) + '</p>' : '');
+  const checked = signals + '<p class="muted">Checked ' + esc(ago(v.at)) + '</p>';
   if (v.choices !== undefined) {
     const str = (x) => typeof x === 'string';
     const ok = Number.isInteger(v.confidence) && Array.isArray(v.choices) && v.choices.length && v.choices.every((c) =>
@@ -10218,7 +10345,7 @@ async function fetchBacklogTriage(items) {
     } catch {}
     for (const b of chunk) backlogTriageLoading.delete(b.raw);
     const open = chunk.find((b) => b.raw === openBacklogRaw);
-    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw)) : '';
+    const html = open ? backlogTriageHtml(backlogTriageSeen.get(open.raw), open.context === undefined ? null : parseBacklogContext(open.context)) : '';
     const section = $('backlog-triage');
     if (html && section && section.hidden) {
       section.innerHTML = html;
