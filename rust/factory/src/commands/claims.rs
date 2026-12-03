@@ -509,6 +509,31 @@ fn check_not_before(value: Option<&Value>) -> Res<()> {
     ))
 }
 
+const SNOOZE_MAX_SECS: i64 = 366 * 86_400;
+
+fn check_snooze(value: Option<&Value>) -> Res<()> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    let stamp = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .filter(|s| NOT_BEFORE.is_full(s))
+            .and_then(parse_stamp)
+    };
+    let good = value.as_object().is_some_and(|m| {
+        m.len() == 2
+            && stamp(m.get("at")).is_some()
+            && stamp(m.get("until")).is_some_and(|until| until <= unix_now() + SNOOZE_MAX_SECS)
+    });
+    if good {
+        return Ok(());
+    }
+    Err(fail(
+        "snooze must be null or {\"until\": <UTC time>, \"at\": <UTC time>} with until at most 366 days ahead. Nothing was written.",
+        2,
+    ))
+}
+
 /// Each present artifact's first line, refusing any linked file, parent or job folder.
 pub(crate) fn job_file_lines(folder: &Path, artifacts: &[String]) -> Res<Vec<(String, String)>> {
     let mut lines = Vec::new();
@@ -882,6 +907,7 @@ pub(crate) fn board_write(
     check_tracer(patch.get("tracer"))?;
     check_pipeline(patch.get("pipeline"))?;
     check_not_before(patch.get("not_before"))?;
+    check_snooze(patch.get("snooze"))?;
     let (device, session, minutes) = holder(home)?;
     let paseo = paseo_session();
     let resolved = if paseo.is_some() {
@@ -1865,6 +1891,53 @@ mod tests {
             )
         );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn test_board_refuses_far_snooze() {
+        let home = refused_home("claims-refuses-far-snooze");
+        let opts = WriteOpts {
+            show: false,
+            verdict: None,
+            rewrite_round: None,
+        };
+        let patch =
+            json!({"snooze": {"until": "2099-01-01T00:00:00Z", "at": "2026-12-01T09:00:00Z"}})
+                .as_object()
+                .unwrap()
+                .clone();
+        let e = board_write(&home, "042-csv-export", patch, &opts).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (
+                2,
+                "snooze must be null or {\"until\": <UTC time>, \"at\": <UTC time>} with until at most 366 days ahead. Nothing was written.\n"
+            )
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn check_snooze_bounds() {
+        crate::shared::time::PINNED_NOW.with(|p| p.set(Some(1_800_000_000)));
+        let at = "2026-12-01T09:00:00Z";
+        for snooze in [
+            json!(null),
+            json!({"until": "2026-01-01T00:00:00Z", "at": at}),
+            json!({"until": "2028-01-16T08:00:00Z", "at": at}),
+        ] {
+            assert!(check_snooze(Some(&snooze)).is_ok(), "{snooze}");
+        }
+        for snooze in [
+            json!("2027-02-01T00:00:00Z"),
+            json!({"until": "2027-02-01T00:00:00Z"}),
+            json!({"until": "2027-02-01T00:00:00Z", "at": at, "by": "x"}),
+            json!({"until": "2028-01-16T08:00:01Z", "at": at}),
+        ] {
+            let e = check_snooze(Some(&snooze)).unwrap_err();
+            assert_eq!(e.code, 2, "{snooze}");
+        }
+        crate::shared::time::PINNED_NOW.with(|p| p.set(None));
     }
 
     #[test]
