@@ -184,6 +184,7 @@ static RETRO_SESSION_REF: Pattern = Pattern::new(
 );
 static RETRO_SESSION: Pattern = Pattern::new(r"[0-9a-f-]{8,36}", Flags::ASCII);
 static RETRO_FLAG_NAME: Pattern = Pattern::new(r"[A-Za-z0-9_.:-]{1,40}", Flags::ASCII);
+static RETRO_THEME: Pattern = Pattern::new(r"[a-z0-9][a-z0-9-]{1,39}", Flags::ASCII);
 const MAX_RETRO_BYTES: u64 = 131072;
 const RETRO_EDIT_SCHEMA: &str = "factory.retro-edit/1";
 const RETRO_RUN_SCHEMA: &str = "factory.retro-run/1";
@@ -2559,7 +2560,7 @@ fn check_finding(f: &Value, projects: &Value, merged: &Value) -> Violation {
         "fix",
         "project",
     ];
-    if let Some(err) = check_keys(f, &required, &["fixed_by"]) {
+    if let Some(err) = check_keys(f, &required, &["fixed_by", "theme"]) {
         return Some((None, err));
     }
     let whole =
@@ -2601,6 +2602,12 @@ fn check_finding(f: &Value, projects: &Value, merged: &Value) -> Violation {
             f.get("fixed_by")
                 .is_some_and(|id| !ids.contains(&id))
                 .then(|| "must be a job id from merged in aggregate.json".into()),
+        ),
+        (
+            "theme",
+            f.get("theme")
+                .is_some_and(|t| !t.as_str().is_some_and(|t| RETRO_THEME.is_full(t)))
+                .then(|| "must be 2 to 40 lowercase letters, digits or hyphens, starting with a letter or digit".into()),
         ),
     ];
     checks
@@ -4096,6 +4103,7 @@ mod tests {
             ("RETRO_SESSION_REF", &RETRO_SESSION_REF),
             ("RETRO_SESSION", &RETRO_SESSION),
             ("RETRO_FLAG_NAME", &RETRO_FLAG_NAME),
+            ("RETRO_THEME", &RETRO_THEME),
             ("RETRO_POLLS[0]", &RETRO_POLLS[0].1),
             ("RETRO_POLLS[1]", &RETRO_POLLS[1].1),
             ("RETRO_POLLS[2]", &RETRO_POLLS[2].1),
@@ -5708,6 +5716,41 @@ mod tests {
             ),
             Some((Some("sessions"), "must be host/session refs".into()))
         );
+    }
+
+    #[test]
+    fn retro_theme_accepted() {
+        let projects = json!(["sample-tools"]);
+        for theme in ["ls-alias", "o1", "9-lives", &"a".repeat(40)] {
+            let f = finding(json!({"theme": theme}));
+            assert_eq!(check_finding(&f, &projects, &json!([])), None, "{theme}");
+        }
+        assert_eq!(
+            check_finding(&finding(json!({})), &projects, &json!([])),
+            None
+        );
+    }
+
+    #[test]
+    fn retro_theme_rejected() {
+        let projects = json!(["sample-tools"]);
+        let err =
+            "must be 2 to 40 lowercase letters, digits or hyphens, starting with a letter or digit";
+        for theme in [
+            json!("a"),
+            json!("-ls"),
+            json!("LS-alias"),
+            json!("ls alias"),
+            json!("a".repeat(41)),
+            json!(7),
+        ] {
+            let f = finding(json!({"theme": theme}));
+            assert_eq!(
+                check_finding(&f, &projects, &json!([])),
+                Some((Some("theme"), err.into())),
+                "{theme}"
+            );
+        }
     }
 
     #[cfg(unix)]
