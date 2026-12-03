@@ -203,6 +203,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const { page, decided } = await openPage({
         answers: { deny: [200, { id: PROJECT_PROPOSAL.id, denied: true }] },
       });
+      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
       const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
       await row.$eval("[data-inbox-proposal=deny]", (b) => b.click());
       await status(page, "Denied. The pipeline did not change.");
@@ -211,6 +212,30 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         (await rows(page)).map(([, title]) => title),
         ["Recover the sample host", PROPOSAL.summary, "Cache the sample report"],
       );
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        true,
+        "the other row's note stays open after the list redraws",
+      );
+      await page.browserContext().close();
+    });
+
+    await t.test("a proposal decided elsewhere leaves the list after a refusal", async () => {
+      const missing = `no open proposal ${PROPOSAL.id}`;
+      const { page, state } = await openPage({ answers: { approve: [404, missing] } });
+      const row = await proposalRow(page, PROPOSAL.summary);
+      state.list = [PROJECT_PROPOSAL];
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, missing);
+      await page.waitForFunction(
+        (t) =>
+          ![...document.querySelectorAll("#inbox-list .inbox-title")].some(
+            (el) => el.textContent === t,
+          ),
+        wait,
+        PROPOSAL.summary,
+      );
+      await proposalRow(page, PROJECT_PROPOSAL.summary);
       await page.browserContext().close();
     });
 

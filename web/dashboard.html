@@ -319,6 +319,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-proposal-note dl { margin: 6px 0 0; }
   .inbox-proposal-note dt { font-size: 12px; font-weight: 600; color: var(--muted); }
   .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .retro-chip-ref { font-weight: 400; white-space: pre; }
@@ -4078,6 +4079,7 @@ let inboxAnswer = null;
 let proposals = [];
 let proposalsFailed = false;
 const proposalBusy = new Set();  // proposal ids with a decision in flight
+const proposalOpen = new Set();  // proposal ids whose Show the note is open, kept across redraws
 
 function inboxRoute() {
   return location.hash === '#/inbox' ? true : null;
@@ -4170,7 +4172,7 @@ function renderInboxPage() {
       meta = [p.scope === 'global' ? 'All projects' : projectName({ project: slug }), 'Stage: ' + p.stage]
         .concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
       extra = '<p class="inbox-meta">Approve saves this as the next pipeline version. Restore undoes it in Settings, Pipeline.</p>' +
-        '<details class="inbox-proposal-note"><summary>Show the note</summary><dl>' +
+        '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '><summary>Show the note</summary><dl>' +
         '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
       actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
         '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
@@ -4366,7 +4368,7 @@ async function inboxProposalDecide(id, decision, button) {
   proposalBusy.add(id);
   button.disabled = true;
   inboxReport('');
-  let message;
+  let message, refused = false;
   try {
     const r = await fetch('./api/pipeline/proposals/' + encodeURIComponent(id), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }),
@@ -4376,12 +4378,17 @@ async function inboxProposalDecide(id, decision, button) {
       proposals = proposals.filter((p) => p.id !== id);
       message = decision === 'deny' ? 'Denied. The pipeline did not change.'
         : (a.saved ? 'Saved ' : 'Already saved as ') + a.scope + ' pipeline version ' + a.version + '.';
-    } else message = await r.text();
+    } else {
+      message = await r.text();
+      refused = true;
+    }
   } catch (x) {
     message = String(x.message || x);
   }
   proposalBusy.delete(id);
   inboxReport(message);
+  // Another tab may have decided it, so reread the list to match the Worker.
+  if (refused) loadProposals();
 }
 
 $('inbox-list').addEventListener('click', (e) => {
@@ -4432,6 +4439,12 @@ function inboxNeedsInput(e) {
 }
 $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
+// toggle does not bubble, so listen in the capture phase.
+$('inbox-list').addEventListener('toggle', (e) => {
+  if (!e.target.matches('.inbox-proposal-note')) return;
+  if (e.target.open) proposalOpen.add(e.target.dataset.id);
+  else proposalOpen.delete(e.target.dataset.id);
+}, true);
 $('inbox-list').addEventListener('submit', (e) => {
   if (!e.target.matches('.inbox-needs')) return;
   e.preventDefault();
