@@ -292,6 +292,23 @@ test("retros page", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await t.test("a finding that did not stick says so", async () => {
+      const { page } = await openPage("#/retros");
+      await page.waitForSelector("#retros-list .retro-finding", wait);
+      assert.deepEqual(
+        await page.$$eval("#retros-list .retro-stuck", (els) => els.map((el) => el.textContent)),
+        ["Did not stick · 1490 merged Nov 10"],
+      );
+      assert.equal(
+        await page.$eval(
+          "#retro-20261112T090000Z-a1b2c3-1 .retro-main .retro-stuck",
+          (el) => el.previousElementSibling.className,
+        ),
+        "retro-meta",
+      );
+      await page.browserContext().close();
+    });
+
     await t.test("a phone width has no sideways scroll", async () => {
       const { page } = await openPage("#/retros", { width: 390, height: 844 });
       await page.waitForSelector("#retros-list .retro-finding", wait);
