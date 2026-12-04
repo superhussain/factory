@@ -345,6 +345,7 @@ pub(super) fn pickup_pass(
         dry,
         &mut statuses,
     )?;
+    notice_send_pass(io, home, &data, device, dry, &mut statuses)?;
     let mut jobs: Vec<&Value> = jobs_of(&data)
         .iter()
         .filter(|j| {

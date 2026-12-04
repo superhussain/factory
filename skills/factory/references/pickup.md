@@ -143,6 +143,7 @@ Each run, in order:
   inside a `backlog-notes` envelope, queues the follow-ups they ask for with
   `backlog add`, then runs `deny-notes <id> done`. Notes that fail admission are
   skipped. This launch does not count against `--limit` or the in-flight cap.
+  It sends to the job's linked agent first, as Resolve does, with row role `deny-notes`.
 - Resolve: right after deny notes, launches at most one `/factory rework <id> --session <tag>`
   or `/factory approve <id> --session <tag>` session for a `needs-human` job whose
   `resolve` the dashboard's Rework or Approve as is set. It claims the job and changes
@@ -152,6 +153,17 @@ Each run, in order:
   `would launch resolve ...` and `skip resolve <id> <project>: <reason>`. A failed
   launch releases the claim. This launch does not count against `--limit` or the
   in-flight cap.
+  Before the route, pickup checks the job's linked Paseo agent. An `idle` or `closed` agent
+  on this host's server gets the command instead: pickup claims the job, sends
+  `/factory <command> <id> --session <tag>` with `paseo send`, prints
+  `sent resolve <id> <project> to agent <agent> session <tag>` and records an agents row
+  with role `resolve` and `delivery` `sent`. A dry run prints
+  `would send resolve <id> <project> to agent <agent>`. A `running` agent, a pending
+  permission or a failed `paseo ls` skips the job
+  (`skip resolve <id> <project>: agent <agent> is running`) and launches nothing. A failed
+  send to an `idle` agent releases the claim and the next run retries. A failed send to a
+  `closed` agent launches a new session under the same tag. An agent on another server,
+  absent from `paseo ls`, or no link, launches as before.
 - Babysit: right after the priority nudges, launches at most one `/factory babysit <id>`
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and
@@ -200,6 +212,30 @@ Each run, in order:
   `skip <id> <project>: recover already sent to agent <agent> session <tag>` for an `idle`
   agent and sends nothing, dry run or not. A `closed` agent is sent again, and a failed
   send launches a new session. The idle nudge takes over an agent that stays quiet.
+- Notices: right after approved start sends, pickup sends a short notice to a job's
+  linked Paseo agent for a steering note, a needs.md answer or a Resume pickup press. The
+  notice names the job only; the note and answer text reach the agent through their own
+  envelopes. A `steer` notice is due at stage `spec`, `build` or `review` when the newest
+  `steer[].at` is later than every agents row `at` with role `build` or `steer`. An
+  `answers` notice is due at an in-flight stage with empty `needs` when the submitted
+  stamp in the local `answers.md` is later than every `answers` row `at`. A `resume`
+  notice is due at an in-flight stage when the job is no longer paused and
+  `<home>/paused-stops/<id>` names its linked agent. The session stop of a paused job
+  writes that marker; a resume send removes it, and so does a job gone from the board or
+  in a terminal stage. A pause and resume on another host leaves no marker here. Pickup
+  sends at most one notice per job per pass, in the order resume, answers, steer, and
+  skips a job that waits on a human, is paused, closing or a batch rider. The agent must
+  hold the job's claim on this host (this host's claim, the marker
+  `paseo-claims/<id>/<agent>` and a six lowercase hex tag), whatever the claim's age, else
+  pickup prints `skip <kind> <id> <project>: agent <agent> does not hold the claim on <host>`.
+  An `idle` or `closed` agent gets the notice: pickup prints
+  `sent <kind> <id> <project> to agent <agent> session <tag>` and records an agents row
+  with role `steer`, `answers` or `resume` and `delivery` `sent`. A dry run prints
+  `would send <kind> <id> <project> to agent <agent>`. A `running` agent, a pending
+  permission or a failed `paseo ls` prints `skip <kind> <id> <project>: <reason>`, and an
+  agent on another server or absent from `paseo ls` is skipped silently. A failed send
+  prints `pickup could not send <kind> <id> to agent <agent>: paseo send failed; the next
+  run retries` on stderr.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
   resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
   the `workspaceId` from `paseo ls -a -g --json` of the linked agent, when that agent is
@@ -511,7 +547,7 @@ daemon is the host's only pickup scheduler and no pickup timer exists.
   while nothing changes, and not at all once none runs.
 - On each board change the daemon also starts `factory pickup --actions` at
   once, even while a full pass runs. It runs the halt check, the board read,
-  priority nudges, babysit, resolve, approved sends and launches of board-action
+  priority nudges, babysit, resolve, approved sends, notices and launches of board-action
   rows, and skips upkeep. One runs at a time, and a change that lands during one
   starts one more after it. The day log shows
   `pickup actions (changed board.json)` and `pickup actions exited <code>`. A
