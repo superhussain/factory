@@ -330,6 +330,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-proposal-note dl { margin: 6px 0 0; }
   .inbox-proposal-note dt { font-size: 12px; font-weight: 600; color: var(--muted); }
   .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .inbox-proposal-context { font-family: var(--font-mono); font-size: 12px; }
+  .inbox-proposal-context mark { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 3px; }
+  .inbox-proposal-stale { font-weight: 600; color: var(--alert); }
   @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
   .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -4334,7 +4337,10 @@ function renderInboxPage() {
         const [slug, name] = p.file.split('/');
         meta = [projectName({ project: slug }), 'File: ' + name];
         extra = '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
-          details + '<summary>Show the change</summary><dl>' +
+          details + '<summary>Show the change</summary><dl><dt>In ' + esc(name) + '</dt>' +
+          (p.context
+            ? '<dd class="inbox-proposal-context">' + esc(p.context.before) + '<mark>' + esc(p.find) + '</mark>' + esc(p.context.after) + '</dd>'
+            : '<dd class="inbox-proposal-stale">' + esc(name + ' changed, and Find no longer matches it exactly once. Approve will fail, so deny it.') + '</dd>') +
           '<dt>Find</dt><dd>' + esc(p.find) + '</dd><dt>Replace with</dt><dd>' + esc(p.replace || '(empty)') + '</dd></dl></details>';
       } else {
         const slug = p.scope.slice('projects/'.length);

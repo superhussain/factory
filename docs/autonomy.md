@@ -330,7 +330,7 @@ shows each as a Pipeline proposal row with Approve and Deny.
 | Route | Who | Effect |
 | --- | --- | --- |
 | `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal; a stage note keeps `base_note`, the stored note now; the same id, the same scope, stage and note, or the same file, find and replace answers `added: false`; at most 20 open from each host |
-| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record comes as stored |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once |
 | `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note, or the file with `find` spliced to `replace`, as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
 
 - **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
