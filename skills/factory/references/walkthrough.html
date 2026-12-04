@@ -346,7 +346,7 @@ function render() {
   $('bul').innerHTML = s.b.map((x) => '<li>' + x + '</li>').join('');
   $('measured').hidden = !s.measured;
   $('measured-text').textContent = s.measured || '';
-  $('show-map').hidden = !MAP || !s.nodes;
+  $('show-map').hidden = !MAP || !s.nodes?.length;
   $('count').textContent = i + 1 + ' / ' + n;
 }
 $('show-map').addEventListener('click', () => {
