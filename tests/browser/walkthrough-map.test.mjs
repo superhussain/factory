@@ -244,6 +244,20 @@ test("the walkthrough template draws the map, walks stages and renders each kind
         { today: "true", hl: ["writer"], active: "writer" },
       );
 
+      // 6b. A step with an empty nodes list hides Show in diagram.
+      assert.equal(
+        await frame.evaluate(() => {
+          const nodes = steps()[i].nodes;
+          steps()[i].nodes = [];
+          render();
+          const hidden = document.getElementById("show-map").hidden;
+          steps()[i].nodes = nodes;
+          render();
+          return hidden;
+        }),
+        true,
+      );
+
       // 7. Each visual kind.
       assert.equal(await frame.$eval("#vis", (v) => !!v.querySelector("svg")), true);
       await frame.click("#next");
