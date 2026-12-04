@@ -172,6 +172,7 @@ const CAPTURE_JOBS = [
         model: "model-a",
         effort: "high",
         paseo: { server: "srv-a", agent: "agent-orch" },
+        delivery: "new",
       },
       {
         at: "2026-01-02T12:05:00Z",
@@ -598,8 +599,7 @@ const CAPTURE_ARCHIVED_CLOSED = {
   done: "2026-08-20T12:00:00Z",
 };
 // The made-up running examples of a retro stage-note edit to the person-only global scope and a
-// retro file edit to an unlisted project. Main's dashboard predates file records, so the before
-// side gets only the stage note, as retro never proposed a file edit there.
+// retro file edit to an unlisted project. Main now renders file rows, so both sides get both.
 const CAPTURE_PROPOSALS = [
   {
     id: "20261117T090000Z-a1b2c3-0",
@@ -625,6 +625,10 @@ const CAPTURE_PROPOSALS = [
     run: "20261203T090000Z-d4e5f6",
     host: "host-a",
     proposed_at: "2026-12-03T09:04:00Z",
+    context: {
+      before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+      after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+    },
   },
 ];
 const CAPTURE_RECOVERY = {
@@ -915,9 +919,7 @@ async function capture(outdir, referencePath) {
                   return request.respond({
                     status: 200,
                     contentType: "application/json",
-                    body: JSON.stringify({
-                      proposals: CAPTURE_PROPOSALS.filter((p) => side === "after" || !p.kind),
-                    }),
+                    body: JSON.stringify({ proposals: CAPTURE_PROPOSALS }),
                   });
                 if (flagsHosts && target.pathname === "/api/hosts")
                   return request.respond({
@@ -3150,11 +3152,9 @@ async function capture(outdir, referencePath) {
       );
     };
     const openInboxProposal = (page) => centerInboxRow(page, ".inbox-kind", "Pipeline proposal");
-    // The reference page has no file row either, so its side centers the same backlog row.
-    const openInboxFileProposal = (page, side) =>
-      side === "after"
-        ? centerInboxRow(page, ".inbox-title", "Notes: name the Worker test command")
-        : centerInboxRow(page, ".inbox-kind", "Backlog decision");
+    // Main renders file rows too, so both sides center the same file row.
+    const openInboxFileProposal = (page) =>
+      centerInboxRow(page, ".inbox-title", "Notes: name the Worker test command");
     proposalsInbox = true;
     try {
       await view("inbox-proposal-1280", 1280, 900, "light", openInboxProposal);

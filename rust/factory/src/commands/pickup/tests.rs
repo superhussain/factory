@@ -303,6 +303,12 @@ pub(super) struct Fx {
 }
 
 impl Fx {
+    pub fn claim_marker(&self, job: &str, agent: &str) {
+        let dir = self.home.join("paseo-claims").join(job);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(agent), "{}").unwrap();
+    }
+
     pub fn new() -> Fx {
         let guard = crate::shared::test_env_lock();
         let tmp = TempHome::new();
@@ -1924,12 +1930,6 @@ impl Mv {
         self.job("042-sample-export")["move"].clone()
     }
 
-    pub fn claim_marker(&self, job: &str, agent: &str) {
-        let dir = self.home.join("paseo-claims").join(job);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(agent), "{}").unwrap();
-    }
-
     pub fn archive_server(&self) {
         self.set_fakes(|f| f.paseo_server = Some(Rc::new(|| Some("srv-lab".into()))));
         self.claim_marker("042-sample-export", AGENT);
@@ -2807,6 +2807,7 @@ mod priority_test {
             );
         }
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         (fx, p)
     }
 
@@ -2960,6 +2961,19 @@ mod priority_test {
     }
 
     #[test]
+    fn test_an_unclaimed_agent_is_not_priority_nudged() {
+        let (fx, p) = setup();
+        export(&fx, json!({}));
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export: agent synthetic-agent is unclaimed\nhost {DEVICE}: would launch 0\n"), ""));
+        assert!(p.sent().is_empty());
+        assert!(fx.job("042-sample-export")["priority"]
+            .get("nudged")
+            .is_none());
+    }
+
+    #[test]
     fn test_a_changed_priority_is_not_stamped() {
         let (fx, _p) = setup();
         export(&fx, json!({}));
@@ -3026,6 +3040,7 @@ mod idle_watch_test {
             effective("alpha", Some(json!({"pickup": on()})), None),
         );
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         fx.set_fakes(|f| f.paseo_run = Some(Rc::new(|_| (0, String::new()))));
         (fx, p)
     }
@@ -3075,6 +3090,18 @@ mod idle_watch_test {
     }
 
     #[test]
+    fn test_an_unclaimed_agent_gets_no_idle_nudge() {
+        let (fx, p) = setup();
+        export_job(&fx, json!({}));
+        fx.pickup(&[]);
+        age(&fx, &["since"]);
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert!(p.sent().is_empty());
+        assert!(watch(&fx)["042-sample-export"].get("nudged").is_none());
+    }
+
+    #[test]
     fn test_first_idle_run_records_only() {
         let (fx, p) = setup();
         export_job(&fx, json!({}));
@@ -3118,6 +3145,7 @@ mod idle_watch_test {
     #[test]
     fn test_one_prompt_per_agent_lists_every_job() {
         let (fx, p) = setup();
+        fx.claim_marker("043-sample-import", "synthetic-agent");
         let job = |id: &str| {
             json!({"id": id, "stage": "build", "project": "alpha", "updated": "2026-01-01T10:00:00Z",
                 "claim": {"device": DEVICE, "session": "a1b2c3", "since": "2026-01-01T10:00:00Z"},
@@ -9143,6 +9171,7 @@ mod babysit_test {
                 true,
                 "synthetic-server",
             );
+            fx.claim_marker("042-sample-export", "synthetic-agent");
             assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("would send babysit 042-sample-export alpha to agent synthetic-agent\nhost {DEVICE}: would launch 0\n"), ""));
             assert!(p.sent().is_empty());
             let (code, out, err) = fx.pickup(&[]);
@@ -9180,6 +9209,32 @@ mod babysit_test {
     }
 
     #[test]
+    fn test_an_unclaimed_linked_agent_gets_a_new_babysit_session() {
+        let fx = setup();
+        let p = linked(
+            &fx,
+            agents(&[("synthetic-agent", "idle")]),
+            true,
+            "synthetic-server",
+        );
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job("042-sample-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched babysit 042-sample-export alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
     fn test_a_sent_babysit_copies_the_agents_route() {
         let fx = setup();
         let _p = linked(
@@ -9188,6 +9243,7 @@ mod babysit_test {
             true,
             "synthetic-server",
         );
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let link = json!({"server": "synthetic-server", "agent": "synthetic-agent"});
         fx.state.borrow_mut().board["jobs"][0]["agents"] = json!([
             {"at": "2026-01-01T10:00:00Z", "stage": "build", "role": "orchestrator", "harness": "old", "via": "paseo", "model": "model-old", "effort": "low", "paseo": link},
@@ -9220,6 +9276,7 @@ mod babysit_test {
             true,
             "synthetic-server",
         );
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.contains(line), "{out}");
@@ -9265,6 +9322,7 @@ mod babysit_test {
     fn test_a_failed_paseo_ls_skips_the_babysit() {
         let fx = setup();
         let p = linked(&fx, None, true, "synthetic-server");
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let (code, out, err) = fx.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         let line = "skip babysit 042-sample-export alpha: paseo ls failed\n";
@@ -9300,6 +9358,7 @@ mod babysit_test {
             false,
             "synthetic-server",
         );
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         assert_eq!(fx.pickup(&[]), out_err(0, "", "pickup could not send babysit 042-sample-export to agent synthetic-agent: paseo send failed; the next run retries\n"));
         let job = fx.job("042-sample-export");
         assert!(job.get("claim").is_none() && job.get("agents").is_none());
@@ -9316,6 +9375,7 @@ mod babysit_test {
             false,
             "synthetic-server",
         );
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let (code, out, err) = fx.pickup(&[]);
         let tag = fx.job("042-sample-export")["claim"]["session"]
             .as_str()
@@ -9343,6 +9403,7 @@ mod babysit_test {
             false,
             "synthetic-server",
         );
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         fx.set_fakes(|f| f.pick_route = Some(Rc::new(|_| Ok(None))));
         let (code, out, err) = fx.pickup(&[]);
         assert_eq!((code, out.as_str()), (0, ""));
@@ -9418,6 +9479,7 @@ mod permission_guard_test {
         let fx = Fx::new();
         alpha_on(&fx);
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let waits = Rc::new(RefCell::new(Some(false)));
         let w = waits.clone();
         fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(move |_| *w.borrow())));
@@ -9540,6 +9602,7 @@ mod permission_guard_test {
                 "alpha",
                 json!({"paseo": link()})
             )]));
+            fx.claim_marker("042-sample-export", "synthetic-agent");
             let line =
                 format!("skip babysit 042-sample-export alpha: agent synthetic-agent {end}\n");
             assert_eq!(fx.pickup(&[]), out_err(0, &line, ""));
@@ -9566,6 +9629,8 @@ mod permission_guard_test {
                 json!({"paseo": {"server": "synthetic-server", "agent": "closed-agent"}})
             )
         ]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
+        fx.claim_marker("043-sample-export", "closed-agent");
         let (code, out, err) = fx.pickup(&[]);
         let tag = fx.job("043-sample-export")["claim"]["session"]
             .as_str()
@@ -13265,6 +13330,7 @@ mod approved_send_test {
     fn approved_send_unclaimed() {
         for status in ["idle", "closed"] {
             let (fx, p) = setup(status, json!({}));
+            agent_marker(&fx);
             let (code, out, err) = fx.pickup(&[]);
             let job = fx.job(APPROVED);
             let tag = job["claim"]["session"].as_str().unwrap().to_string();
@@ -13294,6 +13360,26 @@ mod approved_send_test {
             );
             assert!(p.sent().is_empty() && fx.job(APPROVED).get("claim").is_none());
         }
+    }
+
+    #[test]
+    fn approved_send_unclaimed_no_marker_launches() {
+        let (fx, p) = setup("idle", json!({}));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job(APPROVED)["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        assert_eq!(fx.launched().len(), 1);
     }
 
     #[test]
@@ -13463,9 +13549,7 @@ mod approved_send_test {
         ] {
             let own = extra.get("claim").is_some();
             let (fx, p) = setup(status, extra);
-            if own {
-                agent_marker(&fx);
-            }
+            agent_marker(&fx);
             *p.send_ok.borrow_mut() = false;
             let (code, out, err) = fx.pickup(&[]);
             let tag = fx.job(APPROVED)["claim"]["session"]
@@ -14261,7 +14345,7 @@ mod notice_send_test {
             let mut job = linked(steered());
             job["claim"]["device"] = json!("other-host");
             let (fx, p) = setup("idle", job);
-            assert_eq!(fx.pickup(&[]), out_err(0, &not_held, ""));
+            assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
             assert!(p.sent().is_empty());
         }
         {
@@ -14336,6 +14420,7 @@ mod one_launch_send_test {
                     linked(),
                 ),
             );
+            fx.claim_marker(ID, LINK);
             assert_eq!(
                 fx.pickup(&["--dry-run"]),
                 out_err(
@@ -14374,6 +14459,7 @@ mod one_launch_send_test {
     #[test]
     fn one_launch_send_deny_notes() {
         let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+        fx.claim_marker("007-csv-export", LINK);
         *p.send_ok.borrow_mut() = false;
         let (code, out, err) = fx.pickup(&[]);
         let tag = fx.job("007-csv-export")["claim"]["session"]
@@ -14398,6 +14484,7 @@ mod one_launch_send_test {
         drop(fx);
         {
             let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+            fx.claim_marker("007-csv-export", LINK);
             *p.send_ok.borrow_mut() = false;
             assert_eq!(
                 fx.pickup(&[]),
@@ -14412,6 +14499,7 @@ mod one_launch_send_test {
         }
         {
             let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+            fx.claim_marker("007-csv-export", LINK);
             *p.send_ok.borrow_mut() = false;
             fx.set_fakes(|f| f.pick_route = Some(Rc::new(|_| Ok(None))));
             let (code, out, _) = fx.pickup(&[]);
@@ -14420,7 +14508,22 @@ mod one_launch_send_test {
             assert!(fx.launched().is_empty());
             assert!(fx.job("007-csv-export").get("claim").is_none());
         }
+        {
+            let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+            *p.send_ok.borrow_mut() = false;
+            fx.set_fakes(|f| {
+                f.route_launcher = Some(Rc::new(|_, _| {
+                    Err(fail("no launcher for route primary in launchers.json", 2))
+                }))
+            });
+            let (code, _, err) = fx.pickup(&[]);
+            assert_eq!(code, 2);
+            assert!(err.contains("no launcher for route primary"), "{err}");
+            assert!(fx.launched().is_empty());
+            assert!(fx.job("007-csv-export").get("claim").is_none());
+        }
         let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+        fx.claim_marker("007-csv-export", LINK);
         let (_, out, _) = fx.pickup(&[]);
         assert!(
             out.starts_with("sent deny notes 007-csv-export alpha"),
@@ -14436,6 +14539,7 @@ mod one_launch_send_test {
             "running",
             resolving(ID, "alpha", json!({"action": "approve"}), linked()),
         );
+        fx.claim_marker(ID, LINK);
         assert_eq!(
             fx.pickup(&[]),
             out_err(
@@ -14446,5 +14550,51 @@ mod one_launch_send_test {
         );
         assert!(p.sent().is_empty() && fx.launched().is_empty());
         assert!(fx.job(ID).get("claim").is_none());
+    }
+
+    #[test]
+    fn one_launch_send_unclaimed_launches() {
+        let (fx, p) = setup(
+            "idle",
+            resolving(
+                ID,
+                "alpha",
+                json!({"action": "rework", "note": "Keep the CSV header order."}),
+                linked(),
+            ),
+        );
+        let (code, out, _) = fx.pickup(&["--dry-run"]);
+        assert_eq!(code, 0);
+        assert!(
+            out.starts_with(&format!("would launch resolve {ID} alpha on primary")),
+            "{out}"
+        );
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job(ID)["claim"]["session"].as_str().unwrap().to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched resolve {ID} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        drop(fx);
+        let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job("007-csv-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched deny notes 007-csv-export alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
     }
 }

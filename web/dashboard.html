@@ -330,6 +330,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-proposal-note dl { margin: 6px 0 0; }
   .inbox-proposal-note dt { font-size: 12px; font-weight: 600; color: var(--muted); }
   .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .inbox-proposal-context { font-family: var(--font-mono); font-size: 12px; }
+  .inbox-proposal-context mark { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 3px; }
+  .inbox-proposal-stale { font-weight: 600; color: var(--alert); }
   @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
   .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -919,7 +922,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
       </div>
     </div>
     <button class="close" id="d-close" aria-label="Close" title="Close (Esc or H)" aria-keyshortcuts="Escape h"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
-    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th></tr></thead><tbody></tbody></table></div></details>
+    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th><th scope="col">Delivery</th></tr></thead><tbody></tbody></table></div></details>
     <details class="refs agent-runs" id="d-tokens" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">Host</th><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cache write</th><th scope="col">Cache read</th></tr></thead><tbody></tbody></table></div></details>
   </div>
   <p class="err" id="d-edit-idea-err" role="alert" hidden></p>
@@ -1011,7 +1014,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
       <div class="settings-main">
         <h3 id="pipeline-settings-heading">Pipeline settings</h3>
         <label for="pipeline-scope">Scope<select id="pipeline-scope"></select></label>
-        <p id="pipeline-help" class="muted">Preferences for factory agents. Settings can only tighten the security floors, except review rounds: the all-projects scope can raise them to 5, and a project can only lower them. A gate switched on for all projects applies to every project. Stage notes cannot contain links, secrets or instructions to skip review. Only a signed-in person can save, except retro admit, which may edit stage notes.</p>
+        <p id="pipeline-help" class="muted">Preferences for factory agents. Settings can only tighten the security floors, except review rounds: the all-projects scope can raise them to 5, and a project can only lower them. A gate switched on for all projects applies to every project. Stage notes cannot contain links, secrets or instructions to skip review. Only a signed-in person saves the all-projects scope. A paired host may save a project scope's stage notes, and History names it.</p>
         <label for="pipeline-merge">Merge<select id="pipeline-merge">
           <option value="">Not set (merge after green checks)</option>
           <option value="auto">Merge APPROVE PRs after green checks</option>
@@ -2198,7 +2201,7 @@ function renderAgentRuns(j) {
       session.append(a);
     }
     tr.append(session);
-    for (const v of [r.stage, r.round, r.model, r.effort, r.harness, r.via]) cell(v);
+    for (const v of [r.stage, r.round, r.model, r.effort, r.harness, r.via, r.delivery]) cell(v);
     return tr;
   }));
 }
@@ -3836,8 +3839,12 @@ function renderAuditFlags() {
   const pages = Math.ceil(rows.length / AUDIT_FLAGS_PAGE);
   auditFlagsPage = Math.max(0, Math.min(auditFlagsPage, pages - 1));
   const start = auditFlagsPage * AUDIT_FLAGS_PAGE, shown = rows.slice(start, start + AUDIT_FLAGS_PAGE);
+  // A redraw puts focus back on the same row and control, so a background reload never drops it.
+  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
+  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
   $('audit-flags-rows').replaceChildren(...shown.map((row) => {
     const tr = document.createElement('tr'), label = hostName(row.host);
+    tr.dataset.flagKey = auditFlagRowKey(row);
     const cell = (text) => {
       const td = document.createElement('td');
       td.textContent = text;
@@ -3912,6 +3919,11 @@ function renderAuditFlags() {
     }
     return tr;
   }));
+  const sameRow = focusKey && [...$('audit-flags-rows').rows].find((tr) => tr.dataset.flagKey === focusKey);
+  if (sameRow) {
+    const controls = [...sameRow.querySelectorAll('a, button')];
+    (controls.find((c) => (c.getAttribute('aria-label') || c.textContent) === focusName) || controls[0])?.focus();
+  }
   const prev = $('audit-flags-prev'), next = $('audit-flags-next');
   $('audit-flags-pager').hidden = pages < 2;
   $('audit-flags-page').textContent = 'Rows ' + (start + 1) + ' to ' + (start + shown.length) + ' of ' + rows.length;
@@ -4325,7 +4337,8 @@ function renderInboxPage() {
       extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
         (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
-        (retroJobStatus(flag.job).href ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
+        // A saved board copy can miss a job that is still live, so only a network read says Archived.
+        (retroJobStatus(flag.job).href ? link(href, 'Open job') : boardFromCache ? '' : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';
@@ -4334,7 +4347,10 @@ function renderInboxPage() {
         const [slug, name] = p.file.split('/');
         meta = [projectName({ project: slug }), 'File: ' + name];
         extra = '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
-          details + '<summary>Show the change</summary><dl>' +
+          details + '<summary>Show the change</summary><dl><dt>In ' + esc(name) + '</dt>' +
+          (p.context
+            ? '<dd class="inbox-proposal-context">' + esc(p.context.before) + '<mark>' + esc(p.find) + '</mark>' + esc(p.context.after) + '</dd>'
+            : '<dd class="inbox-proposal-stale">' + esc(name + ' changed, and Find no longer matches it exactly once. Approve will fail, so deny it.') + '</dd>') +
           '<dt>Find</dt><dd>' + esc(p.find) + '</dd><dt>Replace with</dt><dd>' + esc(p.replace || '(empty)') + '</dd></dl></details>';
       } else {
         const slug = p.scope.slice('projects/'.length);
@@ -5224,7 +5240,7 @@ async function loadPipelineHistory(scope) {
     const versions = await r.json();
     if (!Array.isArray(versions)) throw new Error('history');
     rows = versions.length ? versions.map((v, i) => {
-      const li = row('Version ' + v.version + (i === 0 ? ' (current)' : '') + ' · ' + v.saved_by + ' · ' + v.saved_at + (v.summary ? ' · ' + v.summary : '') + (v.run ? ' · run ' + v.run : ''));
+      const li = row('Version ' + v.version + (i === 0 ? ' (current)' : '') + ' · ' + v.saved_by + ' · ' + v.saved_at + (v.summary ? ' · ' + v.summary : '') + (v.run ? ' · run ' + v.run : '') + (v.host ? ' · host ' + hostName(v.host) : ''));
       if (i > 0) {
         const button = Object.assign(document.createElement('button'), {className:'btn', textContent:'Restore to draft'});
         button.setAttribute('aria-label', 'Restore version ' + v.version + ' to draft');

@@ -43,7 +43,13 @@ pub(super) fn one_launch_pass(
     };
     let launch = |io: &mut Io, j: &Value, tag: &str, route: &Route| -> Res<()> {
         let (id, project) = (get_str(j, "id").unwrap(), get_str(j, "project").unwrap());
-        let template = route_launcher(home, route)?;
+        let template = match route_launcher(home, route) {
+            Ok(t) => t,
+            Err(e) => {
+                release_pickup_claim(home, id, device, tag)?;
+                return Err(e);
+            }
+        };
         let given = values(j, tag, route);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &route.provider, &route.model);
@@ -92,7 +98,7 @@ pub(super) fn one_launch_pass(
             ));
         } else if line.is_none() {
             let project = get_str(j, "project").unwrap();
-            match ready_agent(j, &mut statuses) {
+            match ready_agent(home, j, &mut statuses) {
                 Err(why) => {
                     outln!(io, "skip {noun} {id} {project}: {why}");
                     continue;

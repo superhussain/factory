@@ -1104,13 +1104,24 @@ function pipelineReply(obj, version) {
   });
 }
 
-// Only a signed-in person saves, against the exact version they read. Every saved version
-// is also kept create-only under pipeline-history/, so nothing is ever lost or rewritten.
+const AGENT_SAVE_GLOBAL = "global pipeline settings are saved only by a signed-in person";
+const AGENT_SAVE_CONDITION = 'an agent save needs If-Match: "<etag>" of the version it read';
+const AGENT_SAVE_SUMMARY = "summary: an agent save needs X-Pipeline-Summary";
+const AGENT_SAVE_KEYS = "an agent save may change only stage_notes";
+
+// A signed-in person, or a bound host on a project scope, saves against the exact version they
+// read. A host save needs If-Match and a summary, may change only stage_notes, is capped per
+// scope per day, and is recorded as
+// "agent" with the host id. Every saved version is also kept create-only under pipeline-history/,
+// so nothing is ever lost or rewritten.
 async function pipelinePut(request, env, principal, scope) {
-  if (principal.kind !== "user")
+  const host = principal.kind === "user" ? null : await boundHost(env, principal);
+  if (principal.kind !== "user" && !host)
     return reply("pipeline configuration is saved only by a signed-in person", 403);
   const cond = strictCondition(request, "pipeline");
   if (cond instanceof Response) return cond;
+  if (host && scope === "global") return reply(AGENT_SAVE_GLOBAL, 403);
+  if (host && !cond.has("If-Match")) return reply(AGENT_SAVE_CONDITION, 428);
   if (
     !/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(
       request.headers.get("Content-Type") || "",
@@ -1138,10 +1149,27 @@ async function pipelinePut(request, env, principal, scope) {
       return reply(`${key}: set only in the all-projects scope`, 400);
   const summary = readSummary(request, "X-Pipeline-Summary");
   if (summary instanceof Response) return summary;
+  if (host && !summary) return reply(AGENT_SAVE_SUMMARY, 400);
   const current = await env.BUCKET.head(pipelineKey(scope));
   if (cond.has("If-Match") ? current?.httpEtag !== cond.get("If-Match") : current)
     return reply("precondition failed", 412);
-  return pipelineStore(env, scope, bytes, current, cond, { saved_by: principal.email, summary });
+  if (!host)
+    return pipelineStore(env, scope, bytes, current, cond, { saved_by: principal.email, summary });
+  // F11: a host may change only stage_notes; every other key must match the version it read.
+  const outside = (d) => canonicalJson({ ...d, stage_notes: null });
+  const stored = JSON.parse(await (await env.BUCKET.get(pipelineKey(scope))).text());
+  if (outside(doc) !== outside(stored)) return reply(AGENT_SAVE_KEYS, 403);
+  const since = Date.now() - DAY_MS;
+  const recent = (await listVersions(env, `pipeline-history/${scope}/`, pipelineKey(scope))).filter(
+    (v) => v.saved_by === "agent" && Date.parse(v.saved_at) > since,
+  );
+  if (recent.length >= RETRO_EDITS_PER_DAY)
+    return reply(`agent save cap: ${RETRO_EDITS_PER_DAY} per scope per day`, 429);
+  return pipelineStore(env, scope, bytes, current, cond, {
+    saved_by: "agent",
+    summary,
+    host: host.id,
+  });
 }
 
 // Writes bytes as the next version of scope, conditional on cond, and copies it create-only
@@ -1545,16 +1573,26 @@ async function fileProposalPost(env, host, body) {
   );
 }
 
-// Every open proposal, oldest first. A stage-note proposal carries `current`, the stage note
-// stored now; a file proposal is as stored.
+// Every open proposal, oldest first. A stage-note proposal carries current, the stage note
+// stored now; a file proposal carries context, the lines around its find in the file stored now,
+// or null when find no longer matches once.
 async function pipelineProposalsGet(env, principal) {
   if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
   const obj = await env.BUCKET.get(PROPOSALS_KEY);
   const proposals = obj ? JSON.parse(await obj.text()).proposals : [];
   proposals.sort((a, b) => a.proposed_at.localeCompare(b.proposed_at));
   const notes = {};
+  const files = {};
   for (const p of proposals) {
-    if (p.kind === "file") continue;
+    if (p.kind === "file") {
+      if (!(p.file in files)) {
+        const [slug, name] = p.file.split("/");
+        const stored = await env.BUCKET.get(projectFileKey(slug, name));
+        files[p.file] = stored ? await stored.text() : "";
+      }
+      p.context = proposalContext(files[p.file], p.find);
+      continue;
+    }
     if (!(p.scope in notes)) {
       const stored = await env.BUCKET.get(pipelineKey(p.scope));
       try {
@@ -1700,6 +1738,22 @@ async function pipelineHistoryVersion(env, scope, version) {
   return current && pipelineVersion(current) === version
     ? pipelineReply(current, version)
     : notFound();
+}
+
+const PROPOSAL_CONTEXT_LINES = 3;
+
+// Up to PROPOSAL_CONTEXT_LINES whole lines of text on each side of find's one match, as
+// {before, after}, or null when find does not match exactly once.
+function proposalContext(text, find) {
+  const start = text.indexOf(find);
+  if (start < 0 || text.indexOf(find, start + 1) >= 0) return null;
+  const end = start + find.length;
+  let from = start && text.lastIndexOf("\n", start - 1) + 1;
+  for (let n = 0; n < PROPOSAL_CONTEXT_LINES && from > 0; n++)
+    from = from === 1 ? 0 : text.lastIndexOf("\n", from - 2) + 1;
+  let to = text.indexOf("\n", find.endsWith("\n") ? end - 1 : end);
+  for (let n = 0; n < PROPOSAL_CONTEXT_LINES && to >= 0; n++) to = text.indexOf("\n", to + 1);
+  return { before: text.slice(from, start), after: text.slice(end, to < 0 ? text.length : to) };
 }
 
 // One find-and-replace in a project file's text: {start, next}, or the Response that refuses it.

@@ -129,13 +129,15 @@ pub(super) fn notice_send_pass(
             continue;
         };
         let Some(tag) = own_claim_tag(home, j, device, &agent) else {
-            outln!(
-                io,
-                "skip {kind} {id} {project}: agent {agent} does not hold the claim on {device}"
-            );
+            if j.get("claim").and_then(|c| get_str(c, "device")) == Some(device) {
+                outln!(
+                    io,
+                    "skip {kind} {id} {project}: agent {agent} does not hold the claim on {device}"
+                );
+            }
             continue;
         };
-        let agent = match ready_agent(j, statuses) {
+        let agent = match ready_agent(home, j, statuses) {
             Ok(Some((agent, _))) => agent,
             Ok(None) => continue,
             Err(why) => {
