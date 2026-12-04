@@ -2458,6 +2458,19 @@ fn touched_protected(paths: &[String]) -> Vec<String> {
     hit
 }
 
+/// The first rule that shows a person sees the change: decision.md's Visible change heading, then the first changed file that matches a visible glob.
+fn visible_hit(decision_text: &str, changed: &[String], globs: &[String]) -> Option<String> {
+    if VISIBLE_CHANGE.search(decision_text).is_some() {
+        return Some("decision.md names a visible change".into());
+    }
+    changed.iter().find_map(|path| {
+        globs
+            .iter()
+            .find(|g| fnmatch(path, g))
+            .map(|glob| format!("{path} matches {glob}"))
+    })
+}
+
 /// (visible, reason): whether a round changes something a person sees, and the first rule that decided it.
 fn plan_reason(
     spec_text: &str,
@@ -2474,13 +2487,8 @@ fn plan_reason(
             "spec.md has a visual-evidence acceptance criterion".into(),
         );
     }
-    if VISIBLE_CHANGE.search(decision_text).is_some() {
-        return (true, "decision.md names a visible change".into());
-    }
-    for path in changed {
-        if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
-            return (true, format!("{path} matches {glob}"));
-        }
+    if let Some(r) = visible_hit(decision_text, changed, globs) {
+        return (true, r);
     }
     (
         false,
@@ -2905,13 +2913,8 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
     };
     let protected = branch.as_deref().map(touched_protected);
     let (visible, reason) = if let Some(fixed) = &fixed {
-        let hit = fixed
-            .iter()
-            .find_map(|p| globs.iter().find(|g| fnmatch(p, g)).map(|g| (p, g)));
-        if VISIBLE_CHANGE.search(&decision_text).is_some() {
-            (true, "decision.md names a visible change".to_string())
-        } else if let Some((p, g)) = hit {
-            (true, format!("{p} matches {g}"))
+        if let Some(r) = visible_hit(&decision_text, fixed, &globs) {
+            (true, r)
         } else {
             (
                 false,
@@ -3125,13 +3128,8 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
         } else {
             String::new()
         };
-        if VISIBLE_CHANGE.search(&decision_text).is_some() {
-            return Err(refuse("decision.md names a visible change".into()));
-        }
-        for path in &changed {
-            if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
-                return Err(refuse(format!("{path} matches {glob}")));
-            }
+        if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
+            return Err(refuse(r));
         }
         format!(
             "none of the {} files changed {since} matches a visible-file glob",
@@ -5728,6 +5726,21 @@ mod tests {
     }
 
     #[test]
+    fn visible_hit_prefers_decision_then_first_glob() {
+        let globs = vec!["*.css".to_string(), "*.html".to_string()];
+        let files = vec!["a.rs".to_string(), "b.html".to_string()];
+        assert_eq!(
+            visible_hit("## Visible change\n", &files, &globs).as_deref(),
+            Some("decision.md names a visible change")
+        );
+        assert_eq!(
+            visible_hit("", &files, &globs).as_deref(),
+            Some("b.html matches *.html")
+        );
+        assert_eq!(visible_hit("", &files[..1], &globs), None);
+    }
+
+    #[test]
     fn median_matches_statistics() {
         assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
         assert_eq!(median(&mut [4.0, 1.0, 2.0, 3.0]), 2.5);
@@ -7516,6 +7529,59 @@ mod tests {
                 refused(&f, "security", json!([round_1()]), 4),
                 format!("{JOB} has no rounds entry 2 on the board. Nothing was written.")
             );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn ui_carries_a_skipped_verdict() {
+            let (f, head) = setup("carry-ui-skipped");
+            f.commit(&["src/csv.rs"]);
+            let (code, out, err, puts) = run(&f, "ui", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            let reason = format!("none of the 1 files changed since head {head} from round-1/review-plan.json matches a visible-file glob");
+            assert_eq!(loads(&out).unwrap()["verdict"], "SKIPPED");
+            assert_eq!(
+                fs::read_to_string(target(&f, "ui")).unwrap(),
+                format!("VERDICT: SKIPPED\n\nCarried by factory carry from round 1: {reason}.\n\nfactory review-plan skipped this review: none.\n")
+            );
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["ui"], "SKIPPED");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_missing_source_file() {
+            let (f, _) = setup("carry-no-source");
+            fs::remove_file(f.folder.join("round-1/review-security.md")).unwrap();
+            assert!(refused(&f, "security", json!([round_1(), round_2()]), 4)
+                .ends_with("round-1/review-security.md is missing. Nothing was written."));
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_an_earlier_plan_head() {
+            let (f, _) = setup("carry-no-head");
+            fs::remove_file(f.folder.join("round-1/review-plan.json")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "no round below 2 has a review-plan.json head. Rerun security. Nothing was written."
+            );
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_a_worktree() {
+            let (f, _) = setup("carry-no-worktree");
+            fs::rename(&f.wt, f.home.join("moved-worktree")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                format!(
+                    "there is no worktree at {}. Rerun security. Nothing was written.",
+                    f.wt.display()
+                )
+            );
+            assert!(!f.folder.join("round-2").exists());
         }
     }
 
