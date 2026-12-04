@@ -3782,7 +3782,7 @@ async function auditFlagsKeyed(rows) {
   return rows;
 }
 
-// Every poll rereads the index, so the Inbox lists new high rows; only opening Retros resets its pager.
+// Every poll rereads the index, so the Inbox lists new high rows; a failed poll keeps the last rows.
 // A read answers only while auditFlagsRead still holds its number, so it never undoes a later acknowledge.
 async function refreshAuditFlags() {
   const read = ++auditFlagsRead;
@@ -3794,6 +3794,7 @@ async function refreshAuditFlags() {
     else rows = await auditFlagsKeyed((await r.json()).rows);
   } catch { failed = true; }
   if (read !== auditFlagsRead) return;
+  if (failed) rows = auditFlags;
   const same = failed === auditFlagsFailed && JSON.stringify(rows) === JSON.stringify(auditFlags);
   auditFlags = rows;
   auditFlagsFailed = failed;
@@ -3830,7 +3831,8 @@ function renderAuditFlags() {
   const plural = (n, one, many) => n + (n === 1 ? one : many);
   const note = hidden ? ' ' + plural(hidden, ' acknowledged call ', ' acknowledged calls ') + (showAcked ? 'shown.' : 'hidden.') : '';
   $('audit-flags-show-acked').parentElement.parentElement.hidden = !hidden;
-  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
+  $('audit-flags-status').textContent = auditFlagsFailed && all.length ? 'Could not refresh red flags. Showing the last loaded list until the next refresh.' + note
+    : auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
     : auditFlags === null ? 'Loading red flags\u2026'
     : !all.length ? 'No flagged tool calls yet. Each audit push adds its job\'s flagged calls here.'
     : !open.length ? 'No open flagged calls.' + note
@@ -3942,6 +3944,7 @@ async function auditFlagsAck(row, ack, button) {
   try {
     auditFlags = await sendAuditFlagAck(row, ack);
     auditFlagsRead++;
+    auditFlagsFailed = false;
     renderAuditFlags();
     renderInboxPage();
     const box = $('audit-flags-show-acked');
@@ -4322,7 +4325,7 @@ function renderInboxPage() {
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
       : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
-      : auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
+      : auditFlagsFailed ? (auditFlags?.length ? 'Could not refresh red flags, so red flag rows may be out of date.' : 'Could not load red flags. They show again on the next refresh.')
       : items.length ? '' : 'Nothing is waiting on you.');
   const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
@@ -4608,6 +4611,7 @@ async function inboxFlagAck(key, button) {
   try {
     auditFlags = await sendAuditFlagAck(row, true);
     auditFlagsRead++;
+    auditFlagsFailed = false;
     renderAuditFlags();
     message = 'Acknowledged the ' + row.flags.join(', ') + ' call in ' + row.job + '. Retros lists it under Show acknowledged.';
   } catch (x) {
