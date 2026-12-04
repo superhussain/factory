@@ -9181,6 +9181,32 @@ mod babysit_test {
     }
 
     #[test]
+    fn test_an_unclaimed_linked_agent_gets_a_new_babysit_session() {
+        let fx = setup();
+        let p = linked(
+            &fx,
+            agents(&[("synthetic-agent", "idle")]),
+            true,
+            "synthetic-server",
+        );
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job("042-sample-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched babysit 042-sample-export alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
     fn test_a_sent_babysit_copies_the_agents_route() {
         let fx = setup();
         let _p = linked(
@@ -13308,6 +13334,26 @@ mod approved_send_test {
     }
 
     #[test]
+    fn approved_send_unclaimed_no_marker_launches() {
+        let (fx, p) = setup("idle", json!({}));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job(APPROVED)["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched {APPROVED} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
     fn approved_send_unclaimed_running_launches() {
         let (fx, p) = setup("running", json!({}));
         let (code, out, err) = fx.pickup(&["--dry-run"]);
@@ -14461,5 +14507,51 @@ mod one_launch_send_test {
         );
         assert!(p.sent().is_empty() && fx.launched().is_empty());
         assert!(fx.job(ID).get("claim").is_none());
+    }
+
+    #[test]
+    fn one_launch_send_unclaimed_launches() {
+        let (fx, p) = setup(
+            "idle",
+            resolving(
+                ID,
+                "alpha",
+                json!({"action": "rework", "note": "Keep the CSV header order."}),
+                linked(),
+            ),
+        );
+        let (code, out, _) = fx.pickup(&["--dry-run"]);
+        assert_eq!(code, 0);
+        assert!(
+            out.starts_with(&format!("would launch resolve {ID} alpha on primary")),
+            "{out}"
+        );
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job(ID)["claim"]["session"].as_str().unwrap().to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched resolve {ID} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
+        drop(fx);
+        let (fx, p) = setup("idle", denied("007-csv-export", "alpha", linked()));
+        let (code, out, err) = fx.pickup(&[]);
+        let tag = fx.job("007-csv-export")["claim"]["session"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched deny notes 007-csv-export alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert!(p.sent().is_empty());
     }
 }
