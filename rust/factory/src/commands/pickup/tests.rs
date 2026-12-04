@@ -2807,6 +2807,7 @@ mod priority_test {
             );
         }
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         (fx, p)
     }
 
@@ -3026,6 +3027,7 @@ mod idle_watch_test {
             effective("alpha", Some(json!({"pickup": on()})), None),
         );
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         fx.set_fakes(|f| f.paseo_run = Some(Rc::new(|_| (0, String::new()))));
         (fx, p)
     }
@@ -3118,6 +3120,7 @@ mod idle_watch_test {
     #[test]
     fn test_one_prompt_per_agent_lists_every_job() {
         let (fx, p) = setup();
+        fx.claim_marker("043-sample-import", "synthetic-agent");
         let job = |id: &str| {
             json!({"id": id, "stage": "build", "project": "alpha", "updated": "2026-01-01T10:00:00Z",
                 "claim": {"device": DEVICE, "session": "a1b2c3", "since": "2026-01-01T10:00:00Z"},
@@ -9451,6 +9454,7 @@ mod permission_guard_test {
         let fx = Fx::new();
         alpha_on(&fx);
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let waits = Rc::new(RefCell::new(Some(false)));
         let w = waits.clone();
         fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(move |_| *w.borrow())));
