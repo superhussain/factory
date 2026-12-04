@@ -294,6 +294,7 @@ fn run(home: &Path) -> Res<()> {
             }
         },
     );
+    fast.stop();
     fast.wait();
     mirror::unlisten(&home);
     if let Some(syncer) = syncer {
@@ -1688,8 +1689,8 @@ mod tests {
         );
     }
 
-    /// A board.json frame starts the fast lane at once while a pass still runs; a backlog.md frame
-    /// starts none.
+    /// A board.json frame starts the fast lane at once while a pass still runs. A backlog.md frame
+    /// is checked alone first and starts none.
     #[test]
     fn fast_lane_runs_while_a_pass_runs() {
         let (origin, _, sockets) = held();
@@ -1719,6 +1720,7 @@ mod tests {
                 seen.push(reason.to_string());
                 let mut socket = sockets.recv().unwrap();
                 send(&mut socket, BACKLOG);
+                assert!(runs.recv_timeout(Duration::from_millis(500)).is_err());
                 send(&mut socket, BOARD);
                 runs.recv_timeout(Duration::from_secs(5)).unwrap();
                 assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
