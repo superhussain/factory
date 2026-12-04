@@ -2807,6 +2807,7 @@ mod priority_test {
             );
         }
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         (fx, p)
     }
 
@@ -2960,6 +2961,19 @@ mod priority_test {
     }
 
     #[test]
+    fn test_an_unclaimed_agent_is_not_priority_nudged() {
+        let (fx, p) = setup();
+        export(&fx, json!({}));
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export: agent synthetic-agent is unclaimed\nhost {DEVICE}: would launch 0\n"), ""));
+        assert!(p.sent().is_empty());
+        assert!(fx.job("042-sample-export")["priority"]
+            .get("nudged")
+            .is_none());
+    }
+
+    #[test]
     fn test_a_changed_priority_is_not_stamped() {
         let (fx, _p) = setup();
         export(&fx, json!({}));
@@ -3026,6 +3040,7 @@ mod idle_watch_test {
             effective("alpha", Some(json!({"pickup": on()})), None),
         );
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         fx.set_fakes(|f| f.paseo_run = Some(Rc::new(|_| (0, String::new()))));
         (fx, p)
     }
@@ -3075,6 +3090,18 @@ mod idle_watch_test {
     }
 
     #[test]
+    fn test_an_unclaimed_agent_gets_no_idle_nudge() {
+        let (fx, p) = setup();
+        export_job(&fx, json!({}));
+        fx.pickup(&[]);
+        age(&fx, &["since"]);
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert!(p.sent().is_empty());
+        assert!(watch(&fx)["042-sample-export"].get("nudged").is_none());
+    }
+
+    #[test]
     fn test_first_idle_run_records_only() {
         let (fx, p) = setup();
         export_job(&fx, json!({}));
@@ -3118,6 +3145,7 @@ mod idle_watch_test {
     #[test]
     fn test_one_prompt_per_agent_lists_every_job() {
         let (fx, p) = setup();
+        fx.claim_marker("043-sample-import", "synthetic-agent");
         let job = |id: &str| {
             json!({"id": id, "stage": "build", "project": "alpha", "updated": "2026-01-01T10:00:00Z",
                 "claim": {"device": DEVICE, "session": "a1b2c3", "since": "2026-01-01T10:00:00Z"},
@@ -9451,6 +9479,7 @@ mod permission_guard_test {
         let fx = Fx::new();
         alpha_on(&fx);
         let p = Paseo::install(&fx, agents(&[("synthetic-agent", "idle")]));
+        fx.claim_marker("042-sample-export", "synthetic-agent");
         let waits = Rc::new(RefCell::new(Some(false)));
         let w = waits.clone();
         fx.set_fakes(|f| f.awaits_permission = Some(Rc::new(move |_| *w.borrow())));
