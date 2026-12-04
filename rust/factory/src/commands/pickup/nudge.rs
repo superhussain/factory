@@ -183,7 +183,10 @@ fn idle_finished(
             continue;
         };
         let repo = format!("{}/{}", &m[1], &m[2]).to_lowercase();
-        if project_repo(home, get_str(j, "project").unwrap(), &mut repos)? != repo {
+        if !crate::commands::checks::same_owner(
+            &project_repo(home, get_str(j, "project").unwrap(), &mut repos)?,
+            &repo,
+        ) {
             continue;
         }
         let entry = (j.clone(), m[3].parse().unwrap());

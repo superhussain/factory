@@ -3230,6 +3230,23 @@ mod idle_watch_test {
     }
 
     #[test]
+    fn test_merged_pr_in_a_same_owner_repo_syncs_when_idle() {
+        let (fx, _p) = setup();
+        github(&fx, &[(7, "MERGED")]);
+        export_job(&fx, json!({"pr": "https://github.com/sample/beta/pull/7"}));
+        fx.pickup(&[]);
+        age(&fx, &["since"]);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                "synced idle 042-sample-export alpha: merged on GitHub\n",
+                ""
+            )
+        );
+    }
+
+    #[test]
     fn test_closed_pr_queues_a_close() {
         let (fx, p) = setup();
         github(&fx, &[(7, "CLOSED")]);
@@ -8461,7 +8478,7 @@ mod pr_sync_test {
             sample_import(json!({"close": {"reason": "Duplicate", "at": "2026-01-02T12:00:00Z"}})),
             export(json!({"id": "045-sample-rider", "pr": "https://github.com/sample/alpha/pull/9", "refs": [{"id": "042-sample-export", "kind": "batched-into"}]})),
             export(json!({"id": "046-sample-delta", "project": "delta", "pr": "https://github.com/sample/alpha/pull/10"})),
-            export(json!({"id": "047-sample-other", "pr": "https://github.com/sample/other/pull/11"}))]));
+            export(json!({"id": "047-sample-other", "pr": "https://github.com/elsewhere/other/pull/11"}))]));
         let (code, out, err) = ps.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert_eq!(
@@ -8475,6 +8492,20 @@ mod pr_sync_test {
         );
         assert!(ps.reads.borrow().is_empty());
         assert!(ps.puts().is_empty());
+    }
+
+    #[test]
+    fn test_syncs_a_pr_in_a_same_owner_repo() {
+        let ps = setup();
+        *ps.states.borrow_mut() = BTreeMap::from([(7, "MERGED")]);
+        ps.jobs(json!([export(
+            json!({"pr": "https://github.com/sample/beta/pull/7"})
+        )]));
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(0, "synced 042-sample-export alpha: merged on GitHub\n", "")
+        );
+        assert_eq!(*ps.reads.borrow(), [("sample/beta".to_string(), vec![7])]);
     }
 }
 

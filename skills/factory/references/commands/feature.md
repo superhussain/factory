@@ -72,7 +72,9 @@ feature.
    all-`pending` entry to `rounds`. Before spawning anyone, run
    `"$RUNTIME" review-plan "$SLUG/<id>" <N>` and run
    `"$RUNTIME" verdict "$SLUG/<id>" <N> <r> SKIPPED` for each reviewer `<r>` in its
-   `skipped` list. Its `protected` list stays in `round-N/review-plan.json` for the
+   `skipped` list. Then for ux or ui in its `run` list whose round N-1 review starts
+   `VERDICT: PASS`, run `"$RUNTIME" carry "$SLUG/<id>" <N> <r>`. On exit 0, do not
+   spawn it. Its `protected` list stays in `round-N/review-plan.json` for the
    approver. Spawn only the reviewers in its
    `run` list, from `factory-review-security`, `factory-review-ux`,
    `factory-review-ui`, and `factory-review-code`, each with the pointer to its own
@@ -121,10 +123,12 @@ feature.
    starting a review round.
    If the builder only disputed findings and the branch head didn't move (same
    `git rev-parse factory/<id>` before and after its reply), round N+1
-   re-runs only the reviewers that asked for changes. Copy the others' review files
-   into the new round folder and keep their verdict in the new board entry (PASS stays
-   `PASS` and SKIPPED stays `SKIPPED`); only the re-run reviewers start `pending`.
-   A disputed-only round skips `review-plan`; the copied files carry their verdicts.
+   re-runs only the reviewers that asked for changes. Create `round-<N+1>/`, append
+   its all-`pending` entry, then run `"$RUNTIME" carry "$SLUG/<id>" <N+1> <r>` for
+   each reviewer that did not ask for changes. It copies the review with an audit line
+   and records its verdict. Never copy a review file or write a verdict by hand. When
+   `carry` exits non-zero, spawn that reviewer too. A disputed-only round skips
+   `review-plan`.
 6. Every verdict PASS or SKIPPED: set stage `approve` and spawn `factory-approver`
    with `Rounds left: <n>`, the review rounds this build cycle still allows, or 0 when the approver already
    returned CHANGES this cycle. It writes `decision.md`.
