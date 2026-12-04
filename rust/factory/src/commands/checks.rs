@@ -208,27 +208,36 @@ fn project_meta(home: &Path, slug: &str) -> Res<Vec<(String, String)>> {
         .0)
 }
 
+/// Whether two owner/name repos share an owner, case-insensitive. An empty owner never matches.
+pub(crate) fn same_owner(project_repo: &str, pr_repo: &str) -> bool {
+    let owner = |r: &str| r.split('/').next().unwrap_or("").to_lowercase();
+    let project = owner(project_repo);
+    !project.is_empty() && project == owner(pr_repo)
+}
+
 /// The job's PR URL from the board, after checking it is a pull request in the project file repo,
-/// or in its archive repo when archive is true.
-pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, archive: bool) -> Res<String> {
+/// or, when read_only is true, in its archive repo or another repo with the project repo's owner.
+pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, read_only: bool) -> Res<String> {
     let data = read_board(home)?;
     let pr = match find_job(&data, job_id).and_then(|j| j.get("pr")) {
         Some(Value::String(pr)) if !pr.is_empty() => pr.clone(),
         _ => return Err(fail(format!("{job_id} has no pr on the board"), 4)),
     };
     let meta = project_meta(home, slug)?;
-    let archive_repo = if archive {
+    let project_repo = fm_get(&meta, "repo").unwrap_or("");
+    let archive_repo = if read_only {
         fm_get(&meta, "archive").unwrap_or("")
     } else {
         ""
     };
-    let repos: Vec<&str> = [fm_get(&meta, "repo").unwrap_or(""), archive_repo]
+    let repos: Vec<&str> = [project_repo, archive_repo]
         .into_iter()
         .filter(|r| !r.is_empty())
         .collect();
     let found = GH_PR.fullmatch(&pr).is_some_and(|m| {
         let repo = m.get(1).unwrap().as_str().to_lowercase();
         repos.iter().any(|r| r.to_lowercase() == repo)
+            || (read_only && same_owner(project_repo, &repo))
     });
     if !found {
         let names = if repos.is_empty() {
@@ -804,15 +813,11 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
     checked_head_write(&home, &job_id, &sha)
 }
 
-/// The branch a job's PR should target: the project base, or the archive repo's default branch for an archive PR.
+/// The branch a job's PR should target: the project base, or the PR repo's default branch for a PR
+/// outside the project repo.
 pub(crate) fn pr_base(h: &mut dyn Host, meta: &[(String, String)], pr: &str) -> Res<String> {
     let repo = GH_PR.fullmatch(pr).unwrap()[1].to_string();
-    let archive = fm_get(meta, "archive").unwrap_or("");
-    let lower = repo.to_lowercase();
-    if archive.is_empty()
-        || lower != archive.to_lowercase()
-        || lower == fm_get(meta, "repo").unwrap_or("").to_lowercase()
-    {
+    if repo.to_lowercase() == fm_get(meta, "repo").unwrap_or("").to_lowercase() {
         return Ok(fm_get(meta, "base")
             .filter(|b| !b.is_empty())
             .unwrap_or("main")
@@ -2226,6 +2231,13 @@ pub(crate) fn close_stacked_prs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_owner_compares_owners_only() {
+        assert!(same_owner("Example/Web", "example/api"));
+        assert!(!same_owner("example/web", "other/web"));
+        assert!(!same_owner("", "example/web"));
+    }
 
     #[cfg(unix)]
     #[test]
