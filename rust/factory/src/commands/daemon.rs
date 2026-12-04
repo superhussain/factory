@@ -1455,46 +1455,55 @@ mod tests {
     /// While the same agents keep running, the gap between reads doubles up to agent_poll_max.
     #[test]
     fn agent_reads_back_off_while_nothing_changes() {
-        let origin = quiet();
+        let (origin, _, sockets) = held();
         let home = home("agent-backoff", &origin);
         let t = Timing {
             fallback: Duration::from_millis(1000),
-            ..TEST
+            ..DRIVEN
         };
-        let reads = std::cell::Cell::new(0);
-        let agents = || {
-            reads.set(reads.get() + 1);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = reads.clone();
+        let agents = move || {
+            counted.fetch_add(1, Ordering::SeqCst);
             Some(vec!["a1".to_string()])
         };
-        let seen = run_with(&home, &origin, 2, &t, &agents, &[]);
-        assert_eq!(seen, ["connect", "fallback"]);
+        let (d, serving) = drive(&home, &origin, 2, t, None, None, agents, &[]);
+        let _socket = sockets.recv().unwrap();
+        d.advance_until("pickup pass (connect)");
+        d.advance_until("pickup pass (fallback)");
+        assert_eq!(serving.join().unwrap(), ["connect", "fallback"]);
         // Reads at 0, 50, 150, 350 ms, then every 200 ms: about 8 in 1 s, not 20.
-        assert!((5..=10).contains(&reads.get()), "{}", reads.get());
+        let reads = reads.load(Ordering::SeqCst);
+        assert!((5..=10).contains(&reads), "{reads}");
     }
 
     /// A paseo ls that keeps failing backs off the same way, so a broken paseo is not run every
     /// agent_poll.
     #[test]
     fn failed_agent_reads_back_off() {
-        let origin = quiet();
+        let (origin, _, sockets) = held();
         let home = home("agent-fails", &origin);
         let t = Timing {
             fallback: Duration::from_millis(1000),
-            ..TEST
+            ..DRIVEN
         };
-        let reads = std::cell::Cell::new(0);
-        let agents = || {
-            reads.set(reads.get() + 1);
-            if reads.get() == 1 {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = reads.clone();
+        let agents = move || {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
                 Some(vec!["a1".to_string()])
             } else {
                 None
             }
         };
-        let seen = run_with(&home, &origin, 2, &t, &agents, &[]);
-        assert_eq!(seen, ["connect", "fallback"]);
+        let (d, serving) = drive(&home, &origin, 2, t, None, None, agents, &[]);
+        let _socket = sockets.recv().unwrap();
+        d.advance_until("pickup pass (connect)");
+        d.advance_until("pickup pass (fallback)");
+        assert_eq!(serving.join().unwrap(), ["connect", "fallback"]);
         // Reads at 0, 50, 150, 350 ms, then every 200 ms: about 8 in 1 s, not 20.
-        assert!((5..=10).contains(&reads.get()), "{}", reads.get());
+        let reads = reads.load(Ordering::SeqCst);
+        assert!((5..=10).contains(&reads), "{reads}");
     }
 
     /// With no socket, a fallback pass runs at start and then every fallback.
@@ -2193,7 +2202,7 @@ mod tests {
         serve(
             &host_url(&origin),
             &headers,
-            &TEST,
+            &DRIVEN,
             &home.join(".env"),
             None,
             None,

@@ -14316,7 +14316,7 @@ mod notice_send_test {
             let mut job = linked(steered());
             job["claim"]["device"] = json!("other-host");
             let (fx, p) = setup("idle", job);
-            assert_eq!(fx.pickup(&[]), out_err(0, &not_held, ""));
+            assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
             assert!(p.sent().is_empty());
         }
         {
@@ -14476,6 +14476,20 @@ mod one_launch_send_test {
             let (code, out, _) = fx.pickup(&[]);
             assert_eq!(code, 0);
             assert!(out.starts_with("no route: "), "{out}");
+            assert!(fx.launched().is_empty());
+            assert!(fx.job("007-csv-export").get("claim").is_none());
+        }
+        {
+            let (fx, p) = setup("closed", denied("007-csv-export", "alpha", linked()));
+            *p.send_ok.borrow_mut() = false;
+            fx.set_fakes(|f| {
+                f.route_launcher = Some(Rc::new(|_, _| {
+                    Err(fail("no launcher for route primary in launchers.json", 2))
+                }))
+            });
+            let (code, _, err) = fx.pickup(&[]);
+            assert_eq!(code, 2);
+            assert!(err.contains("no launcher for route primary"), "{err}");
             assert!(fx.launched().is_empty());
             assert!(fx.job("007-csv-export").get("claim").is_none());
         }

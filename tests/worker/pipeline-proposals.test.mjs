@@ -39,6 +39,8 @@ const FILE_PROPOSAL = {
 };
 const FILE_ID = "20261203T090000Z-d4e5f6-0";
 const NOTES = "project-documents/sample/notes.md";
+const SAMPLE_NOTES =
+  "# Sample notes\n\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n- Run pnpm test.\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n\n## Release\n";
 const json = { "Content-Type": "application/json" };
 
 async function setup({ autonomy = RUNNING } = {}) {
@@ -557,7 +559,35 @@ test("a bound host's file proposal is stored as the running example and writes n
   const stored = JSON.parse(s.bucket.objects.get("pipeline-proposals.json").bytes);
   assert.deepEqual(stored, { schema: 1, proposals: [record] });
   assert.equal(s.bucket.objects.get(NOTES).customMetadata.version, "1");
-  assert.deepEqual(await s.list(), { proposals: [record] });
+  assert.deepEqual(await s.list(), {
+    proposals: [{ ...record, context: { before: "", after: "\n" } }],
+  });
+});
+
+test("the list carries the lines around a file proposal's find", async () => {
+  const s = await setup();
+  await s.bucket.put(NOTES, SAMPLE_NOTES);
+  await s.proposeFile();
+  assert.deepEqual((await s.list()).proposals[0].context, {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  });
+  await s.bucket.put(NOTES, "- Run pnpm test.\n- Run pnpm test.\n");
+  assert.equal((await s.list()).proposals[0].context, null);
+});
+
+test("file proposal context keeps leading empty lines and stops 3 lines after a find ending in a newline", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  await s.bucket.put(NOTES, "\n\n- Run pnpm test.\nZ\n");
+  assert.deepEqual((await s.list()).proposals[0].context, { before: "\n\n", after: "\nZ\n" });
+  const t = await setup();
+  await t.proposeFile({ find: "- Run pnpm test.\n" });
+  await t.bucket.put(NOTES, SAMPLE_NOTES);
+  assert.deepEqual((await t.list()).proposals[0].context, {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  });
 });
 
 test("the same file, find and replace answers added false and stores nothing", async () => {
