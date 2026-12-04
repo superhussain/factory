@@ -1118,10 +1118,10 @@ async function pipelinePut(request, env, principal, scope) {
   const host = principal.kind === "user" ? null : await boundHost(env, principal);
   if (principal.kind !== "user" && !host)
     return reply("pipeline configuration is saved only by a signed-in person", 403);
+  if (host && scope === "global") return reply(AGENT_SAVE_GLOBAL, 403);
+  if (host && request.headers.get("If-Match") === null) return reply(AGENT_SAVE_CONDITION, 428);
   const cond = strictCondition(request, "pipeline");
   if (cond instanceof Response) return cond;
-  if (host && scope === "global") return reply(AGENT_SAVE_GLOBAL, 403);
-  if (host && !cond.has("If-Match")) return reply(AGENT_SAVE_CONDITION, 428);
   if (
     !/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(
       request.headers.get("Content-Type") || "",
