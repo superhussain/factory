@@ -2961,6 +2961,19 @@ mod priority_test {
     }
 
     #[test]
+    fn test_an_unclaimed_agent_is_not_priority_nudged() {
+        let (fx, p) = setup();
+        export(&fx, json!({}));
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export: agent synthetic-agent is unclaimed\nhost {DEVICE}: would launch 0\n"), ""));
+        assert!(p.sent().is_empty());
+        assert!(fx.job("042-sample-export")["priority"]
+            .get("nudged")
+            .is_none());
+    }
+
+    #[test]
     fn test_a_changed_priority_is_not_stamped() {
         let (fx, _p) = setup();
         export(&fx, json!({}));
@@ -3074,6 +3087,18 @@ mod idle_watch_test {
             out_err(0, &format!("nudged idle {LINE2}\n"), "")
         );
         p.sent.borrow_mut().clear();
+    }
+
+    #[test]
+    fn test_an_unclaimed_agent_gets_no_idle_nudge() {
+        let (fx, p) = setup();
+        export_job(&fx, json!({}));
+        fx.pickup(&[]);
+        age(&fx, &["since"]);
+        fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert!(p.sent().is_empty());
+        assert!(watch(&fx)["042-sample-export"].get("nudged").is_none());
     }
 
     #[test]
