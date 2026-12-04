@@ -1,14 +1,21 @@
 //! The build-landed command: hold the job, read the latest build.md run line, push the branch
 //! and the job folder.
 
+use std::path::Path;
+
+use serde_json::Value;
+
 use crate::cli::Call;
 use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
 use crate::commands::claims::hold_target;
 use crate::commands::sync::push_target;
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::{is_link, read_text};
+use crate::shared::home::device_name;
+use crate::shared::http::api;
 use crate::shared::proc::{git, origin_git};
 use crate::shared::project::{r2_target, safe_job_folder};
+use crate::shared::pyjson::loads;
 
 pub fn build_landed(call: &Call) -> Res<()> {
     let target = call.args[0].as_str();
@@ -67,7 +74,31 @@ pub fn build_landed(call: &Call) -> Res<()> {
     if line.starts_with("BLOCKED:") {
         println!("blocked: act on the {run} line as feature.md step 3 and execution.md say; start no pre-review");
     } else if line.starts_with("BLOCKED-ENV:") {
-        println!("blocked: act on the {run} line as feature.md step 3 says; start no pre-review");
+        let (kind, name) = env_block(&line).unwrap();
+        let block = format!("{kind}: {name}");
+        if kind != "tool" && kind != "service" {
+            println!(
+                "blocked: act on the {run} line as feature.md step 3 says; start no pre-review"
+            );
+        } else {
+            let handoff = safe_job_folder(&home, &slug, &id)?.join("handoff.md");
+            let handoff_text = if is_link(&handoff).unwrap_or(true) {
+                String::new()
+            } else {
+                read_text(&handoff).unwrap_or_default()
+            };
+            let moved = moved_blocks(&handoff_text);
+            let device = device_name(&home);
+            let (pickup, hosts) = pickup_hosts(&home, &slug).unwrap_or_else(|why| {
+                eprintln!("env route: could not read pickup hosts: {why}");
+                (Vec::new(), Value::Array(Vec::new()))
+            });
+            match env_route(&block, &moved, &device, &pickup, &hosts) {
+                EnvRoute::Move(host) => println!("move: hand off to {host} for {block} as feature.md step 3 says; start no pre-review"),
+                EnvRoute::Moved => println!("needs-human: {block} already moved hosts once; act as feature.md step 3 says"),
+                EnvRoute::NoHost => println!("needs-human: no other pickup host is online for {block}; act as feature.md step 3 says"),
+            }
+        }
     } else {
         println!("run pre-review {target} in the background");
     }
@@ -102,10 +133,211 @@ pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
     Some((run, line.to_string()))
 }
 
+const ENV_KINDS: [&str; 4] = ["secret", "tool", "network", "service"];
+
+/// (kind, name) of a `BLOCKED-ENV:` line, or None for any other line. The kind is `unknown`
+/// unless it is in `ENV_KINDS`. The name is `unnamed` unless it looks like a plain identifier.
+pub(crate) fn env_block(line: &str) -> Option<(String, String)> {
+    let rest = line.strip_prefix("BLOCKED-ENV:")?;
+    let (kind, tail) = match rest.split_once(':') {
+        Some((k, t)) if ENV_KINDS.contains(&k.trim()) => (k.trim(), t),
+        Some((_, t)) => ("unknown", t),
+        None => ("unknown", rest),
+    };
+    let word: String = tail
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !matches!(c, '`' | '\'' | '"'))
+        .collect();
+    let name = word.split('=').next().unwrap_or("");
+    let plain = (1..=64).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    let mixed_run = name
+        .as_bytes()
+        .split(|b| !b.is_ascii_alphanumeric())
+        .any(|run| {
+            run.len() >= 16
+                && run.iter().any(u8::is_ascii_alphabetic)
+                && run.iter().any(u8::is_ascii_digit)
+        });
+    let name = if plain && !mixed_run { name } else { "unnamed" };
+    Some((kind.to_string(), name.to_string()))
+}
+
+/// The `<kind>: <name>` of each `Env move:` line in handoff.md.
+pub(crate) fn moved_blocks(handoff: &str) -> Vec<String> {
+    handoff
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Env move: "))
+        .map(|rest| rest.split(';').next().unwrap_or("").trim().to_string())
+        .collect()
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum EnvRoute {
+    Move(String),
+    Moved,
+    NoHost,
+}
+
+/// Where a `tool` or `service` block goes: another online pickup host, unless it already moved.
+pub(crate) fn env_route(
+    block: &str,
+    moved: &[String],
+    device: &str,
+    pickup: &[String],
+    hosts: &Value,
+) -> EnvRoute {
+    if moved.iter().any(|m| m == block) {
+        return EnvRoute::Moved;
+    }
+    hosts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|h| {
+            let id = h.get("id")?.as_str()?;
+            (pickup.iter().any(|p| p == id)
+                && id != device
+                && h.get("state").and_then(Value::as_str) == Some("active")
+                && h.get("offline") == Some(&Value::Bool(false)))
+            .then(|| id.to_string())
+        })
+        .map_or(EnvRoute::NoHost, EnvRoute::Move)
+}
+
+/// (pickup host ids, the host registry) for slug, or why they cannot be read.
+fn pickup_hosts(home: &Path, slug: &str) -> Result<(Vec<String>, Value), String> {
+    let (enabled, listed) =
+        crate::commands::intake::pickup_config(home, slug).map_err(|e| e.stderr)??;
+    let pickup = if enabled {
+        listed
+            .iter()
+            .filter_map(|h| h.as_str().map(String::from))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let text = api(home, "GET", "/api/hosts", None, &[200], &[])
+        .and_then(|r| r.text())
+        .map_err(|e| e.stderr)?;
+    let hosts = loads(&text).map_err(|e| e.to_string())?;
+    Ok((pickup, hosts))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::latest_run_line;
+    use super::{env_block, env_route, latest_run_line, moved_blocks, EnvRoute};
     use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
+    use serde_json::{json, Value};
+
+    fn names(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn host(id: &str, state: &str, offline: bool) -> Value {
+        json!({"id": id, "state": state, "offline": offline})
+    }
+
+    #[test]
+    fn env_block_reduces_the_line() {
+        let got = |l| env_block(l);
+        let pair = |k: &str, n: &str| Some((k.to_string(), n.to_string()));
+        assert_eq!(
+            got("BLOCKED-ENV: tool: `workerd` (glibc 2.31)"),
+            pair("tool", "workerd")
+        );
+        assert_eq!(
+            got("BLOCKED-ENV: secret: API_KEY=abc"),
+            pair("secret", "API_KEY")
+        );
+        assert_eq!(got("BLOCKED-ENV: disk: x"), pair("unknown", "x"));
+        assert_eq!(
+            got("BLOCKED-ENV: tool: aB3dE5fG7hJ9kL1mN"),
+            pair("tool", "unnamed")
+        );
+        assert_eq!(got("Routing: one."), None);
+    }
+
+    #[test]
+    fn moved_blocks_reads_env_move_lines() {
+        assert_eq!(
+            moved_blocks("# Handoff\n\nEnv move: tool: workerd; left wsl-1 after Run 1\n"),
+            names(&["tool: workerd"])
+        );
+    }
+
+    #[test]
+    fn env_route_moves_to_an_online_pickup_host() {
+        let hosts = json!([
+            host("wsl-1", "active", false),
+            host("mac-1", "active", false)
+        ]);
+        assert_eq!(
+            env_route(
+                "tool: workerd",
+                &[],
+                "wsl-1",
+                &names(&["wsl-1", "mac-1"]),
+                &hosts
+            ),
+            EnvRoute::Move("mac-1".to_string())
+        );
+    }
+
+    #[test]
+    fn env_route_skips_offline_unlisted_and_inactive_hosts() {
+        let hosts = json!([
+            host("mac-1", "active", true),
+            host("mac-2", "active", false),
+            host("mac-3", "retired", false),
+            host("wsl-1", "active", false)
+        ]);
+        assert_eq!(
+            env_route(
+                "tool: workerd",
+                &[],
+                "wsl-1",
+                &names(&["wsl-1", "mac-1", "mac-3"]),
+                &hosts
+            ),
+            EnvRoute::NoHost
+        );
+    }
+
+    #[test]
+    fn env_route_stops_a_block_that_already_moved() {
+        let hosts = json!([host("mac-1", "active", false)]);
+        assert_eq!(
+            env_route(
+                "tool: workerd",
+                &names(&["tool: workerd"]),
+                "wsl-1",
+                &names(&["mac-1"]),
+                &hosts
+            ),
+            EnvRoute::Moved
+        );
+    }
+
+    #[test]
+    fn env_route_moves_a_new_block_after_a_move() {
+        let hosts = json!([host("wsl-1", "active", false)]);
+        assert_eq!(
+            env_route(
+                "service: docker",
+                &names(&["tool: workerd"]),
+                "mac-1",
+                &names(&["wsl-1", "mac-1"]),
+                &hosts
+            ),
+            EnvRoute::Move("wsl-1".to_string())
+        );
+    }
 
     #[test]
     fn scaffold_only_run_has_no_line() {
