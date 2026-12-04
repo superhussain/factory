@@ -4878,7 +4878,7 @@ fn queued_stops(m: &Value) -> Vec<Value> {
 }
 
 /// (enabled, hosts) from the project's effective pipeline, or the reason it cannot be read.
-fn pickup_config(home: &Path, slug: &str) -> Res<Result<(bool, Vec<Value>), String>> {
+pub(crate) fn pickup_config(home: &Path, slug: &str) -> Res<Result<(bool, Vec<Value>), String>> {
     let r = api(
         home,
         "GET",
