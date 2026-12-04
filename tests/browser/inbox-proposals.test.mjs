@@ -399,6 +399,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
           document.activeElement.getAttribute("href") === location.hash,
         wait,
       );
+      await page.waitForNetworkIdle({ idleTime: 250 });
       await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => location.hash === "#046-sample-human", wait);
       await page.browserContext().close();
