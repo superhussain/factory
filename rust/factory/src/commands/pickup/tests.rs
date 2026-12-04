@@ -8478,7 +8478,7 @@ mod pr_sync_test {
             sample_import(json!({"close": {"reason": "Duplicate", "at": "2026-01-02T12:00:00Z"}})),
             export(json!({"id": "045-sample-rider", "pr": "https://github.com/sample/alpha/pull/9", "refs": [{"id": "042-sample-export", "kind": "batched-into"}]})),
             export(json!({"id": "046-sample-delta", "project": "delta", "pr": "https://github.com/sample/alpha/pull/10"})),
-            export(json!({"id": "047-sample-other", "pr": "https://github.com/sample/other/pull/11"}))]));
+            export(json!({"id": "047-sample-other", "pr": "https://github.com/elsewhere/other/pull/11"}))]));
         let (code, out, err) = ps.pickup(&["--dry-run"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert_eq!(
