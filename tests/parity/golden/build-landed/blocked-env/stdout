@@ -9,4 +9,4 @@ pushed factory/001-test 6ba780d
 == push
 pushed 2 files
 == next
-blocked: act on the Run 2 line as feature.md step 3 says; start no pre-review
+move: hand off to other for tool: cargo-clippy as feature.md step 3 says; start no pre-review

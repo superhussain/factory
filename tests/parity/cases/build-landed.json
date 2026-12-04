@@ -158,7 +158,9 @@
         "PUT /api/board": [200, ""],
         "GET /api/jobs/sample/001-test/?etags=1": [200, []],
         "PUT /api/jobs/sample/001-test/build.md": [200, ""],
-        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""],
+        "GET /api/pipeline/effective/sample": [200, "{\"pickup\":{\"enabled\":true,\"hosts\":[\"parity\",\"other\"]}}"],
+        "GET /api/hosts": [200, "[{\"id\":\"other\",\"state\":\"active\",\"offline\":false},{\"id\":\"parity\",\"state\":\"active\",\"offline\":false}]"]
       },
       "exit": 0
     }
