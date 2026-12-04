@@ -1363,7 +1363,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <h2 id="retros-page-heading" tabindex="-1">Retros</h2>
   </div>
   <section class="settings-section" id="audit-flags" aria-labelledby="audit-flags-heading">
-    <h3 id="audit-flags-heading">Red flags</h3>
+    <h3 id="audit-flags-heading" tabindex="-1">Red flags</h3>
     <p class="muted" id="audit-flags-status" role="status"></p>
     <p><label><input type="checkbox" id="audit-flags-show-acked"> Show acknowledged</label></p>
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
@@ -3837,12 +3837,15 @@ function renderAuditFlags() {
     : plural(open.length, ' flagged call', ' flagged calls') + ' across ' + plural(jobCount, ' job', ' jobs')
       + ', newest first. Each host redacted its targets before upload.' + note;
   $('audit-flags-wrap').hidden = !rows.length;
+  // A redraw puts focus back on the same row and control, so a background reload never drops it.
+  // When the row moved to another page, the table turns to that page. When it is gone, focus goes to the table.
+  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
+  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
+  const focusAt = focusKey ? rows.findIndex((row) => auditFlagRowKey(row) === focusKey) : -1;
+  if (focusAt >= 0) auditFlagsPage = Math.floor(focusAt / AUDIT_FLAGS_PAGE);
   const pages = Math.ceil(rows.length / AUDIT_FLAGS_PAGE);
   auditFlagsPage = Math.max(0, Math.min(auditFlagsPage, pages - 1));
   const start = auditFlagsPage * AUDIT_FLAGS_PAGE, shown = rows.slice(start, start + AUDIT_FLAGS_PAGE);
-  // A redraw puts focus back on the same row and control, so a background reload never drops it.
-  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
-  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
   $('audit-flags-rows').replaceChildren(...shown.map((row) => {
     const tr = document.createElement('tr'), label = hostName(row.host);
     tr.dataset.flagKey = auditFlagRowKey(row);
@@ -3924,7 +3927,7 @@ function renderAuditFlags() {
   if (sameRow) {
     const controls = [...sameRow.querySelectorAll('a, button')];
     (controls.find((c) => (c.getAttribute('aria-label') || c.textContent) === focusName) || controls[0])?.focus();
-  }
+  } else if (focusKey) (rows.length ? $('audit-flags-wrap') : $('audit-flags-heading')).focus();
   const prev = $('audit-flags-prev'), next = $('audit-flags-next');
   $('audit-flags-pager').hidden = pages < 2;
   $('audit-flags-page').textContent = 'Rows ' + (start + 1) + ' to ' + (start + shown.length) + ' of ' + rows.length;
@@ -4338,8 +4341,8 @@ function renderInboxPage() {
       extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
         (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
-        // A saved board copy can miss a job that is still live, so only a network read says Archived.
-        (retroJobStatus(flag.job).href ? link(href, 'Open job') : boardFromCache ? '' : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
+        // A saved copy or a slim read can miss a job that is live or archived, so only a complete network read says Archived.
+        (knownJobId(flag.job) || boardFromCache ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';

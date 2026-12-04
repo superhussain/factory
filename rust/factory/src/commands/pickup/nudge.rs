@@ -54,9 +54,10 @@ pub(super) fn priority_nudge_pass(
     for j in &jobs {
         let job_id = get_str(j, "id").unwrap();
         let agent = text_of(j["paseo"].get("agent"));
+        let line = format!("{job_id} {}: agent {agent}", text_of(j.get("project")));
         let (Some(_), status) = claimed_linked_agent(home, j, &mut known) else {
             if dry {
-                outln!(io, "skip nudge {job_id}: agent {agent} is unclaimed");
+                outln!(io, "skip nudge {line} is unclaimed");
             }
             continue;
         };
@@ -64,13 +65,12 @@ pub(super) fn priority_nudge_pass(
             if dry {
                 outln!(
                     io,
-                    "skip nudge {job_id}: agent {agent} is {}",
+                    "skip nudge {line} is {}",
                     status.as_deref().unwrap_or("missing")
                 );
             }
             continue;
         }
-        let line = format!("{job_id} {}: agent {agent}", text_of(j.get("project")));
         let waits = awaits_permission(&agent);
         if waits != Some(false) {
             let why = if waits == Some(true) {

@@ -2906,7 +2906,7 @@ mod priority_test {
             *p.statuses.borrow_mut() = statuses;
             export(&fx, json!({}));
             assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
-            assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export: agent synthetic-agent is {reason}\nhost {DEVICE}: would launch 0\n"), ""));
+            assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export alpha: agent synthetic-agent is {reason}\nhost {DEVICE}: would launch 0\n"), ""));
             assert!(p.sent().is_empty() && fx.puts().is_empty());
         }
     }
@@ -2966,7 +2966,7 @@ mod priority_test {
         export(&fx, json!({}));
         fs::remove_dir_all(fx.home.join("paseo-claims")).unwrap();
         assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
-        assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export: agent synthetic-agent is unclaimed\nhost {DEVICE}: would launch 0\n"), ""));
+        assert_eq!(fx.pickup(&["--dry-run"]), out_err(0, &format!("skip nudge 042-sample-export alpha: agent synthetic-agent is unclaimed\nhost {DEVICE}: would launch 0\n"), ""));
         assert!(p.sent().is_empty());
         assert!(fx.job("042-sample-export")["priority"]
             .get("nudged")
