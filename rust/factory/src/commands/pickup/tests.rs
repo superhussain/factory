@@ -3230,6 +3230,23 @@ mod idle_watch_test {
     }
 
     #[test]
+    fn test_merged_pr_in_a_same_owner_repo_syncs_when_idle() {
+        let (fx, _p) = setup();
+        github(&fx, &[(7, "MERGED")]);
+        export_job(&fx, json!({"pr": "https://github.com/sample/beta/pull/7"}));
+        fx.pickup(&[]);
+        age(&fx, &["since"]);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                "synced idle 042-sample-export alpha: merged on GitHub\n",
+                ""
+            )
+        );
+    }
+
+    #[test]
     fn test_closed_pr_queues_a_close() {
         let (fx, p) = setup();
         github(&fx, &[(7, "CLOSED")]);
@@ -8475,6 +8492,20 @@ mod pr_sync_test {
         );
         assert!(ps.reads.borrow().is_empty());
         assert!(ps.puts().is_empty());
+    }
+
+    #[test]
+    fn test_syncs_a_pr_in_a_same_owner_repo() {
+        let ps = setup();
+        *ps.states.borrow_mut() = BTreeMap::from([(7, "MERGED")]);
+        ps.jobs(json!([export(
+            json!({"pr": "https://github.com/sample/beta/pull/7"})
+        )]));
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(0, "synced 042-sample-export alpha: merged on GitHub\n", "")
+        );
+        assert_eq!(*ps.reads.borrow(), [("sample/beta".to_string(), vec![7])]);
     }
 }
 
