@@ -58,8 +58,8 @@ feature.
    `{"stage": "needs-human", "note": "env block: <kind>: <what is missing> (already moved hosts once)", "needs": "provide the missing <kind>: <what is missing> on a pickup host, then run /factory rework <id> <note>"}`,
    with `(no other pickup host online)` in the note for the second line.
    For any other `<kind>`, count the run sections with a line that starts `BLOCKED-ENV:`
-   since the latest rework and after the run the last `Env move:` line of `handoff.md`
-   names. On one, patch
+   since the latest rework and after the run that the last `Env move:` line of
+   `handoff.md` names. On one, patch
    `{"note": "env block: <kind>: <what is missing>; one retry on the same tier"}` and
    dispatch a fresh builder on the same tier with the line on a short line. On two, run
    `push "$SLUG/<id>"` and patch
