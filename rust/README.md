@@ -65,7 +65,7 @@ Each port slice owns one command file. `cli.rs` and `commands/mod.rs` already po
 | `audit.rs` | audit, usage, outcomes, bench |
 | `setup.rs` | init, adopt-home, doctor, host, with-cloudflare, explore |
 | `intake.rs` | next, backlog, ideas, stuck, unclaim, idea-images, idea-files, deny-notes, inbox, triage, suggest, control, needs, autonomy, halt |
-| `pipeline.rs` | pipeline, documents, verdict, escalation, repeats, review-plan, review-floor, pre-review, grounding, batch, stack, lesson, agent, trial, experiment, routes |
+| `pipeline.rs` | pipeline, documents, verdict, escalation, repeats, review-plan, review-floor, carry, pre-review, grounding, batch, stack, lesson, agent, trial, experiment, routes |
 | `ops.rs` | stop, clean, orphans, archive-workspace, pr-handled |
 | `daemon.rs` | daemon (binary only, in `cli.rs` `EXTRA`) |
 

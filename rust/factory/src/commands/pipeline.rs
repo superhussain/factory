@@ -2717,6 +2717,15 @@ fn on_board(data: &Value, job_id: &str) -> bool {
         .is_some_and(|jobs| jobs.iter().any(|j| str_of(j, "id") == Some(job_id)))
 }
 
+/// The worktree that holds the job's branch: its stacked rider's when it has one.
+fn review_worktree(home: &Path, data: &Value, slug: &str, job_id: &str) -> PathBuf {
+    let stacked = data["jobs"].as_array().into_iter().flatten().find(|j| {
+        lead_of(j).as_deref() == Some(job_id) && j.get("stacked") == Some(&Value::Bool(true))
+    });
+    let wt_id = stacked.and_then(|j| str_of(j, "id")).unwrap_or(job_id);
+    home.join("worktrees").join(slug).join(wt_id)
+}
+
 fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut Out) -> Res<()> {
     let data = read_board(home)?;
     if !on_board(&data, job_id) {
@@ -2734,11 +2743,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         .unwrap_or("main")
         .to_string();
     let repo = fm_get(&meta, "repo").unwrap_or("").to_string();
-    let stacked = data["jobs"].as_array().into_iter().flatten().find(|j| {
-        lead_of(j).as_deref() == Some(job_id) && j.get("stacked") == Some(&Value::Bool(true))
-    });
-    let wt_id = stacked.and_then(|j| str_of(j, "id")).unwrap_or(job_id);
-    let wt = home.join("worktrees").join(slug).join(wt_id);
+    let wt = review_worktree(home, &data, slug, job_id);
     let folder = home.join("jobs").join(slug).join(job_id);
     let round_folder = folder.join(format!("round-{round_text}"));
     let targets: Vec<PathBuf> = SKIPPABLE_REVIEWERS
@@ -2949,6 +2954,144 @@ fn review_floor(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
 pub fn review_floor_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     flushed(|o| review_floor(&home, &slug, &job_id, o))
+}
+
+const CARRY_USAGE: &str = "usage: carry <project-slug>/<job-id> <round> <reviewer>";
+
+fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mut Out) -> Res<()> {
+    let refuse = |why: String| fail(format!("{why}. Rerun {reviewer}. Nothing was written."), 3);
+    let data = read_board(home)?;
+    let Some(job) = data["jobs"]
+        .as_array()
+        .and_then(|jobs| jobs.iter().find(|j| str_of(j, "id") == Some(job_id)))
+    else {
+        return Err(fail(
+            format!("no job {job_id} on the board. Nothing was written."),
+            4,
+        ));
+    };
+    if !job["rounds"].get(n - 1).is_some_and(Value::is_object) {
+        return Err(fail(
+            format!("{job_id} has no rounds entry {n} on the board. Nothing was written."),
+            4,
+        ));
+    }
+    let folder = home.join("jobs").join(slug).join(job_id);
+    let from_folder = folder.join(format!("round-{}", n - 1));
+    let round_folder = folder.join(format!("round-{n}"));
+    let name = format!("review-{reviewer}.md");
+    let source = from_folder.join(&name);
+    let target = round_folder.join(&name);
+    refuse_links(&[&folder, &from_folder, &source, &round_folder, &target])?;
+    if !source.is_file() {
+        return Err(fail(
+            format!("{} is missing. Nothing was written.", source.display()),
+            4,
+        ));
+    }
+    let text = read_file(&source)?;
+    let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));
+    let verdict = match first.trim_end() {
+        "VERDICT: PASS" => "PASS",
+        "VERDICT: SKIPPED" if SKIPPABLE_REVIEWERS.contains(&reviewer) => "SKIPPED",
+        _ => {
+            let allowed = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
+                "VERDICT: PASS or VERDICT: SKIPPED"
+            } else {
+                "VERDICT: PASS"
+            };
+            return Err(refuse(format!(
+                "round-{}/{name} does not start {allowed}",
+                n - 1
+            )));
+        }
+    };
+    if target.exists() {
+        return Err(fail(
+            format!("{} already exists; nothing was written", target.display()),
+            6,
+        ));
+    }
+    let Some((k, head)) = previous_head(&folder, n) else {
+        return Err(refuse(format!(
+            "no round below {n} has a review-plan.json head"
+        )));
+    };
+    let wt = review_worktree(home, &data, slug, job_id);
+    if !wt.is_dir() {
+        return Err(refuse(format!("there is no worktree at {}", wt.display())));
+    }
+    let Some(changed) = round_changed_files(&wt, &head) else {
+        return Err(refuse(format!(
+            "head {head} from round-{k}/review-plan.json is not an ancestor of the worktree's HEAD"
+        )));
+    };
+    let since = format!("since head {head} from round-{k}/review-plan.json");
+    let reason = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
+        let globs = visible_globs(&project_files(home, slug)?.0)?;
+        let decision = folder.join("decision.md");
+        let decision_text = if decision.is_file() {
+            read_file(&decision)?
+        } else {
+            String::new()
+        };
+        if VISIBLE_CHANGE.search(&decision_text).is_some() {
+            return Err(refuse("decision.md names a visible change".into()));
+        }
+        for path in &changed {
+            if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
+                return Err(refuse(format!("{path} matches {glob}")));
+            }
+        }
+        format!(
+            "none of the {} files changed {since} matches a visible-file glob",
+            changed.len()
+        )
+    } else if changed.is_empty() {
+        format!("no file changed {since}")
+    } else {
+        return Err(refuse(format!(
+            "{reviewer} reviews every changed file, and {} files changed since head {head}",
+            changed.len()
+        )));
+    };
+    if !round_folder.is_dir() {
+        std::fs::create_dir(&round_folder)
+            .map_err(|e| fail(os_error(&e, Some(&round_folder)), 1))?;
+    }
+    let body = rest.trim_start_matches(['\r', '\n']);
+    write_file(
+        &target,
+        &format!(
+            "VERDICT: {verdict}\n\nCarried by factory carry from round {}: {reason}.\n\n{body}",
+            n - 1
+        ),
+    )?;
+    let opts = claims::WriteOpts {
+        show: false,
+        verdict: Some(claims::Verdict {
+            slug: slug.to_string(),
+            n,
+            reviewer: reviewer.to_string(),
+            value: verdict.to_string(),
+        }),
+        rewrite_round: None,
+    };
+    claims::board_write(home, job_id, Map::new(), &opts)?;
+    let out = json!({"round": n, "reviewer": reviewer, "verdict": verdict, "from": n - 1, "head": head, "reason": reason});
+    writeln!(o.out, "{}", dumps(&out, DEFAULT)).unwrap();
+    Ok(())
+}
+
+/// Copy a reviewer's PASS or SKIPPED from the previous round when no file in its scope changed.
+pub fn carry_cmd(call: &Call) -> Res<()> {
+    let (round_text, reviewer) = (&call.args[1], call.args[2].as_str());
+    let n: usize = round_text.parse().unwrap_or(0);
+    if !ROUND.is_full(round_text) || n < 2 || !TRACER_REVIEWERS.contains(&reviewer) {
+        return Err(fail(CARRY_USAGE, 2));
+    }
+    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    flushed(|o| carry(&home, &slug, &job_id, n, reviewer, o))
 }
 
 // ---- pre-review ----
