@@ -2611,10 +2611,14 @@ mod tests {
     #[test]
     fn save_patch_stages_many_untracked_paths() {
         let t = Checkout::new("wt-save-many");
-        let name = |i: usize| format!("{i:05}{}", "x".repeat(115));
-        for i in 0..20000 {
+        // 640 paths of about 3.6 KiB each pass 2 MiB of path bytes with few files to add.
+        let deep = vec!["d".repeat(250); 14].join("/");
+        fs::create_dir_all(t.wt.join(&deep)).unwrap();
+        let name = |i: usize| format!("{deep}/{i:05}{}", "x".repeat(95));
+        for i in 0..640 {
             fs::write(t.wt.join(name(i)), "x\n").unwrap();
         }
+        assert!((0..640).map(|i| name(i).len()).sum::<usize>() > 2 << 20);
         let entry = save_patch(&t.home, "sample", "001-test", &t.wt);
         let Ok(Some(entry)) = entry else {
             panic!("{entry:?}");
@@ -2622,7 +2626,7 @@ mod tests {
         let file = entry.split(" applies to ").next().unwrap();
         let text = fs::read_to_string(file).unwrap();
         assert!(
-            text.contains(&name(0)) && text.contains(&name(19999)),
+            text.contains(&name(0)) && text.contains(&name(639)),
             "{entry}"
         );
     }
