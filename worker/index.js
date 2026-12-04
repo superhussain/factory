@@ -1719,8 +1719,8 @@ function proposalContext(text, find) {
   const end = start + find.length;
   let from = start && text.lastIndexOf("\n", start - 1) + 1;
   for (let n = 0; n < PROPOSAL_CONTEXT_LINES && from > 0; n++)
-    from = text.lastIndexOf("\n", from - 2) + 1;
-  let to = text.indexOf("\n", end);
+    from = from === 1 ? 0 : text.lastIndexOf("\n", from - 2) + 1;
+  let to = text.indexOf("\n", find.endsWith("\n") ? end - 1 : end);
   for (let n = 0; n < PROPOSAL_CONTEXT_LINES && to >= 0; n++) to = text.indexOf("\n", to + 1);
   return { before: text.slice(from, start), after: text.slice(end, to < 0 ? text.length : to) };
 }

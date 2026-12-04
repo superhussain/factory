@@ -576,6 +576,20 @@ test("the list carries the lines around a file proposal's find", async () => {
   assert.equal((await s.list()).proposals[0].context, null);
 });
 
+test("file proposal context keeps leading empty lines and stops 3 lines after a find ending in a newline", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  await s.bucket.put(NOTES, "\n\n- Run pnpm test.\nZ\n");
+  assert.deepEqual((await s.list()).proposals[0].context, { before: "\n\n", after: "\nZ\n" });
+  const t = await setup();
+  await t.proposeFile({ find: "- Run pnpm test.\n" });
+  await t.bucket.put(NOTES, SAMPLE_NOTES);
+  assert.deepEqual((await t.list()).proposals[0].context, {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  });
+});
+
 test("the same file, find and replace answers added false and stores nothing", async () => {
   const s = await setup();
   await s.proposeFile();
