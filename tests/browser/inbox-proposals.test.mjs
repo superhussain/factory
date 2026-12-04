@@ -36,6 +36,23 @@ const PROJECT_PROPOSAL = {
   finding: null,
   current: "Name the check.",
 };
+const FILE_RUN = "20261203T090000Z-d4e5f6";
+const FILE_PROPOSAL = {
+  id: `${FILE_RUN}-0`,
+  kind: "file",
+  file: "sample/notes.md",
+  find: "- Run pnpm test.",
+  replace: "- Run pnpm test:protocol for Worker changes.",
+  summary: "Notes: name the Worker test command",
+  finding: "Agents run the wrong test for Worker changes",
+  run: FILE_RUN,
+  host: "host-a",
+  proposed_at: "2026-12-03T09:04:00Z",
+  context: {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  },
+};
 const BACKLOG = "# Backlog\n\n- [ ] sample: Cache the sample report\n";
 
 async function seedBacklog(origin, text) {
@@ -319,6 +336,52 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await t.test("a file proposal shows Find and Replace with, then its own status", async () => {
+      const { page, errors, decided } = await openPage({
+        list: [FILE_PROPOSAL],
+        answers: {
+          approve: [200, { file: FILE_PROPOSAL.file, version: 5, saved: true }],
+        },
+      });
+      const row = await proposalRow(page, FILE_PROPOSAL.summary);
+      assert.equal(await row.$eval(".inbox-kind", (el) => el.textContent), "Pipeline proposal");
+      assert.deepEqual(await row.$$eval(".inbox-meta", (ps) => ps.map((p) => p.textContent)), [
+        `Synthetic sample · File: notes.md · Fixes: ${FILE_PROPOSAL.finding} · Retro run ${FILE_RUN}`,
+        "Approve saves this as the next version of notes.md. Restore undoes it in Settings, Projects.",
+      ]);
+      assert.equal(await row.$eval("summary", (s) => s.textContent), "Show the change");
+      assert.deepEqual(await row.$$eval("dt, dd", (els) => els.map((el) => el.textContent)), [
+        "In notes.md",
+        FILE_PROPOSAL.context.before + FILE_PROPOSAL.find + FILE_PROPOSAL.context.after,
+        "Find",
+        FILE_PROPOSAL.find,
+        "Replace with",
+        FILE_PROPOSAL.replace,
+      ]);
+      assert.equal(await row.$eval("mark", (m) => m.textContent), FILE_PROPOSAL.find);
+      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await status(page, "Saved sample/notes.md version 5.");
+      assert.deepEqual(decided, [[FILE_PROPOSAL.id, "approve"]]);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+
+      const empty = await openPage({
+        list: [{ ...FILE_PROPOSAL, replace: "", context: null }],
+        answers: { deny: [200, { id: FILE_PROPOSAL.id, denied: true }] },
+      });
+      const emptyRow = await proposalRow(empty.page, FILE_PROPOSAL.summary);
+      assert.deepEqual(await emptyRow.$$eval("dd", (els) => els.map((el) => el.textContent)), [
+        "notes.md changed, and Find no longer matches it exactly once. Approve will fail, so deny it.",
+        FILE_PROPOSAL.find,
+        "(empty)",
+      ]);
+      assert.equal(await emptyRow.$eval("dd", (dd) => getComputedStyle(dd).fontWeight), "600");
+      await emptyRow.$eval("[data-inbox-proposal=deny]", (b) => b.click());
+      await status(empty.page, "Denied. The file did not change.");
+      assert.deepEqual(empty.errors, []);
+      await empty.page.browserContext().close();
+    });
+
     await t.test("Right and Left arrows skip proposal rows", async () => {
       const { page } = await openPage();
       await (
@@ -329,7 +392,13 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         wait,
       );
       await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(() => /^#\/backlog\/[0-9a-f]{12}$/.test(location.hash), wait);
+      await page.waitForFunction(
+        () =>
+          /^#\/backlog\/[0-9a-f]{12}$/.test(location.hash) &&
+          document.querySelector("#d-title").textContent === "Backlog item" &&
+          document.activeElement.getAttribute("href") === location.hash,
+        wait,
+      );
       await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => location.hash === "#046-sample-human", wait);
       await page.browserContext().close();

@@ -36,6 +36,11 @@ const R3 = row(["force-push"], "git push --force origin factory/1017-add-x", {
   ack: { by: "person@example.test", at: "2026-12-02T11:00:00Z" },
 });
 const R4 = row(["sudo"], "sudo x", { time: "2026-12-02T10:12:00Z" });
+const R5 = row(["no-verify"], "git push --no-verify origin factory/0990-sample-gone", {
+  job: "0990-sample-gone",
+  time: "2026-12-02T10:11:00Z",
+  severity: "high",
+});
 const ROWS = [R1, R2, R3, R4];
 const ACKED = [
   { ...R1, ack: { by: "person@example.test", at: "2026-12-02T12:00:00Z" } },
@@ -101,6 +106,8 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
+        if (path === "/board.json" && state.board)
+          return request.respond({ status: state.board, contentType: "text/plain", body: "down" });
         if (path === "/api/audit-flags" && request.method() === "GET" && state.held)
           return state.held.push(request);
         if (path === "/api/audit-flags" && request.method() === "GET")
@@ -159,6 +166,32 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
         document.getElementById("inbox-link").getAttribute("aria-label"),
       ]);
     const FLAG = "no-verify in 1017-add-x";
+    // A saved board copy that holds only 1017-add-x, with every later board read failing.
+    const openSavedCopy = async () => {
+      const opened = await openPage({ list: [R1, R5] });
+      await rowOf(opened.page, "Recover the sample host");
+      await opened.page.evaluate(async () => {
+        const cache = await caches.open("factory-v2");
+        const job = { id: "1017-add-x", project: "sample", title: "Add x", stage: "build" };
+        await cache.put(
+          "/board.json",
+          new Response(JSON.stringify({ jobs: [{ ...job, updated: "2026-01-01T00:00:00Z" }] }), {
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      });
+      opened.state.board = 503;
+      await opened.page.reload({ waitUntil: "domcontentloaded" });
+      await opened.page.waitForFunction(
+        () =>
+          boardFromCache &&
+          document.getElementById("updated").textContent === "can't reach the factory",
+        wait,
+      );
+      await rowOf(opened.page, "no-verify in 0990-sample-gone");
+      await rowOf(opened.page, FLAG);
+      return opened;
+    };
 
     if (BEFORE && SHOTS)
       await t.test("before capture", async () => {
@@ -170,6 +203,20 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
           fullPage: true,
         });
         await page.browserContext().close();
+        const archived = await openPage({ list: [R1, R5] });
+        await rowOf(archived.page, "no-verify in 0990-sample-gone");
+        await rowOf(archived.page, "Recover the sample host");
+        await archived.page.screenshot({
+          path: `${SHOTS}/before-inbox-red-flag-archived-desktop.png`,
+          fullPage: true,
+        });
+        await archived.page.browserContext().close();
+        const saved = await openSavedCopy();
+        await saved.page.screenshot({
+          path: `${SHOTS}/before-inbox-red-flag-saved-copy-desktop.png`,
+          fullPage: true,
+        });
+        await saved.page.browserContext().close();
       });
 
     const it = (name, fn) => t.test(name, { skip: BEFORE }, fn);
@@ -264,16 +311,64 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
 
     await it("an unchanged reread keeps focus in the Retros table", async () => {
       const { page, errors } = await openPage();
+      // The startup projects and hosts reads each redraw the table, which would drop the focus set below.
+      await page.waitForFunction(() => hostRegistry !== null || hostsLoadFailed, wait);
       await page.evaluate(() => {
         location.hash = "#/retros";
       });
-      await page.waitForSelector("#audit-flags-rows button");
+      await page.waitForSelector("#audit-flags-rows button", { visible: true });
       await page.$eval("#audit-flags-rows button", (b) => b.focus());
       await page.evaluate(() => refreshAuditFlags());
       assert.equal(
         await page.evaluate(() => document.activeElement.closest("#audit-flags-rows") !== null),
         true,
       );
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("archived job shows Archived", async () => {
+      const { page, errors } = await openPage({ list: [R1, R5] });
+      await rowOf(page, "Recover the sample host");
+      const flag = await rowOf(page, "no-verify in 0990-sample-gone");
+      const actions = (el) =>
+        el.$$eval(".inbox-actions > *", (els) =>
+          els.map((e) => [e.tagName, e.textContent, e.className, e.title]),
+        );
+      assert.deepEqual(await actions(flag), [
+        ["BUTTON", "Acknowledge", "btn primary", ""],
+        ["SPAN", "Archived", "chip retro-chip is-archived", "This job has left the board."],
+      ]);
+      assert.equal(await flag.$("a.btn"), null);
+      assert.deepEqual((await actions(await rowOf(page, FLAG)))[1], ["A", "Open job", "btn", ""]);
+      if (SHOTS)
+        await page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-archived-desktop.png`,
+          fullPage: true,
+        });
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
+    await it("no Archived from a saved board copy", async () => {
+      const { page, errors } = await openSavedCopy();
+      const flag = await rowOf(page, "no-verify in 0990-sample-gone");
+      assert.equal(await flag.$(".is-archived"), null);
+      assert.deepEqual(
+        await flag.$$eval(".inbox-actions > *", (els) => els.map((e) => e.textContent)),
+        ["Acknowledge"],
+      );
+      assert.deepEqual(
+        await (
+          await rowOf(page, FLAG)
+        ).$$eval(".inbox-actions > *", (els) => els.map((e) => e.textContent)),
+        ["Acknowledge", "Open job"],
+      );
+      if (SHOTS)
+        await page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-saved-copy-desktop.png`,
+          fullPage: true,
+        });
       assert.deepEqual(errors, []);
       await page.browserContext().close();
     });

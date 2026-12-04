@@ -1,5 +1,6 @@
-// /api/pipeline/proposals: retro's stage-note edits to person-only scopes. A bound host queues
-// them, a signed-in person approves or denies them, and only an approve writes a pipeline key.
+// /api/pipeline/proposals: retro's stage-note edits to person-only scopes and file edits to
+// unlisted projects. A bound host queues them, a signed-in person approves or denies them, and
+// only an approve writes a pipeline or project key.
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { loadProduction, memoryBucket } from "../support/worker.mjs";
@@ -26,6 +27,20 @@ const PROPOSAL = {
   summary: SUMMARY,
   finding: FINDING,
 };
+const FILE_PROPOSAL = {
+  schema: "factory.retro-file-proposal/1",
+  run: "20261203T090000Z-d4e5f6",
+  index: 0,
+  file: "sample/notes.md",
+  find: "- Run pnpm test.",
+  replace: "- Run pnpm test:protocol for Worker changes.",
+  summary: "Notes: name the Worker test command",
+  finding: "Agents run the wrong test for Worker changes",
+};
+const FILE_ID = "20261203T090000Z-d4e5f6-0";
+const NOTES = "project-documents/sample/notes.md";
+const SAMPLE_NOTES =
+  "# Sample notes\n\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n- Run pnpm test.\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n\n## Release\n";
 const json = { "Content-Type": "application/json" };
 
 async function setup({ autonomy = RUNNING } = {}) {
@@ -46,17 +61,25 @@ async function setup({ autonomy = RUNNING } = {}) {
       bytes: Buffer.from("---\n---\n"),
       httpEtag: '"p"',
     });
-  const created = await send("POST", "/api/hosts", {
-    body: JSON.stringify({ id: "host-a", label: "host-a" }),
-    headers: json,
+  const pair = async (id, principal) => {
+    const created = await send("POST", "/api/hosts", {
+      body: JSON.stringify({ id, label: id }),
+      headers: json,
+    });
+    const { code } = JSON.parse(created.text);
+    const paired = await send("POST", `/api/hosts/${id}/pair`, {
+      body: JSON.stringify({ code }),
+      headers: json,
+      principal,
+    });
+    assert.equal(paired.status, 200);
+  };
+  await pair("host-a", host);
+  const notes = await send("PUT", "/api/project-documents/sample/notes.md", {
+    body: "- Run pnpm test.\n",
+    headers: { "Content-Type": "text/markdown; charset=utf-8", "If-None-Match": "*" },
   });
-  const { code } = JSON.parse(created.text);
-  const paired = await send("POST", "/api/hosts/host-a/pair", {
-    body: JSON.stringify({ code }),
-    headers: json,
-    principal: host,
-  });
-  assert.equal(paired.status, 200);
+  assert.equal(notes.status, 200);
   await bucket.put(
     "board.json",
     JSON.stringify({ updated: "2026-11-17T09:00:00Z", jobs: [], ...(autonomy && { autonomy }) }),
@@ -80,7 +103,13 @@ async function setup({ autonomy = RUNNING } = {}) {
       body: JSON.stringify(doc),
       headers: { ...json, ...headers },
     });
-  return { bucket, send, propose, decide, list, pipelineKeys, savePipeline };
+  const proposeFile = (fields = {}, principal = host) =>
+    send("POST", "/api/pipeline/proposals", {
+      body: JSON.stringify({ ...FILE_PROPOSAL, ...fields }),
+      headers: json,
+      principal,
+    });
+  return { bucket, send, pair, propose, proposeFile, decide, list, pipelineKeys, savePipeline };
 }
 
 test("a bound host's proposal is stored as the running example and writes no pipeline key", async () => {
@@ -133,7 +162,7 @@ test("the same id, or the same scope, stage and note, answers added false and st
   assert.equal((await s.list()).proposals.length, 1);
 });
 
-test("at most 20 open proposals; a duplicate still answers added false at the cap", async () => {
+test("at most 20 open proposals per host; a duplicate still answers added false at the cap", async () => {
   const s = await setup();
   for (let n = 0; n < 20; n++) {
     const r = await s.propose({ run: `run-${n}`, note: `${NOTE} Case ${n}.` });
@@ -142,11 +171,17 @@ test("at most 20 open proposals; a duplicate still answers added false at the ca
   const over = await s.propose({ run: "run-20", note: `${NOTE} Case 20.` });
   assert.deepEqual(
     [over.status, over.text],
-    [429, "retro proposal cap: 20 open; a person decides some first"],
+    [429, "retro proposal cap: 20 open from host host-a; a person decides some first"],
   );
+  const file = await s.proposeFile();
+  assert.deepEqual([file.status, file.text], [over.status, over.text]);
   const dup = await s.propose({ run: "run-3", note: `${NOTE} Case 3.` });
   assert.deepEqual(JSON.parse(dup.text), { id: "run-3-0", added: false });
-  assert.equal((await s.list()).proposals.length, 20);
+  const hostB = { verified: true, kind: "service", client_id: "client-host-b" };
+  await s.pair("host-b", hostB);
+  const other = await s.propose({ run: "run-b", note: `${NOTE} Host b.` }, hostB);
+  assert.deepEqual([other.status, JSON.parse(other.text)], [200, { id: "run-b-0", added: true }]);
+  assert.equal((await s.list()).proposals.length, 21);
 });
 
 test("each POST refusal answers its exact status and text and stores nothing", async () => {
@@ -489,4 +524,230 @@ test("the retro route still refuses global as person-only", async () => {
     [r.status, r.text],
     [403, "retro edits only allowlisted project scopes; global is person-only"],
   );
+});
+
+test("an approve whose save lands and then throws leaves the proposal dropped", async () => {
+  const s = await setup();
+  await s.savePipeline("global", { schema: 1, merge: "human" });
+  await s.propose();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    const saved = await put(key, ...rest);
+    if (key === "pipeline/global.json") throw new Error("R2 answer lost");
+    return saved;
+  };
+  await assert.rejects(s.decide("approve"));
+  assert.deepEqual(await s.list(), { proposals: [] });
+});
+
+test("a bound host's file proposal is stored as the running example and writes no project key", async () => {
+  const s = await setup();
+  const r = await s.proposeFile();
+  assert.deepEqual([r.status, JSON.parse(r.text)], [200, { id: FILE_ID, added: true }]);
+  const record = {
+    id: FILE_ID,
+    kind: "file",
+    file: "sample/notes.md",
+    find: "- Run pnpm test.",
+    replace: "- Run pnpm test:protocol for Worker changes.",
+    summary: "Notes: name the Worker test command",
+    finding: "Agents run the wrong test for Worker changes",
+    run: "20261203T090000Z-d4e5f6",
+    host: "host-a",
+    proposed_at: "2026-11-17T09:04:00Z",
+  };
+  const stored = JSON.parse(s.bucket.objects.get("pipeline-proposals.json").bytes);
+  assert.deepEqual(stored, { schema: 1, proposals: [record] });
+  assert.equal(s.bucket.objects.get(NOTES).customMetadata.version, "1");
+  assert.deepEqual(await s.list(), {
+    proposals: [{ ...record, context: { before: "", after: "\n" } }],
+  });
+});
+
+test("the list carries the lines around a file proposal's find", async () => {
+  const s = await setup();
+  await s.bucket.put(NOTES, SAMPLE_NOTES);
+  await s.proposeFile();
+  assert.deepEqual((await s.list()).proposals[0].context, {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  });
+  await s.bucket.put(NOTES, "- Run pnpm test.\n- Run pnpm test.\n");
+  assert.equal((await s.list()).proposals[0].context, null);
+});
+
+test("file proposal context keeps leading empty lines and stops 3 lines after a find ending in a newline", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  await s.bucket.put(NOTES, "\n\n- Run pnpm test.\nZ\n");
+  assert.deepEqual((await s.list()).proposals[0].context, { before: "\n\n", after: "\nZ\n" });
+  const t = await setup();
+  await t.proposeFile({ find: "- Run pnpm test.\n" });
+  await t.bucket.put(NOTES, SAMPLE_NOTES);
+  assert.deepEqual((await t.list()).proposals[0].context, {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  });
+});
+
+test("the same file, find and replace answers added false and stores nothing", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  const puts = s.bucket.calls.filter(([op]) => op === "put").length;
+  const again = await s.proposeFile({ run: "20261204T090000Z-a1a1a1", summary: "Another one" });
+  assert.deepEqual(JSON.parse(again.text), { id: FILE_ID, added: false });
+  assert.equal(s.bucket.calls.filter(([op]) => op === "put").length, puts);
+  assert.equal((await s.list()).proposals.length, 1);
+});
+
+test("each file proposal refusal answers its exact status and text and stores nothing", async () => {
+  const keys = { ...FILE_PROPOSAL };
+  delete keys.finding;
+  const needs = "body: needs keys schema, run, index, file, find, replace, summary, finding";
+  const fileText =
+    "file: must be <slug>/ and one of project.md, notes.md, decisions.md, runbook.md";
+  const findingText = "finding: must be null or one line of 1 to 80 characters";
+  const cases = [
+    ["person", {}, person, 403, "retro edits come only from a bound host"],
+    ["unbound token", {}, unbound, 403, "retro edits come only from a bound host"],
+    ["missing key", { body: keys }, host, 400, needs],
+    ["extra key", { extra: 1 }, host, 400, needs],
+    ["run", { run: "a b" }, host, 400, "run: must be 1 to 64 of A-Z a-z 0-9 _ -"],
+    ["index", { index: 2 }, host, 400, "index: must be 0 or 1"],
+    ["file shape", { file: "notes.md" }, host, 400, fileText],
+    ["file name", { file: "sample/other.md" }, host, 400, fileText],
+    ["file number", { file: 1 }, host, 400, fileText],
+    ["missing project", { file: "gone/notes.md" }, host, 404, "not found"],
+    ["find empty", { find: "" }, host, 400, "find: must be 1 to 600 characters"],
+    ["find long", { find: "x".repeat(601) }, host, 400, "find: must be 1 to 600 characters"],
+    [
+      "replace long",
+      { replace: "x".repeat(601) },
+      host,
+      400,
+      "replace: must be at most 600 characters",
+    ],
+    [
+      "no match",
+      { find: "- Run pnpm lint." },
+      host,
+      409,
+      "find: must match the stored text exactly once",
+    ],
+    [
+      "too many changes",
+      { replace: "x".repeat(600) },
+      host,
+      413,
+      "retro edit changes more than 600 characters",
+    ],
+    [
+      "frontmatter",
+      { file: "sample/project.md", find: "---\n---\n", replace: "---\ntitle: x\n---\n" },
+      host,
+      403,
+      "retro edits never change project frontmatter",
+    ],
+    ["text", { replace: "See https://example.test/x" }, host, 400, null],
+    ["summary", { summary: "" }, host, 400, "summary: must be one line of 1 to 120 characters"],
+    ["finding empty", { finding: "" }, host, 400, findingText],
+    ["finding long", { finding: "x".repeat(81) }, host, 400, findingText],
+    ["finding two lines", { finding: "a\nb" }, host, 400, findingText],
+  ];
+  for (const [name, fields, principal, status, text] of cases) {
+    const s = await setup();
+    const r = fields.body
+      ? await s.send("POST", "/api/pipeline/proposals", {
+          body: JSON.stringify(fields.body),
+          headers: json,
+          principal,
+        })
+      : await s.proposeFile(fields, principal);
+    assert.equal(r.status, status, name);
+    if (text) assert.equal(r.text, text, name);
+    else assert.match(r.text, /links are not allowed/, name);
+    assert.equal(s.bucket.objects.has("pipeline-proposals.json"), false, name);
+  }
+  for (const autonomy of [{ ...RUNNING, paused: true }, null]) {
+    const s = await setup({ autonomy });
+    const r = await s.proposeFile();
+    assert.deepEqual([r.status, r.text], [409, "autonomy is paused; no retro proposal"]);
+  }
+});
+
+test("approve saves the file's next version as the person, then drops the proposal", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  const r = await s.decide("approve", { id: FILE_ID });
+  assert.deepEqual(
+    [r.status, JSON.parse(r.text)],
+    [200, { file: "sample/notes.md", version: 2, saved: true }],
+  );
+  assert.equal(
+    s.bucket.objects.get(NOTES).bytes.toString(),
+    "- Run pnpm test:protocol for Worker changes.\n",
+  );
+  const [latest] = JSON.parse((await s.send("GET", "/api/project-history/sample/notes.md")).text);
+  assert.deepEqual(
+    [latest.version, latest.saved_by, latest.summary, latest.run, "host" in latest],
+    [2, "person@example.test", FILE_PROPOSAL.summary, FILE_PROPOSAL.run, false],
+  );
+  assert.deepEqual(await s.list(), { proposals: [] });
+  const retry = await s.decide("approve", { id: FILE_ID });
+  assert.deepEqual([retry.status, retry.text], [404, `no open proposal ${FILE_ID}`]);
+});
+
+test("approve refuses 409 when find moved, keeps the proposal, and deny leaves the file", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  await s.bucket.put(NOTES, "- Run the tests.\n");
+  const etag = s.bucket.objects.get(NOTES).httpEtag;
+  const r = await s.decide("approve", { id: FILE_ID });
+  assert.deepEqual(
+    [r.status, r.text],
+    [
+      409,
+      "sample/notes.md changed after retro proposed this; deny it and let the next retro propose again",
+    ],
+  );
+  assert.equal((await s.list()).proposals.length, 1);
+  const deny = await s.decide("deny", { id: FILE_ID });
+  assert.deepEqual([deny.status, JSON.parse(deny.text)], [200, { id: FILE_ID, denied: true }]);
+  assert.equal(s.bucket.objects.get(NOTES).httpEtag, etag);
+  assert.deepEqual(await s.list(), { proposals: [] });
+});
+
+test("approve on a file whose project is gone answers 404", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  s.bucket.objects.delete("projects/sample.md");
+  assert.equal((await s.decide("approve", { id: FILE_ID })).status, 404);
+});
+
+test("a file approve whose save throws before landing puts the proposal back", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    if (key === NOTES) throw new Error("R2 down");
+    return put(key, ...rest);
+  };
+  await assert.rejects(s.decide("approve", { id: FILE_ID }));
+  assert.deepEqual(
+    (await s.list()).proposals.map((p) => p.id),
+    [FILE_ID],
+  );
+});
+
+test("a file approve whose save lands and then throws leaves the proposal dropped", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    const saved = await put(key, ...rest);
+    if (key === NOTES) throw new Error("R2 answer lost");
+    return saved;
+  };
+  await assert.rejects(s.decide("approve", { id: FILE_ID }));
+  assert.deepEqual(await s.list(), { proposals: [] });
 });

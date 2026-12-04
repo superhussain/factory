@@ -1791,6 +1791,17 @@ fn pr_merge_run(
             stderr,
             ..
         }) => {
+            // gh merges on GitHub before it deletes the local branch, so a checked-out branch
+            // fails only that last step. Read the PR again to tell that from a refused merge.
+            if stderr.contains("failed to delete local branch") {
+                let merged = loads(&gh_answer(h.gh(&args), "gh api graphql")?)
+                    .ok()
+                    .is_some_and(|v| v.get("state").and_then(Value::as_str) == Some("MERGED"));
+                if merged {
+                    let detail = format!("head {}; local branch left for cleanup", &sha[..12]);
+                    return done(out, "merged", detail, 0);
+                }
+            }
             let first = printable_line(stderr.lines().next().unwrap_or(""), 500);
             let detail = if first.is_empty() {
                 format!("gh pr merge exited {code}")
@@ -3867,6 +3878,33 @@ mod tests {
         );
         let detail = "GraphQL: Head branch was modified. Review and try the merge again.";
         assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+    }
+
+    const LOCAL_BRANCH: &str =
+        "failed to delete local branch factory/2590-x: cannot delete branch used by worktree\n";
+
+    #[test]
+    fn merge_local_branch_delete_merged() {
+        let merged = with(mergeability("MERGEABLE", "CLEAN"), "state", "MERGED".into());
+        let mut fake = merge_fake(
+            vec![mergeability("MERGEABLE", "CLEAN"), merged],
+            reply(1, "", LOCAL_BRANCH),
+        );
+        let detail = "head a1a1a1a1a1a1; local branch left for cleanup";
+        assert_eq!(run_merge(&mut fake), got(0, &line("merged", detail), ""));
+        assert_eq!((fake.count("graphql"), merges(&fake)), (2, 1));
+    }
+
+    #[test]
+    fn merge_local_branch_delete_open_refuses() {
+        let mut fake = merge_fake(
+            vec![mergeability("MERGEABLE", "CLEAN")],
+            reply(1, "", LOCAL_BRANCH),
+        );
+        let detail =
+            "failed to delete local branch factory/2590-x: cannot delete branch used by worktree";
+        assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+        assert_eq!(fake.count("graphql"), 2);
     }
 
     #[test]

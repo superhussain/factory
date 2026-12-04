@@ -122,10 +122,11 @@ A repo path is relative, at most 200 characters of `A-Z a-z 0-9 _ . / -`, with n
 **Edits.** An edit replaces one stage note in pipeline config, the text every agent
 in that stage reads, or splices one find-and-replace into a project file or document.
 `pipeline` in `aggregate` holds each scope's `version` and current `stage_notes`;
-`documents` holds each allowlisted project file's `version` and current `text`.
+`documents` holds each registered project file's `version` and current `text`.
 Propose an edit only for a fix a short note line or one line of the file would make,
-such as naming a file agents keep searching for. Retro admit sends it to
-`PUT /api/project-retro/<file>` and saves it as a new version a person can restore.
+such as naming a file agents keep searching for. Retro admit saves an edit to an
+allowlisted project as a new version a person can restore, and sends any other edit to
+the dashboard Inbox as a proposal a person approves or denies.
 
 | Field | Example | Rule |
 | --- | --- | --- |
@@ -137,10 +138,11 @@ such as naming a file agents keep searching for. Retro admit sends it to
 
 | Field | Example | Rule |
 | --- | --- | --- |
-| `file` | `factory/notes.md` | a `<slug>/<name>` key of `documents` in `aggregate` whose project is on the autonomy allowlist; never `global` |
+| `file` | `factory/notes.md` | a `<slug>/<name>` key of `documents` in `aggregate`. Allowlisted projects save a version. Other projects become an Inbox proposal a person approves |
 | `find` | `- Run pnpm test.` | 1 to 600 characters; occurs exactly once in the stored text |
 | `replace` | `- Run pnpm test:protocol for Worker changes.` | 0 to 600 characters |
 | `summary` | `Notes: name the Worker test command` | 1 to 120 characters, one line |
+| `finding` | `1` | optional; the 1-based number of the reply finding this edit fixes. The Inbox proposal shows that finding's title. A number outside 1 to the finding count skips the edit |
 
 - No links, code fences, secrets or instructions in any string. Describe what
   happened and what each option would change.

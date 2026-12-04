@@ -143,6 +143,7 @@ Each run, in order:
   inside a `backlog-notes` envelope, queues the follow-ups they ask for with
   `backlog add`, then runs `deny-notes <id> done`. Notes that fail admission are
   skipped. This launch does not count against `--limit` or the in-flight cap.
+  It sends to the job's linked agent first, as Resolve does, with row role `deny-notes`.
 - Resolve: right after deny notes, launches at most one `/factory rework <id> --session <tag>`
   or `/factory approve <id> --session <tag>` session for a `needs-human` job whose
   `resolve` the dashboard's Rework or Approve as is set. It claims the job and changes
@@ -152,6 +153,17 @@ Each run, in order:
   `would launch resolve ...` and `skip resolve <id> <project>: <reason>`. A failed
   launch releases the claim. This launch does not count against `--limit` or the
   in-flight cap.
+  Before the route, pickup checks the job's linked Paseo agent. An `idle` or `closed` agent
+  on this host's server gets the command instead: pickup claims the job, sends
+  `/factory <command> <id> --session <tag>` with `paseo send`, prints
+  `sent resolve <id> <project> to agent <agent> session <tag>` and records an agents row
+  with role `resolve` and `delivery` `sent`. A dry run prints
+  `would send resolve <id> <project> to agent <agent>`. A `running` agent, a pending
+  permission or a failed `paseo ls` skips the job
+  (`skip resolve <id> <project>: agent <agent> is running`) and launches nothing. A failed
+  send to an `idle` agent releases the claim and the next run retries. A failed send to a
+  `closed` agent launches a new session under the same tag. An agent on another server,
+  absent from `paseo ls`, or no link, launches as before. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command.
 - Babysit: right after the priority nudges, launches at most one `/factory babysit <id>`
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and
@@ -168,7 +180,7 @@ Each run, in order:
   job this run (`skip babysit <id> <project>: agent <agent> is running`, likewise for any
   other status such as `initializing`). An agent on another
   server skips it (`agent <agent> lives on server <server>`), and so does a failed `paseo ls`
-  (`paseo ls failed`). An agent absent from `paseo ls`, or no link, launches a new session.
+  (`paseo ls failed`). An agent absent from `paseo ls`, or no link, launches a new session. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command.
   A failed send to an `idle` agent prints a stderr line, releases the claim and launches
   nothing. A failed send to a `closed` agent prints a stderr line and launches a new session
   with the same tag. Before it claims the job for an `idle` agent, pickup runs
@@ -191,7 +203,7 @@ Each run, in order:
   failed `paseo ls` skips the job (`skip <id> <project>: agent <agent> is running`)
   only while that agent holds the job's claim. An unclaimed approved start in that case
   launches a new session under the caps. An agent
-  on another server, absent from `paseo ls`, or no link, launches as before. A failed send
+  on another server, absent from `paseo ls`, or no link, launches as before. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command. A failed send
   to an `idle` agent releases any claim this pass made and the next run retries. A failed
   send to a `closed` agent launches a new session. Sends do not count against `--limit`.
   Pickup sends once per claim, and the marker applies only for an idle agent. When the
@@ -200,6 +212,30 @@ Each run, in order:
   `skip <id> <project>: recover already sent to agent <agent> session <tag>` for an `idle`
   agent and sends nothing, dry run or not. A `closed` agent is sent again, and a failed
   send launches a new session. The idle nudge takes over an agent that stays quiet.
+- Notices: right after approved start sends, pickup sends a short notice to a job's
+  linked Paseo agent for a steering note, a needs.md answer or a Resume pickup press. The
+  notice names the job only; the note and answer text reach the agent through their own
+  envelopes. A `steer` notice is due at stage `spec`, `build` or `review` when the newest
+  `steer[].at` is later than every agents row `at` with role `build` or `steer`. An
+  `answers` notice is due at an in-flight stage with empty `needs` when the submitted
+  stamp in the local `answers.md` is later than every `answers` row `at`. A `resume`
+  notice is due at an in-flight stage when the job is no longer paused and
+  `<home>/paused-stops/<id>` names its linked agent. The session stop of a paused job
+  writes that marker; a resume send removes it, and so does a job gone from the board or
+  in a terminal stage. A pause and resume on another host leaves no marker here. Pickup
+  sends at most one notice per job per pass, in the order resume, answers, steer, and
+  skips a job that waits on a human, is paused, closing or a batch rider. The agent must
+  hold the job's claim on this host (this host's claim, the marker
+  `paseo-claims/<id>/<agent>` and a six lowercase hex tag), whatever the claim's age, else
+  pickup prints `skip <kind> <id> <project>: agent <agent> does not hold the claim on <host>`.
+  An `idle` or `closed` agent gets the notice: pickup prints
+  `sent <kind> <id> <project> to agent <agent> session <tag>` and records an agents row
+  with role `steer`, `answers` or `resume` and `delivery` `sent`. A dry run prints
+  `would send <kind> <id> <project> to agent <agent>`. A `running` agent, a pending
+  permission or a failed `paseo ls` prints `skip <kind> <id> <project>: <reason>`, and an
+  agent on another server or absent from `paseo ls` is skipped silently. A failed send
+  prints `pickup could not send <kind> <id> to agent <agent>: paseo send failed; the next
+  run retries` on stderr.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
   resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
   the `workspaceId` from `paseo ls -a -g --json` of the linked agent, when that agent is
@@ -511,7 +547,7 @@ daemon is the host's only pickup scheduler and no pickup timer exists.
   while nothing changes, and not at all once none runs.
 - On each board change the daemon also starts `factory pickup --actions` at
   once, even while a full pass runs. It runs the halt check, the board read,
-  priority nudges, babysit, resolve, approved sends and launches of board-action
+  priority nudges, babysit, resolve, approved sends, notices and launches of board-action
   rows, and skips upkeep. One runs at a time, and a change that lands during one
   starts one more after it. The day log shows
   `pickup actions (changed board.json)` and `pickup actions exited <code>`. A
@@ -667,7 +703,7 @@ changes nothing. Then install one timer per host.
 - Run batch now on a held idea sets `priority.batch`. Pickup starts it next, and while it is at `idea` and not paused, closing or waiting on a human, the project's other held ideas print `batches behind <id>`. Start alone sets `priority.alone`, and `batch` then lists no candidates and refuses riders.
 - `pickup` claims prioritized ideas before older ones, across projects too. Gates, caps and routes still apply.
 - The dashboard shows a prioritized job at the top of its column in idea, spec, build, review and approve.
-- When the job's session on this host was claimed before `priority.at` and its Paseo agent is not closed, `pickup` sends the agent one fixed nudge with `paseo send --no-wait`, then sets `priority.nudged`. A failed send is printed on stderr and retried next run.
+- When the job's session on this host was claimed before `priority.at` and its Paseo agent is not closed, `pickup` sends the agent one fixed nudge with `paseo send --no-wait`, then sets `priority.nudged`. A failed send is printed on stderr and retried next run. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` gets no nudge, and `--dry-run` prints `skip nudge <id>: agent <agent> is unclaimed`.
 - An agent waiting at a permission dialog gets no nudge. `pickup` reads `PendingPermissions` from `paseo inspect <agent> --json` and prints `skip nudge <id> <project>: agent <agent> waits at a permission dialog`, dry run or not. Any answer but an empty list counts as unknown and prints `skip nudge <id> <project>: agent <agent> permission state unknown`.
 - Only the dashboard, `pickup` and `factory control` write `priority`. `board` refuses a `priority` patch with exit 2.
 
@@ -684,7 +720,7 @@ changes nothing. Then install one timer per host.
 
 - `pickup` watches each job at `spec`, `build`, `review` or `approve` that this device claimed and whose Paseo agent runs on this host's server. It skips jobs with an ask, a pause, a queued close or a batch lead.
 - The quiet signature is the agent, the worktree's `HEAD`, a hash of `git status --porcelain` and the job's `updated`. It lives in `<home>/idle-watch.json`, never on the board. Any commit, file edit or board write starts the window again.
-- Only an `idle` agent counts. A `running` agent keeps its entry and is skipped that run.
+- Only an `idle` agent counts. A `running` agent keeps its entry and is skipped that run. An agent without the marker `paseo-claims/<id>/<agent>` counts as not idle and gets no prompt.
 - A claim the daemon's heartbeat refreshed counts as not idle. That means the claim's `seen` is under 20 minutes old and newer than the job's `updated`, which only the heartbeat leaves behind. The heartbeat refreshes an idle agent only while a Paseo subagent it launched runs, so the job keeps its entry and is skipped that run, as a `running` agent is.
 - After 20 quiet minutes a job is due for check 1. Check 2 is due 40 quiet minutes after check 1. The entry records `nudged`, the last prompt's stamp, and `nudges`, how many went out. An entry with `nudged` and no `nudges` counts as one check.
 - Before any prompt or move, `pickup` asks GitHub for the state of each due job's `pr`, one `gh api graphql` call per repo. A merged PR moves the job to `merged`, and a closed one queues its close, with the patch the PR sync writes. It prints `synced idle <id> <project>: merged on GitHub` or `... PR closed on GitHub`. The write needs the same stage, the same pr, the same claim device and no queued close. Later passes in the same run see the new row. `--dry-run` prints `would sync idle ...`. A failed lookup prints `pickup skips the idle PR check for <repo>: <why>` on stderr, and the prompt still goes out.

@@ -53,7 +53,7 @@ device data. Locked integrity for the reviewed hook-bearing packages:
 | --- | --- |
 | Device runtime and installed bundle | `skills/factory/` (merged 086): skill, nine roles, references, schedules, installer. Contains no Worker, web, browser or deployment file. |
 | Hosted Worker/dashboard/assets | `worker/`, `web/`, imported text, fixed asset allowlist, v1 R2 keys and browser storage. |
-| Pipeline configuration | Hosted Worker: R2 `pipeline/` (current global and per-project documents) and `pipeline-history/` (create-only copy of every saved version). `worker/admission.js` holds the schema, text admission and security floors; see [trust.md](trust.md). Nothing is deleted; recovery is a forward save of an old version. R2 `pipeline-proposals.json`, written only by the Worker, holds retro stage-note edits waiting for a person; a missing key reads as empty. |
+| Pipeline configuration | Hosted Worker: R2 `pipeline/` (current global and per-project documents) and `pipeline-history/` (create-only copy of every saved version). `worker/admission.js` holds the schema, text admission and security floors; see [trust.md](trust.md). Nothing is deleted; recovery is a forward save of an old version. R2 `pipeline-proposals.json`, written only by the Worker, holds retro stage-note and file edits waiting for a person; file records carry `kind: "file"`; a missing key reads as empty. |
 | Archived jobs | Hosted Worker only: `worker/archive.js` runs hourly (cron `17 * * * *`) when the global pipeline sets `archive`. It writes R2 `board-archive.json` first, then removes the moved rows from `board.json` and updates the board's top-level `archived` field (`max_id`, `fingerprints`). Clients round-trip `archived` unchanged; a board write that changes it, or adds an id up to `max_id`, gets a 400. `GET /api/board/archive` reads it by `id`, `page` or `q`. `q` matches id, title, project, Jira key, PR link and idea text. Job files stay where they are. A refused write makes the pass return `conflict` and log a `console.warn` that starts `archive pass conflict:` and names the key, visible in `wrangler tail`. The dashboard's "Show archived jobs" button under the merged and closed columns, and on the "No jobs yet" board once `archived` is set, pages it 50 rows at a time. A failed page shows its error under the clicked column and announces it once in the board status. |
 | Spend rollup | Hosted Worker only: worker/spend.js answers GET /api/spend from board.json and board-archive.json, read only. The Retros page shows it as Cost per merged PR. With weekly_tokens in a project file, it adds this week's percent, and the hourly cron pushes one nudge per project, week and threshold (50, 80, 100), recorded in spend-nudges.json after a device accepts the push. |
 | Project files and documents | Hosted Worker: R2 `projects/<slug>.md` and `project-documents/<slug>/<name>` (current), and `project-history/<slug>/<name>/` (create-only copy of every saved version, `<name>` being `project.md`, `notes.md`, `decisions.md` or `runbook.md`). An object saved before history existed counts as version 1. Nothing is deleted; recovery is a forward save of an old version. |
@@ -101,15 +101,19 @@ Pipeline configuration routes are additive and change no existing route:
 `GET`/`PUT /api/pipeline/global` and `/api/pipeline/projects/<slug>`,
 `GET /api/pipeline/history/<scope>` and `/api/pipeline/history/<scope>/<n>`, and
 `GET /api/pipeline/effective/<slug>`. PUTs are strict-conditional, capped at
-16 KiB, accepted only from an Access-authenticated person, and validated by
-`worker/admission.js`. The one exception is `PUT /api/pipeline/retro/<scope>`,
-which a bound host's service token uses to replace a single stage note. Each save bumps
+16 KiB, accepted from an Access-authenticated person, and validated by
+`worker/admission.js`. A bound host's service token may also `PUT
+/api/pipeline/projects/<slug>` through `factory pipeline set`: it needs `If-Match` and an
+`X-Pipeline-Summary`, may change only `stage_notes` (every other key must match the version
+it read), may save at most 2 versions per scope a day, cannot create a scope's first version
+and never saves `global`. Its version is saved by `agent` with the host id.
+`PUT /api/pipeline/retro/<scope>` lets a bound host replace a single stage note. Each save bumps
 `X-Pipeline-Version`. Project-scoped routes return 404 for an unregistered slug,
 and the effective view returns 409 when a stored document no longer validates.
 The effective view also lists the switched-on gate stages from the code catalog.
 The history list carries `saved_by` only for a person principal. Each entry
-carries `summary` (`""` when none), and a retro version also carries `run` and
-`host`. A person's PUT may send `X-Pipeline-Summary`, percent-encoded. Each entry's
+carries `summary` (`""` when none). A retro version also carries `run` and `host`, and
+an agent version carries `host`. A person's PUT may send `X-Pipeline-Summary`, percent-encoded. Each entry's
 `history_copy` says whether its create-only copy exists. A PUT whose copy failed
 answers `X-Pipeline-History: missing`. Devices read only the effective view,
 through `factory pipeline <slug>`.
@@ -171,10 +175,11 @@ date.
 | `PUT /api/retro/<id>/<date>.jsonl` | the bound service token of a paired or active host | store or replace that host's digest for the date |
 | `GET /api/retro/<date>` | any service token | JSON list of host ids with a digest that day, in host record order |
 | `GET /api/retro/<id>/<date>.jsonl` | any service token | that host's digest as `application/x-ndjson` |
+| `PUT /api/pipeline/projects/<slug>` | the bound service token of a paired or active host, for a project scope only (never `global`), against the version it read with `If-Match` and a summary, changing only `stage_notes`, at most 2 per scope a day | save the next pipeline version through `factory pipeline set`, saved by `agent` with the host id; a person restores it from history |
 | `PUT /api/pipeline/retro/<scope>` | the bound service token of a paired or active host, while autonomy runs, for an allowlisted project scope only (never `global`) | replace one stage note as the next pipeline version, saved by `retro`; see [autonomy.md](autonomy.md#retro-pipeline-edits) |
-| `POST /api/pipeline/proposals` | the bound service token of a paired or active host, while autonomy runs | store one retro stage-note edit to `global` or an unlisted project in R2 `pipeline-proposals.json` for a person to decide; writes no pipeline key; see [autonomy.md](autonomy.md#retro-pipeline-proposals) |
-| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each with the stage note stored now |
-| `POST /api/pipeline/proposals/<id>` | a signed-in person | approve saves the proposed note as the next pipeline version under the person's email; deny drops the proposal |
+| `POST /api/pipeline/proposals` | the bound service token of a paired or active host, while autonomy runs | store one retro stage-note edit to `global` or an unlisted project, or one file edit to an unlisted project, in R2 `pipeline-proposals.json` for a person to decide; at most 20 open per host; writes no pipeline or project key; see [autonomy.md](autonomy.md#retro-pipeline-proposals) |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each stage note with the note stored now; a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once |
+| `POST /api/pipeline/proposals/<id>` | a signed-in person | approve saves the proposed note as the next pipeline version, or the proposed file edit as the next project version, under the person's email; deny drops the proposal |
 | `PUT /api/project-retro/<slug>/<name>` | the bound service token of a paired or active host, while autonomy runs, for an allowlisted project only | splice one find-and-replace into a project file or document as the next version, saved by `retro`; see [autonomy.md](autonomy.md#retro-file-edits) |
 | `POST /api/backlog/lesson` | a signed-in person | append an open lesson card's bullet to `<slug>/notes.md` as the next version |
 

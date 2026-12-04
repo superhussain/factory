@@ -126,6 +126,18 @@ pub(super) fn session_stop_pass(
                     .unwrap()
                     .shift_remove("claim");
             }
+            if key == "paused" {
+                let path = resume_marker_path(home, job_id).unwrap();
+                let wrote = fs::create_dir_all(path.parent().unwrap())
+                    .and_then(|_| write_atomic(&path, agent.as_bytes()));
+                if let Err(e) = wrote {
+                    errln!(
+                        io,
+                        "pickup could not record the pause stop of {job_id}: {}",
+                        os_error(&e, Some(&path))
+                    );
+                }
+            }
             outln!(io, "stopped {line}");
         }
     }

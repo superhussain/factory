@@ -320,7 +320,7 @@ test("at most 2 retro versions per scope in 24 hours", async () => {
   }
 });
 
-test("the retro route takes only PUT on a registered scope, and the plain route stays person-only", async () => {
+test("the retro route takes only PUT on a registered scope, and the plain route refuses an unbound host", async () => {
   const s = await setup();
   for (const path of [
     "/api/pipeline/retro/projects/missing",
@@ -333,7 +333,7 @@ test("the retro route takes only PUT on a registered scope, and the plain route 
   }
   assert.equal((await s.send("GET", "/api/pipeline/retro/global", { principal: wsl })).status, 404);
   const plain = await s.send("PUT", "/api/pipeline/projects/factory", {
-    principal: wsl,
+    principal: unbound,
     body: JSON.stringify(STORED),
     headers: { "Content-Type": "application/json", "If-Match": '"x"' },
   });

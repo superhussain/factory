@@ -345,6 +345,7 @@ pub(super) fn pickup_pass(
         dry,
         &mut statuses,
     )?;
+    notice_send_pass(io, home, &data, device, dry, &mut statuses)?;
     let mut jobs: Vec<&Value> = jobs_of(&data)
         .iter()
         .filter(|j| {
@@ -537,7 +538,7 @@ pub(super) fn pickup_pass(
                         None => would.push((slug.clone(), 1)),
                     }
                     if let (true, Ok(Some((agent, _)))) =
-                        (starts.contains(&id), ready_agent(j, &mut statuses))
+                        (starts.contains(&id), ready_agent(home, j, &mut statuses))
                     {
                         outln!(io, "would send {id} {slug} to agent {agent}");
                         continue;
@@ -630,7 +631,7 @@ pub(super) fn pickup_pass(
             .iter()
             .find(|x| get_str(x, "id") == Some(entry.id.as_str()));
         let ready = match j {
-            Some(j) if starts.contains(&entry.id) => ready_agent(j, &mut statuses),
+            Some(j) if starts.contains(&entry.id) => ready_agent(home, j, &mut statuses),
             _ => Ok(None),
         };
         if let (Some(j), Ok(Some((agent, idle)))) = (j, ready) {

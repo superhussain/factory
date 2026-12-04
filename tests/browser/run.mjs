@@ -598,7 +598,8 @@ const CAPTURE_ARCHIVED_CLOSED = {
   updated: "2026-08-20T12:00:00Z",
   done: "2026-08-20T12:00:00Z",
 };
-// The made-up running example of a retro stage-note edit to the person-only global scope.
+// The made-up running examples of a retro stage-note edit to the person-only global scope and a
+// retro file edit to an unlisted project. Main now renders file rows, so both sides get both.
 const CAPTURE_PROPOSALS = [
   {
     id: "20261117T090000Z-a1b2c3-0",
@@ -612,6 +613,22 @@ const CAPTURE_PROPOSALS = [
     host: "host-a",
     proposed_at: "2026-11-17T09:04:00Z",
     current: "",
+  },
+  {
+    id: "20261203T090000Z-d4e5f6-0",
+    kind: "file",
+    file: "sample/notes.md",
+    find: "- Run pnpm test.",
+    replace: "- Run pnpm test:protocol for Worker changes.",
+    summary: "Notes: name the Worker test command",
+    finding: "Agents run the wrong test for Worker changes",
+    run: "20261203T090000Z-d4e5f6",
+    host: "host-a",
+    proposed_at: "2026-12-03T09:04:00Z",
+    context: {
+      before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+      after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+    },
   },
 ];
 const CAPTURE_RECOVERY = {
@@ -3110,33 +3127,40 @@ async function capture(outdir, referencePath) {
     };
     await view("inbox-triage-disagree-1280", 1280, 900, "light", openInboxDisagree);
     await view("inbox-triage-disagree-390", 390, 844, "dark", openInboxDisagree);
-    // The reference page has no proposal row, so its side centers the first backlog row, which
-    // the proposal row sits above.
-    const openInboxProposal = async (page, side) => {
+    // Opens the Inbox, then centers the first row whose sel text is text, with its details open.
+    const centerInboxRow = async (page, sel, text) => {
       await page.evaluate(() => {
         location.hash = "#/inbox";
       });
-      const kind = side === "after" ? "Pipeline proposal" : "Backlog decision";
       await page.waitForFunction(
-        (k) =>
-          [...document.querySelectorAll("#inbox-list .inbox-kind")].some(
-            (c) => c.textContent === k,
-          ),
+        (s, t) =>
+          [...document.querySelectorAll("#inbox-list " + s)].some((c) => c.textContent === t),
         {},
-        kind,
+        sel,
+        text,
       );
-      await page.evaluate((k) => {
-        const row = [...document.querySelectorAll("#inbox-list .inbox-kind")]
-          .find((c) => c.textContent === k)
-          .closest("li");
-        row.querySelector("details")?.setAttribute("open", "");
-        row.scrollIntoView({ block: "center" });
-      }, kind);
+      await page.evaluate(
+        (s, t) => {
+          const row = [...document.querySelectorAll("#inbox-list " + s)]
+            .find((c) => c.textContent === t)
+            .closest("li");
+          row.querySelector("details")?.setAttribute("open", "");
+          row.scrollIntoView({ block: "center" });
+        },
+        sel,
+        text,
+      );
     };
+    const openInboxProposal = (page) => centerInboxRow(page, ".inbox-kind", "Pipeline proposal");
+    // Main renders file rows too, so both sides center the same file row.
+    const openInboxFileProposal = (page) =>
+      centerInboxRow(page, ".inbox-title", "Notes: name the Worker test command");
     proposalsInbox = true;
     try {
       await view("inbox-proposal-1280", 1280, 900, "light", openInboxProposal);
       await view("inbox-proposal-390", 390, 844, "dark", openInboxProposal);
+      await view("inbox-file-proposal-1280", 1280, 900, "light", openInboxFileProposal);
+      await view("inbox-file-proposal-390", 390, 844, "dark", openInboxFileProposal);
     } finally {
       proposalsInbox = false;
     }
