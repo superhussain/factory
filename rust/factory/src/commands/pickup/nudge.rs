@@ -441,6 +441,7 @@ pub(super) fn idle_watch_pass(
         errln!(io, "pickup skips idle checks: paseo did not answer");
         return Ok(());
     };
+    let mut known = Some(Some(statuses));
     let ago = |minutes: i64| format_stamp(unix_now() - minutes * 60);
     let (first, recheck, escalate) = (
         ago(IDLE_NUDGE_MINUTES),
@@ -456,12 +457,8 @@ pub(super) fn idle_watch_pass(
             .filter(|p| p.is_object())
             .cloned()
             .unwrap_or(json!({}));
-        let idle = agent_value
-            .as_str()
-            .and_then(|a| status_of(&statuses, a))
-            .as_deref()
-            == Some("idle")
-            && !beating(j);
+        let idle =
+            claimed_linked_agent(home, j, &mut known).1.as_deref() == Some("idle") && !beating(j);
         if !idle {
             if prev.as_object().is_some_and(|p| !p.is_empty()) {
                 watch.insert(job_id.into(), prev);
