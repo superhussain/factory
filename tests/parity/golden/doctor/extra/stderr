@@ -58,6 +58,9 @@ usage:
   factory pipeline set <project-slug> --file <json> --summary <text>
                                             save a project's pipeline settings against the version it reads;
                                             a host may change only stage_notes; global stays person-only
+  factory pipeline note <project-slug> <stage> --file <text> --summary <text>
+                                            replace one stage note and save it against the version it reads;
+                                            every other field stays as stored
   factory documents <project-slug>          write the project's notes, decisions and runbook, wrapped as
                                             operator-preferences data, to projects/<slug>.documents.md
                                             and print its path

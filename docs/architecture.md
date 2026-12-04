@@ -103,7 +103,7 @@ Pipeline configuration routes are additive and change no existing route:
 `GET /api/pipeline/effective/<slug>`. PUTs are strict-conditional, capped at
 16 KiB, accepted from an Access-authenticated person, and validated by
 `worker/admission.js`. A bound host's service token may also `PUT
-/api/pipeline/projects/<slug>` through `factory pipeline set`: it needs `If-Match` and an
+/api/pipeline/projects/<slug>` through `factory pipeline set` or `factory pipeline note`: it needs `If-Match` and an
 `X-Pipeline-Summary`, may change only `stage_notes` (every other key must match the version
 it read), may save at most 2 versions per scope a day, cannot create a scope's first version
 and never saves `global`. Its version is saved by `agent` with the host id.
@@ -175,7 +175,7 @@ date.
 | `PUT /api/retro/<id>/<date>.jsonl` | the bound service token of a paired or active host | store or replace that host's digest for the date |
 | `GET /api/retro/<date>` | any service token | JSON list of host ids with a digest that day, in host record order |
 | `GET /api/retro/<id>/<date>.jsonl` | any service token | that host's digest as `application/x-ndjson` |
-| `PUT /api/pipeline/projects/<slug>` | the bound service token of a paired or active host, for a project scope only (never `global`), against the version it read with `If-Match` and a summary, changing only `stage_notes`, at most 2 per scope a day | save the next pipeline version through `factory pipeline set`, saved by `agent` with the host id; a person restores it from history |
+| `PUT /api/pipeline/projects/<slug>` | the bound service token of a paired or active host, for a project scope only (never `global`), against the version it read with `If-Match` and a summary, changing only `stage_notes`, at most 2 per scope a day | save the next pipeline version through `factory pipeline set` or `factory pipeline note`, saved by `agent` with the host id; a person restores it from history |
 | `PUT /api/pipeline/retro/<scope>` | the bound service token of a paired or active host, while autonomy runs, for an allowlisted project scope only (never `global`) | replace one stage note as the next pipeline version, saved by `retro`; see [autonomy.md](autonomy.md#retro-pipeline-edits) |
 | `POST /api/pipeline/proposals` | the bound service token of a paired or active host, while autonomy runs | store one retro stage-note edit to `global` or an unlisted project, or one file edit to an unlisted project, in R2 `pipeline-proposals.json` for a person to decide; at most 20 open per host; writes no pipeline or project key; see [autonomy.md](autonomy.md#retro-pipeline-proposals) |
 | `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first, each stage note with the note stored now; a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once |
