@@ -163,7 +163,7 @@ Each run, in order:
   (`skip resolve <id> <project>: agent <agent> is running`) and launches nothing. A failed
   send to an `idle` agent releases the claim and the next run retries. A failed send to a
   `closed` agent launches a new session under the same tag. An agent on another server,
-  absent from `paseo ls`, or no link, launches as before.
+  absent from `paseo ls`, or no link, launches as before. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command.
 - Babysit: right after the priority nudges, launches at most one `/factory babysit <id>`
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and
@@ -180,7 +180,7 @@ Each run, in order:
   job this run (`skip babysit <id> <project>: agent <agent> is running`, likewise for any
   other status such as `initializing`). An agent on another
   server skips it (`agent <agent> lives on server <server>`), and so does a failed `paseo ls`
-  (`paseo ls failed`). An agent absent from `paseo ls`, or no link, launches a new session.
+  (`paseo ls failed`). An agent absent from `paseo ls`, or no link, launches a new session. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command.
   A failed send to an `idle` agent prints a stderr line, releases the claim and launches
   nothing. A failed send to a `closed` agent prints a stderr line and launches a new session
   with the same tag. Before it claims the job for an `idle` agent, pickup runs
@@ -203,7 +203,7 @@ Each run, in order:
   failed `paseo ls` skips the job (`skip <id> <project>: agent <agent> is running`)
   only while that agent holds the job's claim. An unclaimed approved start in that case
   launches a new session under the caps. An agent
-  on another server, absent from `paseo ls`, or no link, launches as before. A failed send
+  on another server, absent from `paseo ls`, or no link, launches as before. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command. A failed send
   to an `idle` agent releases any claim this pass made and the next run retries. A failed
   send to a `closed` agent launches a new session. Sends do not count against `--limit`.
   Pickup sends once per claim, and the marker applies only for an idle agent. When the
