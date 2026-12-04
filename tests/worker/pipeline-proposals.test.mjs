@@ -538,6 +538,26 @@ test("an approve whose save lands and then throws leaves the proposal dropped", 
   assert.deepEqual(await s.list(), { proposals: [] });
 });
 
+test("an approve whose save throws after another writer lands puts the proposal back", async () => {
+  const s = await setup();
+  await s.savePipeline("global", { schema: 1, merge: "human" });
+  await s.propose();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    if (key !== "pipeline/global.json") return put(key, ...rest);
+    await put("pipeline/global.json", JSON.stringify({ schema: 1, merge: "auto" }), {
+      customMetadata: { version: "9" },
+    });
+    throw new Error("R2 down");
+  };
+  await assert.rejects(s.decide("approve"));
+  assert.deepEqual(
+    (await s.list()).proposals.map((p) => p.id),
+    [ID],
+  );
+  assert.equal(s.bucket.objects.get("pipeline/global.json").customMetadata.version, "9");
+});
+
 test("a bound host's file proposal is stored as the running example and writes no project key", async () => {
   const s = await setup();
   const r = await s.proposeFile();
@@ -720,4 +740,21 @@ test("a file approve whose save lands and then throws leaves the proposal droppe
   };
   await assert.rejects(s.decide("approve", { id: FILE_ID }));
   assert.deepEqual(await s.list(), { proposals: [] });
+});
+
+test("a file approve whose save throws after another writer lands puts the proposal back", async () => {
+  const s = await setup();
+  await s.proposeFile();
+  const put = s.bucket.put.bind(s.bucket);
+  s.bucket.put = async (key, ...rest) => {
+    if (key !== NOTES) return put(key, ...rest);
+    await put(NOTES, "- Another tab's note.\n", { customMetadata: { version: "9" } });
+    throw new Error("R2 down");
+  };
+  await assert.rejects(s.decide("approve", { id: FILE_ID }));
+  assert.deepEqual(
+    (await s.list()).proposals.map((p) => p.id),
+    [FILE_ID],
+  );
+  assert.equal(s.bucket.objects.get(NOTES).customMetadata.version, "9");
 });
