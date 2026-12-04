@@ -5994,6 +5994,46 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_counts_only_disputed_findings_section() {
+        let job = json!({"id": "1742-triage-audit", "project": "factory", "title": "Triage audit", "stage": "merged",
+            "done": format!("{TODAY}T12:30:00Z"),
+            "rounds": [{"security": "CHANGES", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS"},
+                       {"security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS"}]});
+        let mut routes = window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-a",
+                    lines(&[digest_row("host-a", S1, "1742", json!({}))]),
+                )],
+            )],
+        );
+        routes.insert("/api/board".into(), reply(board(json!([job]))));
+        let prefix = "/api/jobs/factory/1742-triage-audit/";
+        routes.insert(
+            format!("{prefix}round-1/review-security.md"),
+            reply(json!("VERDICT: CHANGES\n\nSignature: worker/audit.js#quoted-shell-input\nSignature: worker/audit.js#scratch-cwd-fails-open\n")),
+        );
+        routes.insert(
+            format!("{prefix}build.md"),
+            reply(json!(
+                "## Run 1\n\n### Disputed findings\n\n| Round | Reviewer | Signature | Reason |\n| --- | --- | --- | --- |\n\
+                 | 1 | security | worker/audit.js#scratch-cwd-fails-open | The scratch path is never a shell input. |\n\n\
+                 ### Verification\n\n## Run 2\n\n### Findings handled\n\n\
+                 | Round | Reviewer | Signature | Fix | Commit |\n| --- | --- | --- | --- | --- |\n\
+                 | 1 | security | worker/audit.js#quoted-shell-input | escaped | abc1234 |\n"
+            )),
+        );
+        let (_, agg) = aggregate_of("disputed-section", &routes, 7);
+        assert_eq!(
+            agg["reviewers"]["security"],
+            json!({"changes": 2, "fixed": 1, "disputed": 1, "accept_pct": 50, "jobs": 1, "project": "factory",
+                   "sessions": [format!("host-a/{S1}")]})
+        );
+    }
+
+    #[test]
     fn aggregate_latest_is_the_newest_kept_row() {
         let routes = window(
             7,
