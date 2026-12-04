@@ -50,13 +50,16 @@ pub(super) fn priority_nudge_pass(
         errln!(io, "pickup skips priority nudges: paseo did not answer");
         return Ok(());
     };
+    let mut known = Some(Some(statuses));
     for j in &jobs {
         let job_id = get_str(j, "id").unwrap();
-        let agent_value = j["paseo"].get("agent");
-        let agent = text_of(agent_value);
-        let status = agent_value
-            .and_then(Value::as_str)
-            .and_then(|a| status_of(&statuses, a));
+        let agent = text_of(j["paseo"].get("agent"));
+        let (Some(_), status) = claimed_linked_agent(home, j, &mut known) else {
+            if dry {
+                outln!(io, "skip nudge {job_id}: agent {agent} is unclaimed");
+            }
+            continue;
+        };
         if matches!(status.as_deref(), None | Some("closed")) {
             if dry {
                 outln!(
