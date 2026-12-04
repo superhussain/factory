@@ -375,6 +375,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         FILE_PROPOSAL.find,
         "(empty)",
       ]);
+      assert.equal(await emptyRow.$eval("dd", (dd) => getComputedStyle(dd).fontWeight), "600");
       await emptyRow.$eval("[data-inbox-proposal=deny]", (b) => b.click());
       await status(empty.page, "Denied. The file did not change.");
       assert.deepEqual(empty.errors, []);
