@@ -1416,7 +1416,25 @@ pub(crate) fn save_patch(
     let file_text = file.to_string_lossy();
     let checked = (|| {
         git_in(&["add", "-u"])?;
-        git_in(&["add", "-A", "--", ".", ":(exclude).context"])?;
+        // git add with an exclude pathspec exits 1 when .context is ignored, so name the files instead.
+        let untracked = git_in(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+            ":(exclude).context",
+        ])?;
+        let paths: Vec<String> = untracked
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(|p| format!(":(literal){p}"))
+            .collect();
+        if !paths.is_empty() {
+            let mut args = vec!["add", "--"];
+            args.extend(paths.iter().map(String::as_str));
+            git_in(&args)?;
+        }
         git_in(&[
             "diff",
             "--cached",
