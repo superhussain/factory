@@ -2458,6 +2458,19 @@ fn touched_protected(paths: &[String]) -> Vec<String> {
     hit
 }
 
+/// The first rule that shows a person sees the change: decision.md's Visible change heading, then the first changed file that matches a visible glob.
+fn visible_hit(decision_text: &str, changed: &[String], globs: &[String]) -> Option<String> {
+    if VISIBLE_CHANGE.search(decision_text).is_some() {
+        return Some("decision.md names a visible change".into());
+    }
+    changed.iter().find_map(|path| {
+        globs
+            .iter()
+            .find(|g| fnmatch(path, g))
+            .map(|glob| format!("{path} matches {glob}"))
+    })
+}
+
 /// (visible, reason): whether a round changes something a person sees, and the first rule that decided it.
 fn plan_reason(
     spec_text: &str,
@@ -2474,13 +2487,8 @@ fn plan_reason(
             "spec.md has a visual-evidence acceptance criterion".into(),
         );
     }
-    if VISIBLE_CHANGE.search(decision_text).is_some() {
-        return (true, "decision.md names a visible change".into());
-    }
-    for path in changed {
-        if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
-            return (true, format!("{path} matches {glob}"));
-        }
+    if let Some(r) = visible_hit(decision_text, changed, globs) {
+        return (true, r);
     }
     (
         false,
@@ -2905,13 +2913,8 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
     };
     let protected = branch.as_deref().map(touched_protected);
     let (visible, reason) = if let Some(fixed) = &fixed {
-        let hit = fixed
-            .iter()
-            .find_map(|p| globs.iter().find(|g| fnmatch(p, g)).map(|g| (p, g)));
-        if VISIBLE_CHANGE.search(&decision_text).is_some() {
-            (true, "decision.md names a visible change".to_string())
-        } else if let Some((p, g)) = hit {
-            (true, format!("{p} matches {g}"))
+        if let Some(r) = visible_hit(&decision_text, fixed, &globs) {
+            (true, r)
         } else {
             (
                 false,
@@ -3125,13 +3128,8 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
         } else {
             String::new()
         };
-        if VISIBLE_CHANGE.search(&decision_text).is_some() {
-            return Err(refuse("decision.md names a visible change".into()));
-        }
-        for path in &changed {
-            if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
-                return Err(refuse(format!("{path} matches {glob}")));
-            }
+        if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
+            return Err(refuse(r));
         }
         format!(
             "none of the {} files changed {since} matches a visible-file glob",
@@ -5725,6 +5723,21 @@ mod tests {
         assert!(fnmatch("[", "["));
         assert!(fnmatch("]", "[]]"));
         assert!(!fnmatch("A", "a"));
+    }
+
+    #[test]
+    fn visible_hit_prefers_decision_then_first_glob() {
+        let globs = vec!["*.css".to_string(), "*.html".to_string()];
+        let files = vec!["a.rs".to_string(), "b.html".to_string()];
+        assert_eq!(
+            visible_hit("## Visible change\n", &files, &globs).as_deref(),
+            Some("decision.md names a visible change")
+        );
+        assert_eq!(
+            visible_hit("", &files, &globs).as_deref(),
+            Some("b.html matches *.html")
+        );
+        assert_eq!(visible_hit("", &files[..1], &globs), None);
     }
 
     #[test]
