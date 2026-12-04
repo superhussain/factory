@@ -729,7 +729,7 @@ fn checks_are_sized_to_the_change() {
             "ends in `git push` or `git push --no-verify`",
             "While `babysit` is set, every `hold` prints `babysit requested`, the holds in the `wait` and `wait-base` rows included. This session is already the babysitter, so ignore that line and never restart from Step zero on it.",
             "pickup started this babysit on its own and pipeline merge is human",
-            "babysit only reads archive PRs, so handle it on GitHub",
+            "babysit only reads PRs outside the project repo, so handle it on GitHub",
             "| `update` |",
             "\"rearm\",\"behind\"",
             "gh pr update-branch failed: <its first stderr line>",

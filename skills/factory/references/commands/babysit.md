@@ -82,7 +82,7 @@ When `rearm` is not empty, run `"$RUNTIME" pr-handled "$SLUG/<id>" --rearm <each
 
 After a push, reply or rerun on a `fix-reviews`, `rebase` or `fix-ci` reading, run `"$RUNTIME" pr-handled "$SLUG/<id>" <each sig in items>` once before the next read.
 
-When the job's pr is in the project's archive repo, not $REPO, babysit only reads it. Pass -R <archive> wherever this file says -R "$REPO". On an archive PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in the archive repo and reads <next>: babysit only reads archive PRs, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for an archive PR.
+When the job's pr is in the project's archive repo or another repo with the same owner as $REPO, not $REPO, babysit only reads it. Pass -R <the PR's owner/name> wherever this file says -R "$REPO". On such a PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit only reads PRs outside the project repo, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for a PR outside the project repo.
 
 The session ends only after a `merged` or `closed` close-out, a `needs` or `needs-human`
 patch, or a hand-back. After a merge or queue command, read again. A queued PR reads
