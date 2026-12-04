@@ -7530,6 +7530,59 @@ mod tests {
                 format!("{JOB} has no rounds entry 2 on the board. Nothing was written.")
             );
         }
+
+        #[cfg(unix)]
+        #[test]
+        fn ui_carries_a_skipped_verdict() {
+            let (f, head) = setup("carry-ui-skipped");
+            f.commit(&["src/csv.rs"]);
+            let (code, out, err, puts) = run(&f, "ui", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            let reason = format!("none of the 1 files changed since head {head} from round-1/review-plan.json matches a visible-file glob");
+            assert_eq!(loads(&out).unwrap()["verdict"], "SKIPPED");
+            assert_eq!(
+                fs::read_to_string(target(&f, "ui")).unwrap(),
+                format!("VERDICT: SKIPPED\n\nCarried by factory carry from round 1: {reason}.\n\nfactory review-plan skipped this review: none.\n")
+            );
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["ui"], "SKIPPED");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_missing_source_file() {
+            let (f, _) = setup("carry-no-source");
+            fs::remove_file(f.folder.join("round-1/review-security.md")).unwrap();
+            assert!(refused(&f, "security", json!([round_1(), round_2()]), 4)
+                .ends_with("round-1/review-security.md is missing. Nothing was written."));
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_an_earlier_plan_head() {
+            let (f, _) = setup("carry-no-head");
+            fs::remove_file(f.folder.join("round-1/review-plan.json")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "no round below 2 has a review-plan.json head. Rerun security. Nothing was written."
+            );
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_a_worktree() {
+            let (f, _) = setup("carry-no-worktree");
+            fs::rename(&f.wt, f.home.join("moved-worktree")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                format!(
+                    "there is no worktree at {}. Rerun security. Nothing was written.",
+                    f.wt.display()
+                )
+            );
+            assert!(!f.folder.join("round-2").exists());
+        }
     }
 
     mod pre_review {
