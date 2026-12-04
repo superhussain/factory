@@ -98,7 +98,7 @@ pub(super) fn one_launch_pass(
             ));
         } else if line.is_none() {
             let project = get_str(j, "project").unwrap();
-            match ready_agent(j, &mut statuses) {
+            match ready_agent(home, j, &mut statuses) {
                 Err(why) => {
                     outln!(io, "skip {noun} {id} {project}: {why}");
                     continue;

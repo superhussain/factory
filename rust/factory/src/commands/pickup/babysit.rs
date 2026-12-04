@@ -252,7 +252,7 @@ pub(super) fn babysit_pass(
                 } else if let Some(c) = claims::blocking(Some(j), device, "", minutes)? {
                     line = Some(format!("{head}: {}", claimed_by(&c)));
                 } else {
-                    let (agent, state) = linked_agent(j, &mut statuses);
+                    let (agent, state) = claimed_linked_agent(home, j, &mut statuses);
                     let agent = agent.unwrap_or_default();
                     line = match state.as_deref() {
                         Some("foreign") => Some(format!(
@@ -274,7 +274,7 @@ pub(super) fn babysit_pass(
                 "wait babysit {id} {project_text}: one babysit launch per run"
             ));
         } else if line.is_none() {
-            let (agent, state) = linked_agent(j, &mut statuses);
+            let (agent, state) = claimed_linked_agent(home, j, &mut statuses);
             let agent = agent.unwrap_or_default();
             let waits = if state.as_deref() == Some("idle") {
                 awaits_permission(&agent)
