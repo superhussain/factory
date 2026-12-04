@@ -127,6 +127,8 @@ usage:
                                             skip the ux and ui reviews of a round that changes nothing a person sees, print one JSON plan
   factory review-floor <project-slug>/<job-id>
                                             record the review tier and full-review flag so a later edit cannot lower them
+  factory carry <project-slug>/<job-id> <round> <reviewer>
+                                            copy a reviewer's PASS or SKIPPED from the previous round when no file in its scope changed, print one JSON line
   factory pre-review <project-slug>/<job-id>
                                             run the base branch's .factory/checks.json in the job
                                             worktree, write pre-review.md, print one JSON line; FAIL exits 1

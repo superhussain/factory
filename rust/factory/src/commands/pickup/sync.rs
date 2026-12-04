@@ -305,7 +305,7 @@ pub(super) fn pr_sync_pass(
             }
             continue;
         }
-        if project_repo(home, project, &mut repos)? != repo {
+        if !crate::commands::checks::same_owner(&project_repo(home, project, &mut repos)?, &repo) {
             continue;
         }
         if let Some(reason) = pickup_reason(io, home, project, paths, settings, device, dry)? {

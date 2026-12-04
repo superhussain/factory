@@ -452,6 +452,23 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await it("a failed reread keeps the flags", async () => {
+      const { page, errors, state } = await openPage();
+      await rowOf(page, FLAG);
+      state.list = 500;
+      await page.evaluate(() => refreshAuditFlags());
+      await status(page, "Could not refresh red flags, so red flag rows may be out of date.");
+      assert.deepEqual(await rows(page), [
+        ["Needs recovery", "Recover the sample host"],
+        ["Red flag", FLAG],
+      ]);
+      state.list = ROWS;
+      await page.evaluate(() => refreshAuditFlags());
+      await status(page, "");
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
     await it("flags fail to load", async () => {
       const { page, errors } = await openPage({ list: 500 });
       await status(page, LOAD_FAILED);
