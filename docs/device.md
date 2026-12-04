@@ -189,6 +189,7 @@ actual repo, then use project push. Do not put credentials in project documents.
 <installed-skill>/runtime/factory clean sample/001-small-feature node_modules
 <installed-skill>/runtime/factory clean sample/001-small-feature temp
 <installed-skill>/runtime/factory orphans
+<installed-skill>/runtime/factory move sample/001-small-feature other
 ```
 
 Use the allocated ID, not the illustrative ID above. Claims without a supplied
@@ -212,6 +213,14 @@ with its reason: `no job on the board`, `job merged` or `job closed`. It prints
 `{"orphans": [...], "skipped": [...]}` and only reads; a source that fails becomes one
 `skipped` line. Pickup runs it once per local date, recorded in `<home>/orphan-scan.json`,
 and prints one `orphan scan:` summary line.
+`factory move <from-slug>/<job-id> <to-slug>` copies a job's files to another registered
+project, uploads them under `jobs/<to-slug>/<job-id>/`, then sets the board row's `project`.
+Before copying it writes nothing and exits 2 for a bad slug, 4 for an unregistered project, an
+archived job or a row in another project, and 6 for a claimed job, a live worktree under
+`<home>/worktrees/<from-slug>/<job-id>` or a folder that does not match R2. A target file in
+R2 that differs exits 6 before the board write; rerunning adopts files already copied. A row
+already in `<to-slug>` exits 0. The old copies under
+`jobs/<from-slug>/<job-id>` stay in R2 and on the device, since the Worker cannot delete.
 A workspace with no board job gets the `project` of the first `paths.md` checkout, by slug,
 whose `git rev-parse --git-common-dir` matches the workspace's, since a Paseo worktree path
 carries no slug. A workspace whose folder is gone, or matches no checkout, reports `null`.

@@ -4,8 +4,9 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use crate::commands::{
-    audit, bootstrap, build_landed, catch_up, checks, claims, daemon, install, intake, lookup, ops,
-    pickup, pipeline, prompt, retro, screenshots, setup, start, sync, tracer, wait, worktree,
+    audit, bootstrap, build_landed, catch_up, checks, claims, daemon, install, intake, lookup,
+    move_job, ops, pickup, pipeline, prompt, retro, screenshots, setup, start, sync, tracer, wait,
+    worktree,
 };
 use crate::shared::consts::{MAX_RIDERS, SLUG};
 use crate::shared::exit::{fail, Exit, Res};
@@ -35,6 +36,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("push", sync::push, 1, 1),
     ("pull", sync::pull, 1, 1),
     ("sync", sync::sync, 0, 1),
+    ("move", move_job::move_cmd, 2, 2),
     ("hold", claims::hold, 1, 2),
     ("worktree", worktree::worktree, 1, 1),
     ("start", start::start, 1, 1),

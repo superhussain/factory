@@ -161,6 +161,8 @@ usage:
                                             never removes anything
   factory push <project-slug>[/<job-id>] upload a project file, or a job's changed markdown and images, to R2
   factory pull <project-slug>[/<job-id>] download a project, or a job's changed markdown and images from R2
+  factory move <from-slug>/<job-id> <to-slug>
+                                            copy a job's files to another registered project, then point its board row there; the old copies stay
   factory idea-images <project-slug>/<job-id>
                                             materialize a job's pasted images and their
                                             Markdown into the job folder, then push them
