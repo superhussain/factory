@@ -63,6 +63,10 @@ the whole branch diff against base. If it changes something a person sees that n
 or ui PASS in this cycle covered, return CHANGES and put the change under a
 `## Visible change` heading, so the next round runs UI and UX.
 
+A review whose third line starts `Carried by factory carry` is an earlier verdict that
+the runtime copied after a scope check. Check the head it names against that round's
+`review-plan.json`, and count it as that verdict.
+
 Before APPROVE, read build.md's `### Left open` and the final round's `### Fix now`
 nits. When your prompt's `Rounds left` is 1 or more and the `### Fix now` nits are
 worth one more review round, return CHANGES listing them, because this job already
