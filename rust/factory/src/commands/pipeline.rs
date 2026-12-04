@@ -6992,6 +6992,22 @@ mod tests {
             json!({"name": name, "run": ["python3", "-c", code]})
         }
 
+        /// Cuts one check's PRE_REVIEW_TIMEOUT on this thread until dropped.
+        struct CheckTimeout;
+
+        impl CheckTimeout {
+            fn set(name: &'static str, seconds: u64) -> CheckTimeout {
+                CHECK_TIMEOUT.with(|t| t.set(Some((name, seconds))));
+                CheckTimeout
+            }
+        }
+
+        impl Drop for CheckTimeout {
+            fn drop(&mut self) {
+                CHECK_TIMEOUT.with(|t| t.set(None));
+            }
+        }
+
         struct Fix {
             home: PathBuf,
             folder: PathBuf,
@@ -7387,7 +7403,7 @@ mod tests {
                 ),
             ];
             for (row, unit, exit, cell) in rows {
-                CHECK_TIMEOUT.with(|t| t.set((row == "budget").then_some(("unit", 1))));
+                let _timeout = (row == "budget").then(|| CheckTimeout::set("unit", 1));
                 let _ = fs::remove_file(&record);
                 f.base(Some(json!([check("lint", "pass"), unit])), None);
                 let (code, out, err) = f.gate();
@@ -7604,7 +7620,7 @@ mod tests {
                             {"name": "noexec", "run": ["./README.md"]}])),
                 None,
             );
-            CHECK_TIMEOUT.with(|t| t.set(Some(("slow", 1))));
+            let _timeout = CheckTimeout::set("slow", 1);
             let (code, out, err) = f.gate();
             assert_eq!((code, err.as_str()), (1, ""));
             let got: Vec<Value> = out["checks"]
@@ -7635,6 +7651,15 @@ mod tests {
                 fs::read_to_string(f.logs.join("noexec.log")).unwrap(),
                 "missing program: ./README.md\n"
             );
+        }
+
+        #[test]
+        fn check_timeout_override_ends_with_its_guard() {
+            {
+                let _timeout = CheckTimeout::set("slow", 1);
+                assert_eq!((check_timeout("slow"), check_timeout("unit")), (1, 1800));
+            }
+            assert_eq!(check_timeout("slow"), 1800);
         }
 
         #[cfg(unix)]
