@@ -89,5 +89,5 @@ factory needs answer <job-id> --answers <file> --chat-file <file>
 | Answer a needs-you form | `factory needs answer` | exists |
 | Edit idea, Discard idea, Assign project, Follow in Tracer | `board` patch | exists |
 | Backlog decision, explorer approval | `backlog decide`, `suggest approve` | exists |
-| Pipeline settings save | factory pipeline set (project scope; global is person-only) | exists |
+| Pipeline settings save | factory pipeline set (a host may save only a project scope's stage_notes; global is person-only) | exists |
 | Hosts: add, retire, pairing code | Worker 403 (`PERSON_ONLY`) | planned, owner decision |

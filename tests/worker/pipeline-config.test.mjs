@@ -648,6 +648,12 @@ test("an agent save refuses global, no If-Match, no summary and a third save a d
       'an agent save needs If-Match: "<etag>" of the version it read',
     ],
     [
+      "no condition header",
+      () => s.save(doc(), { ...s.summary }),
+      428,
+      'an agent save needs If-Match: "<etag>" of the version it read',
+    ],
+    [
       "no summary",
       async () => s.save(doc(), { "If-Match": await s.etag() }),
       400,
