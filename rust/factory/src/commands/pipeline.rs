@@ -66,7 +66,7 @@ fn flushed(inner: impl FnOnce(&mut Out) -> Res<()>) -> Res<()> {
 #[cfg(test)]
 thread_local! {
     static FETCH_URL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-    static CHECK_TIMEOUT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static CHECK_TIMEOUT: std::cell::Cell<Option<(&'static str, u64)>> = const { std::cell::Cell::new(None) };
 }
 
 /// `PROJECT_FETCH_URL.format(repo=repo)`.
@@ -78,11 +78,14 @@ fn project_fetch_url(repo: &str) -> String {
     format!("https://github.com/{repo}.git")
 }
 
-/// `PRE_REVIEW_TIMEOUT`, in seconds.
-fn check_timeout() -> u64 {
+/// `PRE_REVIEW_TIMEOUT` for the named check, in seconds. A test can cut one check's budget.
+#[cfg_attr(not(test), allow(unused_variables))]
+fn check_timeout(name: &str) -> u64 {
     #[cfg(test)]
-    if let Some(seconds) = CHECK_TIMEOUT.with(std::cell::Cell::get) {
-        return seconds;
+    if let Some((check, seconds)) = CHECK_TIMEOUT.with(std::cell::Cell::get) {
+        if check == name {
+            return seconds;
+        }
     }
     1800
 }
@@ -3338,12 +3341,12 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
     let mut results: Vec<(String, CheckExit, i64, Option<&str>, bool)> = Vec::new();
     for (name, run) in &checks {
         let log = logs.join(format!("{name}.log"));
-        let (mut code, mut seconds) = run_check(run, &wt, &log, check_timeout())?;
+        let (mut code, mut seconds) = run_check(run, &wt, &log, check_timeout(name))?;
         let (mut kind, mut retried) = (failure_class(&code, &log), false);
         if kind == Some("transient") {
             let attempt = logs.join(format!("{name}.attempt-1.log"));
             std::fs::rename(&log, &attempt).map_err(|e| fail(os_error(&e, Some(&log)), 1))?;
-            (code, seconds) = run_check(run, &wt, &log, check_timeout())?;
+            (code, seconds) = run_check(run, &wt, &log, check_timeout(name))?;
             (kind, retried) = (failure_class(&code, &log), true);
         }
         results.push((name.clone(), code, seconds, kind, retried));
@@ -7384,7 +7387,7 @@ mod tests {
                 ),
             ];
             for (row, unit, exit, cell) in rows {
-                CHECK_TIMEOUT.with(|t| t.set(Some(if row == "budget" { 1 } else { 60 })));
+                CHECK_TIMEOUT.with(|t| t.set((row == "budget").then_some(("unit", 1))));
                 let _ = fs::remove_file(&record);
                 f.base(Some(json!([check("lint", "pass"), unit])), None);
                 let (code, out, err) = f.gate();
@@ -7601,7 +7604,7 @@ mod tests {
                             {"name": "noexec", "run": ["./README.md"]}])),
                 None,
             );
-            CHECK_TIMEOUT.with(|t| t.set(Some(1)));
+            CHECK_TIMEOUT.with(|t| t.set(Some(("slow", 1))));
             let (code, out, err) = f.gate();
             assert_eq!((code, err.as_str()), (1, ""));
             let got: Vec<Value> = out["checks"]
