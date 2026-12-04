@@ -53,6 +53,7 @@ Each port slice owns one command file. `cli.rs` and `commands/mod.rs` already po
 | `lookup.rs` | where, job, builds |
 | `claims.rs` | claim, board, hold, handoff |
 | `sync.rs` | push, pull, sync |
+| `move_job.rs` | move |
 | `prompt.rs` | prompt |
 | `wait.rs` | wait, watch, round-wait |
 | `checks.rs` | checks, pr-state, pr-queue |
