@@ -1541,16 +1541,26 @@ async function fileProposalPost(env, host, body) {
   );
 }
 
-// Every open proposal, oldest first. A stage-note proposal carries `current`, the stage note
-// stored now; a file proposal is as stored.
+// Every open proposal, oldest first. A stage-note proposal carries current, the stage note
+// stored now; a file proposal carries context, the lines around its find in the file stored now,
+// or null when find no longer matches once.
 async function pipelineProposalsGet(env, principal) {
   if (principal.kind !== "user") return reply(PROPOSAL_PERSON, 403);
   const obj = await env.BUCKET.get(PROPOSALS_KEY);
   const proposals = obj ? JSON.parse(await obj.text()).proposals : [];
   proposals.sort((a, b) => a.proposed_at.localeCompare(b.proposed_at));
   const notes = {};
+  const files = {};
   for (const p of proposals) {
-    if (p.kind === "file") continue;
+    if (p.kind === "file") {
+      if (!(p.file in files)) {
+        const [slug, name] = p.file.split("/");
+        const stored = await env.BUCKET.get(projectFileKey(slug, name));
+        files[p.file] = stored ? await stored.text() : "";
+      }
+      p.context = proposalContext(files[p.file], p.find);
+      continue;
+    }
     if (!(p.scope in notes)) {
       const stored = await env.BUCKET.get(pipelineKey(p.scope));
       try {
@@ -1697,6 +1707,22 @@ async function pipelineHistoryVersion(env, scope, version) {
   return current && pipelineVersion(current) === version
     ? pipelineReply(current, version)
     : notFound();
+}
+
+const PROPOSAL_CONTEXT_LINES = 3;
+
+// Up to PROPOSAL_CONTEXT_LINES whole lines of text on each side of find's one match, as
+// {before, after}, or null when find does not match exactly once.
+function proposalContext(text, find) {
+  const start = text.indexOf(find);
+  if (start < 0 || text.indexOf(find, start + 1) >= 0) return null;
+  const end = start + find.length;
+  let from = start && text.lastIndexOf("\n", start - 1) + 1;
+  for (let n = 0; n < PROPOSAL_CONTEXT_LINES && from > 0; n++)
+    from = text.lastIndexOf("\n", from - 2) + 1;
+  let to = text.indexOf("\n", end);
+  for (let n = 0; n < PROPOSAL_CONTEXT_LINES && to >= 0; n++) to = text.indexOf("\n", to + 1);
+  return { before: text.slice(from, start), after: text.slice(end, to < 0 ? text.length : to) };
 }
 
 // One find-and-replace in a project file's text: {start, next}, or the Response that refuses it.
