@@ -2542,7 +2542,7 @@ mod tests {
         let t = Checkout::new("wt-save-context");
         fs::create_dir(t.wt.join(".context")).unwrap();
         fs::write(t.wt.join(".context/tracked.md"), "tracked\n").unwrap();
-        sh_git(&t.wt, &["add", ".context/tracked.md"]);
+        sh_git(&t.wt, &["add", "-f", ".context/tracked.md"]);
         sh_git(&t.wt, &["commit", "-q", "-m", "tracked"]);
         fs::write(t.wt.join(".context/scratch.md"), "scratch\n").unwrap();
         assert_eq!(save_patch(&t.home, "sample", "001-test", &t.wt), Ok(None));
