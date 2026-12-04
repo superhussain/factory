@@ -4327,7 +4327,7 @@ function renderInboxPage() {
       : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
       : auditFlagsFailed ? (auditFlags?.length ? 'Could not refresh red flags, so red flag rows may be out of date.' : 'Could not load red flags. They show again on the next refresh.')
       : items.length ? '' : 'Nothing is waiting on you.');
-  const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
+  const link = (href, text, label) => '<a class="btn" href="' + esc(href) + '"' + (label ? ' aria-label="' + esc(label) + '"' : '') + '>' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
   const html = items.map((it, i) => {
     const { kind, job: j, item, proposal: p, flag } = it;
@@ -4345,7 +4345,7 @@ function renderInboxPage() {
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
         (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
         // A saved copy or a slim read can miss a job that is live or archived, so only a complete network read says Archived.
-        (knownJobId(flag.job) || boardFromCache ? link(href, 'Open job') : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
+        (knownJobId(flag.job) || boardFromCache ? link(href, 'Open job', 'Open job ' + flag.job) : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';

@@ -471,6 +471,9 @@ pub fn pipeline_cmd(call: &Call) -> Res<()> {
     if call.args[0] == "set" && call.args.len() > 1 {
         return pipeline_set_cmd(&call.args[1..]);
     }
+    if call.args[0] == "note" && call.args.len() > 1 {
+        return pipeline_note_cmd(&call.args[1..]);
+    }
     // The arity gate's answer from before `set` raised the table's maximum.
     if call.args.len() > 2 {
         return Err(Exit::raw(2, crate::cli::USAGE));
@@ -508,6 +511,19 @@ fn pipeline_set_cmd(args: &[String]) -> Res<()> {
 /// records it as an agent save by this host; global stays person-only.
 fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out) -> Res<()> {
     let bytes = std::fs::read(file).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let version = pipeline_put(home, slug, summary, |_| Ok(Some(bytes)))?.unwrap_or_default();
+    writeln!(o.out, "saved {slug} pipeline settings version {version}").unwrap();
+    Ok(())
+}
+
+/// GET a project's stored pipeline settings, PUT what `build` makes of them against the ETag
+/// it read, and return the saved version. `build` returning `None` skips the PUT.
+fn pipeline_put(
+    home: &Path,
+    slug: &str,
+    summary: &str,
+    build: impl FnOnce(&[u8]) -> Res<Option<Vec<u8>>>,
+) -> Res<Option<String>> {
     let path = format!("/api/pipeline/projects/{slug}");
     let r = api(home, "GET", &path, None, &[200, 404], &[])?;
     if r.status == 404 {
@@ -517,6 +533,9 @@ fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out
         ));
     }
     let etag = r.header("ETag").unwrap_or("").to_string();
+    let Some(bytes) = build(&r.body)? else {
+        return Ok(None);
+    };
     let r = api(
         home,
         "PUT",
@@ -535,11 +554,82 @@ fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out
             5,
         ));
     }
-    writeln!(
-        o.out,
-        "saved {slug} pipeline settings version {}",
-        r.header("X-Pipeline-Version").unwrap_or("")
-    )
+    Ok(Some(
+        r.header("X-Pipeline-Version").unwrap_or("").to_string(),
+    ))
+}
+
+const PIPELINE_NOTE_USAGE: &str =
+    "usage: pipeline note <project-slug> <stage> --file <text> --summary <text>";
+
+fn pipeline_note_cmd(args: &[String]) -> Res<()> {
+    let usage = || fail(PIPELINE_NOTE_USAGE, 2);
+    let [slug, stage, a, b, c, d] = args else {
+        return Err(usage());
+    };
+    let (file, summary) = match (a.as_str(), c.as_str()) {
+        ("--file", "--summary") => (b, d),
+        ("--summary", "--file") => (d, b),
+        _ => return Err(usage()),
+    };
+    if !SLUG.is_full(slug) {
+        return Err(usage());
+    }
+    if !PIPELINE_STAGES.contains(&stage.as_str()) {
+        return Err(fail(
+            format!("stage: must be one of {}", PIPELINE_STAGES.join(", ")),
+            2,
+        ));
+    }
+    let home = factory_home()?;
+    flushed(|o| pipeline_note(&home, slug, stage, Path::new(file), summary, o))
+}
+
+/// Replace one stage note in a project's stored pipeline settings and save it against the
+/// version it read. Every other stored field goes back as it came.
+fn pipeline_note(
+    home: &Path,
+    slug: &str,
+    stage: &str,
+    file: &Path,
+    summary: &str,
+    o: &mut Out,
+) -> Res<()> {
+    let bytes = std::fs::read(file).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| fail(format!("{}: not UTF-8 text", file.display()), 1))?;
+    let note = text.trim_end();
+    if note.is_empty() {
+        return Err(fail(format!("note file is empty: {}", file.display()), 2));
+    }
+    let saved = pipeline_put(home, slug, summary, |body| {
+        let not_doc = || {
+            fail(
+                format!("stored pipeline settings for {slug} are not a pipeline document"),
+                5,
+            )
+        };
+        let mut doc = serde_json::from_slice::<Value>(body).map_err(|_| not_doc())?;
+        let notes = doc
+            .as_object_mut()
+            .ok_or_else(not_doc)?
+            .entry("stage_notes")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(not_doc)?;
+        if notes.get(stage).and_then(Value::as_str) == Some(note) {
+            return Ok(None);
+        }
+        notes.insert(stage.to_string(), json!(note));
+        Ok(Some(serde_json::to_vec(&doc).unwrap()))
+    })?;
+    match saved {
+        Some(version) => writeln!(
+            o.out,
+            "saved {slug} {stage} note as pipeline settings version {version}"
+        ),
+        None => writeln!(o.out, "{slug} {stage} note unchanged; nothing saved"),
+    }
     .unwrap();
     Ok(())
 }
@@ -9264,6 +9354,88 @@ mod tests {
             );
             assert_eq!(seen.lock().unwrap().len(), 1);
             assert_eq!(o.out, "");
+        }
+    }
+
+    mod pipeline_note {
+        use super::super::*;
+        use crate::shared::http::tests::{home_for, serve};
+
+        const NOTE: &str = "Cite the base commit and path for every finding.";
+
+        #[test]
+        fn replaces_one_note_and_keeps_hidden_fields() {
+            let (origin, seen) = serve(vec![
+                (
+                    200,
+                    r#"{"schema":1,"merge":"human","pickup":{"enabled":true,"hosts":["host-a"]},"stage_notes":{"build":"Run cargo fmt."}}"#,
+                    vec![("ETag", "\"e7\"")],
+                ),
+                (200, "ok", vec![("X-Pipeline-Version", "8")]),
+            ]);
+            let home = home_for("pipeline-note-saves", &origin);
+            let file = home.join("review-note.txt");
+            std::fs::write(&file, format!("{NOTE}\n\n")).unwrap();
+            let mut o = Out::default();
+            pipeline_note(
+                &home,
+                "factory",
+                "review",
+                &file,
+                "Ask reviewers to cite base and path",
+                &mut o,
+            )
+            .unwrap();
+            assert_eq!(
+                o.out,
+                "saved factory review note as pipeline settings version 8\n"
+            );
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert_eq!(seen[1].method, "PUT");
+            assert_eq!(seen[1].header("If-Match"), Some("\"e7\""));
+            assert_eq!(
+                std::str::from_utf8(&seen[1].body).unwrap(),
+                format!(
+                    r#"{{"schema":1,"merge":"human","pickup":{{"enabled":true,"hosts":["host-a"]}},"stage_notes":{{"build":"Run cargo fmt.","review":"{NOTE}"}}}}"#
+                )
+            );
+        }
+
+        #[test]
+        fn skips_an_unchanged_note() {
+            let body = format!(r#"{{"schema":1,"stage_notes":{{"review":"{NOTE}"}}}}"#);
+            let body: &'static str = Box::leak(body.into_boxed_str());
+            let (origin, seen) = serve(vec![(200, body, vec![("ETag", "\"e7\"")])]);
+            let home = home_for("pipeline-note-unchanged", &origin);
+            let file = home.join("review-note.txt");
+            std::fs::write(&file, NOTE).unwrap();
+            let mut o = Out::default();
+            pipeline_note(&home, "factory", "review", &file, "Same", &mut o).unwrap();
+            assert_eq!(o.out, "factory review note unchanged; nothing saved\n");
+            assert_eq!(seen.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn refuses_an_unknown_stage() {
+            let args: Vec<String> = [
+                "factory",
+                "deploy",
+                "--file",
+                "/tmp/review-note.txt",
+                "--summary",
+                "x",
+            ]
+            .map(String::from)
+            .to_vec();
+            let e = pipeline_note_cmd(&args).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str()),
+                (
+                    2,
+                    "stage: must be one of spec, build, review, approve, babysit\n"
+                )
+            );
         }
     }
 

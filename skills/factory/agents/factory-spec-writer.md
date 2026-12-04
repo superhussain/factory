@@ -19,6 +19,10 @@ a function name, a field name or a string literal. Never grep for a whole chaine
 call: `cargo fmt`, prettier and oxfmt wrap long chains across lines, so the grep
 fails on correct code.
 
+A check that filters node:test subtests with `--test-name-pattern` must match the
+parent test's name too. A pattern that names only a subtest runs nothing and still
+passes. A pattern that matches the parent runs every subtest under it.
+
 Keep the feature small. If the request is more than one reviewable PR,
 spec the smallest useful slice and list each remaining slice under **Sub-jobs** as a
 numbered list, one `<n>. <feature>` item each, written so it stands alone as a feature

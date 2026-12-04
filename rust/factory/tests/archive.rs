@@ -31,6 +31,7 @@ fn archive_workspace_saves_leftovers() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = std::env::temp_dir().join(format!("factory-archive-{}", std::process::id()));
     fs::create_dir_all(&tmp).unwrap();
+    let tmp = fs::canonicalize(&tmp).unwrap();
     let global = tmp.join("gitconfig");
     fs::write(&global, "").unwrap();
 

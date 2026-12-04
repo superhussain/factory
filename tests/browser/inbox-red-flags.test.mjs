@@ -266,7 +266,7 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
         ),
         [
           ["BUTTON", "Acknowledge", "btn primary", "Acknowledge the no-verify call in 1017-add-x"],
-          ["A", "Open job", "btn", null],
+          ["A", "Open job", "btn", "Open job 1017-add-x"],
         ],
       );
       assert.deepEqual(await badge(page), ["2", "Inbox, 2 waiting"]);
