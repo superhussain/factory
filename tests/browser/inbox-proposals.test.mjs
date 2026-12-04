@@ -48,6 +48,10 @@ const FILE_PROPOSAL = {
   run: FILE_RUN,
   host: "host-a",
   proposed_at: "2026-12-03T09:04:00Z",
+  context: {
+    before: "\n- Use synthetic data in every test.\n- Keep fixtures under tests/fixtures.\n",
+    after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
+  },
 };
 const BACKLOG = "# Backlog\n\n- [ ] sample: Cache the sample report\n";
 
@@ -347,11 +351,14 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       ]);
       assert.equal(await row.$eval("summary", (s) => s.textContent), "Show the change");
       assert.deepEqual(await row.$$eval("dt, dd", (els) => els.map((el) => el.textContent)), [
+        "In notes.md",
+        FILE_PROPOSAL.context.before + FILE_PROPOSAL.find + FILE_PROPOSAL.context.after,
         "Find",
         FILE_PROPOSAL.find,
         "Replace with",
         FILE_PROPOSAL.replace,
       ]);
+      assert.equal(await row.$eval("mark", (m) => m.textContent), FILE_PROPOSAL.find);
       await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
       await status(page, "Saved sample/notes.md version 5.");
       assert.deepEqual(decided, [[FILE_PROPOSAL.id, "approve"]]);
@@ -359,11 +366,12 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
 
       const empty = await openPage({
-        list: [{ ...FILE_PROPOSAL, replace: "" }],
+        list: [{ ...FILE_PROPOSAL, replace: "", context: null }],
         answers: { deny: [200, { id: FILE_PROPOSAL.id, denied: true }] },
       });
       const emptyRow = await proposalRow(empty.page, FILE_PROPOSAL.summary);
       assert.deepEqual(await emptyRow.$$eval("dd", (els) => els.map((el) => el.textContent)), [
+        "notes.md changed, and Find no longer matches it exactly once. Approve will fail, so deny it.",
         FILE_PROPOSAL.find,
         "(empty)",
       ]);
