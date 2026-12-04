@@ -745,6 +745,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .doc table.audit th, .doc table.audit td:first-child { white-space: nowrap; }
   .doc table.audit td:last-child { min-width: 14em; }
   .agent-runs td a + a { margin-left: 8px; }
+  .agent-runs .agent-delivery-legend { margin: 0 0 1em; white-space: normal; }
   /* A long run list scrolls in its own box, so the tabs and page stay on a desktop screen. */
   .detail-head > #d-agents .table-wrap, .detail-head > #d-tokens .table-wrap { max-height: 40vh; overflow-y: auto; scroll-padding-top: 2.5em; }
   .agent-runs thead th { position: sticky; top: 0; z-index: 1; }
@@ -922,7 +923,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
       </div>
     </div>
     <button class="close" id="d-close" aria-label="Close" title="Close (Esc or H)" aria-keyshortcuts="Escape h"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
-    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th><th scope="col">Delivery</th></tr></thead><tbody></tbody></table></div></details>
+    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th><th scope="col">Delivery</th></tr></thead><tbody></tbody></table></div><p class="muted agent-delivery-legend">Delivery: sent is a message to the job's existing Paseo agent, workspace is a new agent in the job's existing workspace, and new is a new agent in a new workspace.</p></details>
     <details class="refs agent-runs" id="d-tokens" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">Host</th><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cache write</th><th scope="col">Cache read</th></tr></thead><tbody></tbody></table></div></details>
   </div>
   <p class="err" id="d-edit-idea-err" role="alert" hidden></p>
