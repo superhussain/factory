@@ -1402,19 +1402,27 @@ fn changes_signatures(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// (round, reviewer, signature) for every Disputed findings row in build.md, across all run sections.
+/// (round, reviewer, signature) for every row under a `### Disputed findings` heading in build.md, across all run sections.
 fn build_disputes(text: &str) -> BTreeSet<(usize, String, String)> {
-    splitlines(text, false)
-        .iter()
-        .filter_map(|line| {
-            let c = DISPUTE_ROW.match_start(strip(line))?;
-            Some((
-                group(&c, 1).parse().ok()?,
-                group(&c, 2).to_string(),
-                group(&c, 3).to_string(),
-            ))
-        })
-        .collect()
+    let mut inside = false;
+    let mut out = BTreeSet::new();
+    for line in splitlines(text, false) {
+        let line = strip(line);
+        if line.starts_with('#') {
+            inside = line == "### Disputed findings";
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some(c) = DISPUTE_ROW.match_start(line) else {
+            continue;
+        };
+        if let Ok(round) = group(&c, 1).parse() {
+            out.insert((round, group(&c, 2).to_string(), group(&c, 3).to_string()));
+        }
+    }
+    out
 }
 
 /// Per reviewer, the CHANGES findings in jobs of registered projects merged or closed since the window start,
