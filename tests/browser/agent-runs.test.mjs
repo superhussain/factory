@@ -30,6 +30,7 @@ const JOB = {
   agents: [
     run("2026-01-02T12:00:00Z", "idea", "orchestrator", "launcher", "provider-a", "high", {
       paseo: { server: "srv-a", agent: "agent-orch" },
+      delivery: "new",
     }),
     run("2026-01-02T12:05:00Z", "spec", "spec", "native", "claude", "medium", {
       paseo: { server: "srv-a", agent: "bad id!" },
@@ -86,11 +87,24 @@ test("agent runs table", { timeout: 120000 }, async () => {
       "medium",
       "claude",
       "native",
+      "",
     ]);
     assert.equal(rows[0][4], "");
+    assert.equal(rows[0][9], "new");
     assert.deepEqual(
       await page.$$eval("#d-agents thead th", (ths) => ths.map((th) => th.textContent)),
-      ["When", "Role", "Session", "Stage", "Round", "Model", "Effort", "Harness", "Via"],
+      [
+        "When",
+        "Role",
+        "Session",
+        "Stage",
+        "Round",
+        "Model",
+        "Effort",
+        "Harness",
+        "Via",
+        "Delivery",
+      ],
     );
     await page.click("#d-agents summary");
     const edges = await page.$eval("#d-agents .table-wrap", (wrap) => {
