@@ -741,12 +741,17 @@ test("a red flag redraw follows the focused row to its new page", { timeout: 120
       await page.waitForFunction(() =>
         document.getElementById("audit-flags-status").textContent.startsWith("23 flagged"),
       );
+      // The startup reads can redraw or supersede a refresh below, so wait for them and for each expected state.
+      await page.waitForFunction(() => hostRegistry !== null || hostsLoadFailed);
       await page.focus("#audit-flags-rows tr:nth-child(10) .audit-flag-actions button");
       rows = [
         flagged(0, "main", "Bash", ["sudo"], "sudo 0", { time: "2026-11-10 11:00:00" }),
         ...MANY,
       ];
       await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-page").textContent === "Rows 11 to 20 of 24",
+      );
       if (captureDir)
         await (
           await page.$("#audit-flags")
@@ -765,10 +770,16 @@ test("a red flag redraw follows the focused row to its new page", { timeout: 120
       });
       rows = rows.filter((row) => row.target !== "sudo 10");
       await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-page").textContent === "Rows 11 to 20 of 23",
+      );
       assert.equal(await page.evaluate(() => document.activeElement.id), "audit-flags-wrap");
       await page.focus("#audit-flags-rows tr:nth-child(1) .audit-flag-actions button");
       rows = [];
       await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-rows").rows.length === 0,
+      );
       assert.equal(await page.evaluate(() => document.activeElement.id), "audit-flags-heading");
       assert.deepEqual(errors, [], "no page errors");
     } finally {
