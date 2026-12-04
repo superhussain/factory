@@ -79,7 +79,8 @@ claim. A delegated builder or reviewer is not a whole-job handoff.
 | Bounded task, clear files and checks, known fix | Start on the user's configured available implementation workhorse. |
 | Unclear design, unknown root cause, tricky concurrency, or work beyond the plan | Pick an allowed stronger design, debugging, or implementation tier from the active sheet. Complexity does not waive opt-in, named-only, high-stakes, or demonstrated-failure requirements. |
 | Current builder blocks, or its verification fails twice | End that run. Assess the next allowed rung with the concrete failure evidence. Add no retries beyond the existing failure and review budgets. |
-| Builder writes `BLOCKED-ENV:` | Same tier, one fresh builder, then `needs-human`, as [feature](commands/feature.md) step 3 says. |
+| Builder writes `BLOCKED-ENV: tool:` or `service:` | No same-host retry. Hand off to another online pickup host, then `needs-human` when none is online or the block already moved, as [feature](commands/feature.md) step 3 says. |
+| Builder writes any other `BLOCKED-ENV:` | Same tier, one fresh builder, then `needs-human`, as [feature](commands/feature.md) step 3 says. |
 | Historical or quoted block, or two CHANGES rounds | Neither permanently selects the highest tier. Reassess the remaining work from the latest evidence. The review cap still stops the cycle first. |
 | An allowed stronger worker still blocks, or no permitted route can proceed | Move the job to `needs-human` with the reason. Do not loop through providers or relax restrictions. |
 
