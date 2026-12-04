@@ -42,6 +42,28 @@ const R5 = row(["no-verify"], "git push --no-verify origin factory/0990-sample-g
   severity: "high",
 });
 const ROWS = [R1, R2, R3, R4];
+const JOBS = [
+  {
+    id: "046-sample-human",
+    project: "sample",
+    title: "Recover the sample host",
+    stage: "needs-human",
+    updated: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "1017-add-x",
+    project: "sample",
+    title: "Add x",
+    stage: "build",
+    updated: "2026-01-01T00:00:00Z",
+  },
+];
+// A slim board read whose counts hold one merged job, 0990-sample-gone, that the read left out.
+const SLIM_BODY = {
+  jobs: JOBS,
+  updated: "2026-01-01T00:00:00Z",
+  slim: { recent: 10, counts: { sample: { merged: 1, closed: 0 } } },
+};
 const ACKED = [
   { ...R1, ack: { by: "person@example.test", at: "2026-12-02T12:00:00Z" } },
   R2,
@@ -73,22 +95,7 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       "sample",
       "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
     );
-    await seedBoard(origin, [
-      {
-        id: "046-sample-human",
-        project: "sample",
-        title: "Recover the sample host",
-        stage: "needs-human",
-        updated: "2026-01-01T00:00:00Z",
-      },
-      {
-        id: "1017-add-x",
-        project: "sample",
-        title: "Add x",
-        stage: "build",
-        updated: "2026-01-01T00:00:00Z",
-      },
-    ]);
+    await seedBoard(origin, JOBS);
     await seedBacklog(origin, "# Backlog\n");
 
     // list is the GET answer's rows or a status; ack is the POST's [status, body].
@@ -97,15 +104,22 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       ack = [200, ACKED],
       viewport = { width: 1280, height: 900 },
       theme = "light",
+      slimBody,
     } = {}) => {
       const page = await (await browser.createBrowserContext()).newPage();
       const posted = [];
-      const state = { list };
+      const state = { list, slimBody };
       await blockLiveEvents(page);
       await page.setBypassServiceWorker(true);
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         const path = new URL(request.url()).pathname;
+        if (path === "/board.json" && state.slimBody)
+          return request.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(state.slimBody),
+          });
         if (path === "/board.json" && state.board)
           return request.respond({ status: state.board, contentType: "text/plain", body: "down" });
         if (path === "/api/audit-flags" && request.method() === "GET" && state.held)
@@ -211,6 +225,14 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
           fullPage: true,
         });
         await archived.page.browserContext().close();
+        const slim = await openPage({ list: [R1, R5], slimBody: SLIM_BODY });
+        await rowOf(slim.page, "no-verify in 0990-sample-gone");
+        await rowOf(slim.page, "Recover the sample host");
+        await slim.page.screenshot({
+          path: `${SHOTS}/before-inbox-red-flag-slim-desktop.png`,
+          fullPage: true,
+        });
+        await slim.page.browserContext().close();
         const saved = await openSavedCopy();
         await saved.page.screenshot({
           path: `${SHOTS}/before-inbox-red-flag-saved-copy-desktop.png`,
@@ -350,13 +372,39 @@ test("inbox red flags", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await it("a job the slim board left out links Open job", async () => {
+      const { page, errors } = await openPage({ list: [R1, R5], slimBody: SLIM_BODY });
+      await rowOf(page, "Recover the sample host");
+      const flag = await rowOf(page, "no-verify in 0990-sample-gone");
+      assert.deepEqual(
+        await flag.$$eval(".inbox-actions > *", (els) =>
+          els.map((e) => [e.tagName, e.textContent, e.className, e.title]),
+        ),
+        [
+          ["BUTTON", "Acknowledge", "btn primary", ""],
+          ["A", "Open job", "btn", ""],
+        ],
+      );
+      assert.equal(await flag.$eval("a.btn", (a) => a.getAttribute("href")), "#0990-sample-gone");
+      assert.equal(await flag.$(".is-archived"), null);
+      if (SHOTS) {
+        await mkdir(SHOTS, { recursive: true });
+        await page.screenshot({
+          path: `${SHOTS}/after-inbox-red-flag-slim-desktop.png`,
+          fullPage: true,
+        });
+      }
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
+    });
+
     await it("no Archived from a saved board copy", async () => {
       const { page, errors } = await openSavedCopy();
       const flag = await rowOf(page, "no-verify in 0990-sample-gone");
       assert.equal(await flag.$(".is-archived"), null);
       assert.deepEqual(
         await flag.$$eval(".inbox-actions > *", (els) => els.map((e) => e.textContent)),
-        ["Acknowledge"],
+        ["Acknowledge", "Open job"],
       );
       assert.deepEqual(
         await (
