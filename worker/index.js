@@ -1413,12 +1413,16 @@ async function proposalAdd(env, host, record, same) {
   return stop ?? reply(JSON.stringify({ id: record.id, added: true }), 200, "application/json");
 }
 
-// Whether a put to key that threw still landed: its etag moved off current's. A failed head
-// counts as not landed.
-async function proposalWriteLanded(env, key, current) {
+// Whether a put of bytes to key that threw still landed: the etag moved off current's and the
+// stored sha256 matches bytes. A failed head counts as not landed.
+async function proposalWriteLanded(env, key, current, bytes) {
   try {
     const head = await env.BUCKET.head(key);
-    return Boolean(head) && head.httpEtag !== current?.httpEtag;
+    return (
+      Boolean(head) &&
+      head.httpEtag !== current?.httpEtag &&
+      head.customMetadata?.sha256 === (await sha256(bytes))
+    );
   } catch {
     return false;
   }
@@ -1611,13 +1615,14 @@ async function pipelineProposalDecide(request, env, principal, id) {
     const dropped = await drop();
     if (dropped) return dropped;
     const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
+    const bytes = new TextEncoder().encode(splice.next);
     let saved;
     try {
       saved = await storeVersion(
         env,
         key,
         (n) => projectHistoryKey(slug, name, n),
-        new TextEncoder().encode(splice.next),
+        bytes,
         current,
         cond,
         "text/markdown; charset=utf-8",
@@ -1625,7 +1630,7 @@ async function pipelineProposalDecide(request, env, principal, id) {
         "project",
       );
     } catch (e) {
-      if (!(await proposalWriteLanded(env, key, current))) await restore();
+      if (!(await proposalWriteLanded(env, key, current, bytes))) await restore();
       throw e;
     }
     if (!saved) {
@@ -1669,18 +1674,16 @@ async function pipelineProposalDecide(request, env, principal, id) {
   const dropped = await drop();
   if (dropped) return dropped;
   const cond = new Headers(current ? { "If-Match": current.httpEtag } : { "If-None-Match": "*" });
+  const bytes = new TextEncoder().encode(JSON.stringify(next));
   let saved;
   try {
-    saved = await pipelineStore(
-      env,
-      p.scope,
-      new TextEncoder().encode(JSON.stringify(next)),
-      current,
-      cond,
-      { saved_by: principal.email, summary: p.summary, run: p.run },
-    );
+    saved = await pipelineStore(env, p.scope, bytes, current, cond, {
+      saved_by: principal.email,
+      summary: p.summary,
+      run: p.run,
+    });
   } catch (e) {
-    if (!(await proposalWriteLanded(env, pipelineKey(p.scope), current))) await restore();
+    if (!(await proposalWriteLanded(env, pipelineKey(p.scope), current, bytes))) await restore();
     throw e;
   }
   if (saved.status !== 200) {
