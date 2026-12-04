@@ -21,12 +21,12 @@ use crate::shared::consts::{
     PASEO_ID, PIPELINE_GATES, PIPELINE_STAGES, PREFERENCES_SENTENCE, PROJECT_SLUG,
     REVIEW_ROUTE_KEYS, ROUTE_EFFORTS, ROUTE_MODEL, SLUG, TERMINAL,
 };
-use crate::shared::exit::{fail, Res};
+use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{
     contained, is_link, make_job_temp, mkdir_private, read_text, resolve, write_atomic,
 };
 use crate::shared::home::{factory_home, holder};
-use crate::shared::http::{access_message, api, cas};
+use crate::shared::http::{access_message, api, cas, quote};
 use crate::shared::paseo::{paseo_server, paseo_session};
 use crate::shared::proc::capture;
 use crate::shared::project::{project_files, r2_target, safe_job_folder};
@@ -468,6 +468,13 @@ fn pipeline(home: &Path, slug: &str, flag: Option<&str>, o: &mut Out) -> Res<()>
 
 /// Print the project's effective pipeline configuration, or with --board only its board patch.
 pub fn pipeline_cmd(call: &Call) -> Res<()> {
+    if call.args[0] == "set" && call.args.len() > 1 {
+        return pipeline_set_cmd(&call.args[1..]);
+    }
+    // The arity gate's answer from before `set` raised the table's maximum.
+    if call.args.len() > 2 {
+        return Err(Exit::raw(2, crate::cli::USAGE));
+    }
     let slug = call.args[0].as_str();
     let flag = call.args.get(1).map(String::as_str);
     if !matches!(flag, None | Some("--board")) || !SLUG.is_full(slug) {
@@ -475,6 +482,66 @@ pub fn pipeline_cmd(call: &Call) -> Res<()> {
     }
     let home = factory_home()?;
     flushed(|o| pipeline(&home, slug, flag, o))
+}
+
+const PIPELINE_SET_USAGE: &str =
+    "usage: pipeline set <project-slug> --file <json> --summary <text>";
+
+fn pipeline_set_cmd(args: &[String]) -> Res<()> {
+    let usage = || fail(PIPELINE_SET_USAGE, 2);
+    let [slug, a, b, c, d] = args else {
+        return Err(usage());
+    };
+    let (file, summary) = match (a.as_str(), c.as_str()) {
+        ("--file", "--summary") => (b, d),
+        ("--summary", "--file") => (d, b),
+        _ => return Err(usage()),
+    };
+    if !SLUG.is_full(slug) {
+        return Err(usage());
+    }
+    let home = factory_home()?;
+    flushed(|o| pipeline_set(&home, slug, Path::new(file), summary, o))
+}
+
+/// Save a project's pipeline settings from a file against the version it reads. The Worker
+/// records it as an agent save by this host; global stays person-only.
+fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out) -> Res<()> {
+    let bytes = std::fs::read(file).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let path = format!("/api/pipeline/projects/{slug}");
+    let r = api(home, "GET", &path, None, &[200, 404], &[])?;
+    if r.status == 404 {
+        return Err(fail(
+            format!("no saved pipeline settings for {slug}; a person saves version 1 in Settings, Pipeline"),
+            5,
+        ));
+    }
+    let etag = r.header("ETag").unwrap_or("").to_string();
+    let r = api(
+        home,
+        "PUT",
+        &path,
+        Some(&bytes),
+        &[200, 403],
+        &[
+            ("If-Match", &etag),
+            ("Content-Type", "application/json"),
+            ("X-Pipeline-Summary", &quote(summary)),
+        ],
+    )?;
+    if r.status == 403 {
+        return Err(fail(
+            printable_line(&String::from_utf8_lossy(&r.body), 200),
+            5,
+        ));
+    }
+    writeln!(
+        o.out,
+        "saved {slug} pipeline settings version {}",
+        r.header("X-Pipeline-Version").unwrap_or("")
+    )
+    .unwrap();
+    Ok(())
 }
 
 const DOCUMENT_NAMES: [&str; 3] = ["notes.md", "decisions.md", "runbook.md"];
@@ -8743,6 +8810,76 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1100));
             patch_job(&mut data, LEAD, &json!({"needs": null}));
             assert_eq!(data["jobs"][1]["updated"], before);
+        }
+    }
+
+    mod pipeline_set {
+        use super::super::*;
+        use crate::shared::http::tests::{home_for, serve};
+
+        const BODY: &str = r#"{"schema": 1, "stage_notes": {"review": "Cite <base>:<path>."}}"#;
+
+        #[test]
+        fn sends_if_match_and_summary() {
+            let (origin, seen) = serve(vec![
+                (200, r#"{"schema": 1}"#, vec![("ETag", "\"e7\"")]),
+                (200, "ok", vec![("X-Pipeline-Version", "8")]),
+            ]);
+            let home = home_for("pipeline-set-saves", &origin);
+            let file = home.join("sample.json");
+            std::fs::write(&file, BODY).unwrap();
+            let mut o = Out::default();
+            pipeline_set(
+                &home,
+                "sample",
+                &file,
+                "Restore review placeholders · v7",
+                &mut o,
+            )
+            .unwrap();
+            assert_eq!(o.out, "saved sample pipeline settings version 8\n");
+            let seen = seen.lock().unwrap();
+            assert_eq!(
+                seen.iter()
+                    .map(|s| (s.method.as_str(), s.path.as_str()))
+                    .collect::<Vec<_>>(),
+                [
+                    ("GET", "/api/pipeline/projects/sample"),
+                    ("PUT", "/api/pipeline/projects/sample")
+                ]
+            );
+            assert_eq!(
+                (
+                    seen[1].header("If-Match"),
+                    seen[1].header("Content-Type"),
+                    seen[1].header("X-Pipeline-Summary")
+                ),
+                (
+                    Some("\"e7\""),
+                    Some("application/json"),
+                    Some("Restore%20review%20placeholders%20%C2%B7%20v7")
+                )
+            );
+            assert_eq!(seen[1].body, BODY.as_bytes());
+        }
+
+        #[test]
+        fn refuses_missing_settings() {
+            let (origin, seen) = serve(vec![(404, "not found", vec![])]);
+            let home = home_for("pipeline-set-missing", &origin);
+            let file = home.join("sample.json");
+            std::fs::write(&file, BODY).unwrap();
+            let mut o = Out::default();
+            let e = pipeline_set(&home, "sample", &file, "Restore", &mut o).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str()),
+                (
+                    5,
+                    "no saved pipeline settings for sample; a person saves version 1 in Settings, Pipeline\n"
+                )
+            );
+            assert_eq!(seen.lock().unwrap().len(), 1);
+            assert_eq!(o.out, "");
         }
     }
 

@@ -572,3 +572,139 @@ test("the tracer key validates and saves only in the all-projects scope", async 
   const view = await (await s.send("/api/pipeline/effective/sample")).json();
   assert.equal("tracer" in view, false);
 });
+
+const host = { verified: true, kind: "service", client_id: "client-example-host" };
+const SUMMARY = "Restore review placeholders";
+
+// setup() plus a host example-host paired to host's token and a person's version 1 of sample.
+async function agentSetup() {
+  const s = setup();
+  const post = (path, body, principal) =>
+    serveFactory(
+      new Request("http://local" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      { BUCKET: s.bucket },
+      principal,
+    );
+  const created = await post("/api/hosts", { id: "example-host", label: "Example host" }, person);
+  const { code } = await created.json();
+  assert.equal((await post("/api/hosts/example-host/pair", { code }, host)).status, 200);
+  const first = await s.put("/api/pipeline/projects/sample", doc());
+  assert.equal(first.status, 200);
+  const save = (body, headers, principal = host, path = "/api/pipeline/projects/sample") =>
+    s.put(path, body, headers, principal);
+  const etag = async () =>
+    (await s.send("/api/pipeline/projects/sample", { principal: host })).headers.get("ETag");
+  const summary = { "X-Pipeline-Summary": encodeURIComponent(SUMMARY) };
+  return { ...s, save, etag, summary };
+}
+
+test("a bound host saves a project scope as agent, and a person sees its host and restores", async () => {
+  const s = await agentSetup();
+  const fixed = doc({ stage_notes: { review: "Cite each finding as <base>:<path>." } });
+  const saved = await s.save(fixed, { "If-Match": await s.etag(), ...s.summary });
+  assert.deepEqual([saved.status, await saved.text()], [200, "ok"]);
+  assert.equal(saved.headers.get("X-Pipeline-Version"), "2");
+  const meta = s.bucket.objects.get("pipeline/projects/sample.json").customMetadata;
+  assert.deepEqual(
+    [meta.saved_by, meta.summary, meta.host, meta.version],
+    ["agent", SUMMARY, "example-host", "2"],
+  );
+  const [latest, first] = await (await s.send("/api/pipeline/history/projects/sample")).json();
+  assert.deepEqual(
+    [latest.version, latest.saved_by, latest.summary, latest.host],
+    [2, "agent", SUMMARY, "example-host"],
+  );
+  assert.deepEqual([first.saved_by, "host" in first], ["person@example.test", false]);
+  const [hostView] = await (
+    await s.send("/api/pipeline/history/projects/sample", { principal: host })
+  ).json();
+  assert.equal("saved_by" in hostView, false);
+  const restore = await s.put("/api/pipeline/projects/sample", doc(), {
+    "If-Match": saved.headers.get("ETag"),
+    "X-Pipeline-Summary": encodeURIComponent("Undo the agent save"),
+  });
+  assert.equal(restore.status, 200);
+  assert.equal(restore.headers.get("X-Pipeline-Version"), "3");
+  assert.equal(await (await s.send("/api/pipeline/projects/sample")).text(), doc());
+});
+
+test("an agent save refuses global, no If-Match, no summary and a third save a day, storing nothing", async () => {
+  const s = await agentSetup();
+  const cases = [
+    [
+      "global",
+      () => s.save(doc(), { "If-Match": '"any"', ...s.summary }, host, "/api/pipeline/global"),
+      403,
+      "global pipeline settings are saved only by a signed-in person",
+    ],
+    [
+      "no If-Match",
+      () => s.save(doc(), { "If-None-Match": "*", ...s.summary }),
+      428,
+      'an agent save needs If-Match: "<etag>" of the version it read',
+    ],
+    [
+      "no summary",
+      async () => s.save(doc(), { "If-Match": await s.etag() }),
+      400,
+      "summary: an agent save needs X-Pipeline-Summary",
+    ],
+    [
+      "unbound service",
+      async () =>
+        s.save(
+          doc(),
+          { "If-Match": await s.etag(), ...s.summary },
+          {
+            verified: true,
+            kind: "service",
+            client_id: "client-other",
+          },
+        ),
+      403,
+      "pipeline configuration is saved only by a signed-in person",
+    ],
+    ...[
+      { merge: "auto" },
+      { triage: { enabled: true, threshold: 1, rules: "" } },
+      { stage_notes: { review: "x" }, merge: "human" },
+    ].map((extra) => [
+      `changes ${Object.keys(extra).at(-1)}`,
+      async () =>
+        s.save(JSON.stringify({ schema: 1, ...extra }), {
+          "If-Match": await s.etag(),
+          ...s.summary,
+        }),
+      403,
+      "an agent save may change only stage_notes",
+    ]),
+  ];
+  for (const [name, call, status, text] of cases) {
+    const before = s.puts().length;
+    const response = await call();
+    assert.deepEqual([response.status, await response.text()], [status, text], name);
+    assert.equal(s.puts().length, before, name);
+  }
+  for (const review of ["first", "second"])
+    assert.equal(
+      (await s.save(doc({ stage_notes: { review } }), { "If-Match": await s.etag(), ...s.summary }))
+        .status,
+      200,
+    );
+  const before = s.puts().length;
+  const capped = await s.save(doc(), { "If-Match": await s.etag(), ...s.summary });
+  assert.deepEqual(
+    [capped.status, await capped.text()],
+    [429, "agent save cap: 2 per scope per day"],
+  );
+  assert.equal(s.puts().length, before);
+  // A person's save does not count against the agent cap and is not capped itself.
+  assert.equal(
+    (await s.put("/api/pipeline/projects/sample", doc(), { "If-Match": await s.etag() })).status,
+    200,
+  );
+});

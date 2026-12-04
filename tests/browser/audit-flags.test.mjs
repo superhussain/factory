@@ -658,3 +658,52 @@ test("the red flags table stacks at narrow widths", { timeout: 120000 }, async (
     }
   });
 });
+
+test(
+  "a projects or hosts reload keeps focus on the same red flag row",
+  { timeout: 120000 },
+  async () => {
+    await prepareAssets();
+    await withBrowserFixture(async ({ browser, origin }) => {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(String(error)));
+        await page.setRequestInterception(true);
+        page.on("request", (request) => {
+          const path = new URL(request.url()).pathname;
+          if (path === "/api/hosts")
+            return request.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify(HOSTS),
+            });
+          if (path !== "/api/audit-flags") return request.continue();
+          return request.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ schema: "factory.audit-flags/1", rows: STEP_4 }),
+          });
+        });
+        await page.goto(origin + "/#/retros", { waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() =>
+          document.getElementById("audit-flags-status").textContent.startsWith("5 flagged"),
+        );
+        await page.waitForSelector("#new-idea:not([hidden])");
+        const label = "Acknowledge the pipe-to-shell call in 1017-add-x";
+        await page.focus(`[aria-label="${label}"]`);
+        const focused = await page.evaluate(async () => {
+          await loadHosts();
+          await loadProjects();
+          return document.activeElement.getAttribute("aria-label");
+        });
+        assert.equal(focused, label);
+        assert.deepEqual(errors, [], "no page errors");
+      } finally {
+        await context.close();
+      }
+    });
+  },
+);

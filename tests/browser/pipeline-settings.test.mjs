@@ -962,7 +962,7 @@ test("pipeline settings page", { timeout: 180000 }, async (t) => {
       await page.select("#pipeline-scope", "projects/sample");
       assert.match(
         await page.$eval("#pipeline-help", (el) => el.textContent),
-        /Only a signed-in person can save, except retro admit, which may edit stage notes\.$/,
+        /Only a signed-in person saves the all-projects scope\. A paired host may save a project scope's stage notes, and History names it\.$/,
       );
       const [latest] = await (await fetch(origin + "/api/pipeline/history/projects/sample")).json();
       assert.equal(latest.summary, "Turn triage off · for now");
@@ -999,8 +999,54 @@ test("pipeline settings page", { timeout: 180000 }, async (t) => {
         );
       });
       assert.deepEqual(lines, [
-        "Version 3 (current) · retro · 2026-11-12T09:01:00Z · Spec note: name the test file for each criterion · run 20261112T090000Z-a1b2c3",
+        "Version 3 (current) · retro · 2026-11-12T09:01:00Z · Spec note: name the test file for each criterion · run 20261112T090000Z-a1b2c3 · host wsl",
         "Version 2 · person@example.test · 2026-11-11T15:30:00Z",
+      ]);
+    });
+
+    await t.test("pipeline P16 an agent save shows its host", async () => {
+      const lines = await page.evaluate(async () => {
+        const real = window.fetch,
+          registry = hostRegistry;
+        hostRegistry = [{ id: "example-host", label: "Example host" }];
+        window.fetch = async (url, init) =>
+          String(url).includes("/api/pipeline/history/")
+            ? new Response(
+                JSON.stringify([
+                  {
+                    version: 8,
+                    saved_by: "agent",
+                    saved_at: "2026-12-03T09:00:00Z",
+                    summary: "Restore review placeholders",
+                    host: "example-host",
+                  },
+                  {
+                    version: 7,
+                    saved_by: "person@example.test",
+                    saved_at: "2026-12-02T15:30:00Z",
+                    summary: "Tighten the review note",
+                  },
+                ]),
+              )
+            : real(url, init);
+        try {
+          await loadPipelineHistory("projects/sample");
+        } finally {
+          window.fetch = real;
+          hostRegistry = registry;
+        }
+        return [...document.querySelectorAll("#pipeline-history li")].map(
+          (li) => li.firstChild.textContent,
+        );
+      });
+      if (captureDir) {
+        await mkdir(captureDir, { recursive: true });
+        const main = await page.$("#settings-pipeline .settings-main");
+        await main.screenshot({ path: join(captureDir, "history-agent-1280.png") });
+      }
+      assert.deepEqual(lines, [
+        "Version 8 (current) · agent · 2026-12-03T09:00:00Z · Restore review placeholders · host Example host",
+        "Version 7 · person@example.test · 2026-12-02T15:30:00Z · Tighten the review note",
       ]);
     });
 
