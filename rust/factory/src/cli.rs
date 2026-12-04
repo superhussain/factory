@@ -82,6 +82,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("repeats", pipeline::repeats_cmd, 2, 2),
     ("review-plan", pipeline::review_plan_cmd, 2, 2),
     ("review-floor", pipeline::review_floor_cmd, 1, 1),
+    ("carry", pipeline::carry_cmd, 3, 3),
     ("pre-review", pipeline::pre_review_cmd, 1, 1),
     ("build-landed", build_landed::build_landed, 1, 1),
     ("grounding", pipeline::grounding_cmd, 2, 2),
