@@ -25,13 +25,32 @@ pub(super) fn linked_agent(
     (Some(agent), state)
 }
 
+/// linked_agent, except that an agent on this server without the job's paseo-claims marker reads as no linked agent.
+pub(super) fn claimed_linked_agent(
+    home: &Path,
+    j: &Value,
+    statuses: &mut Option<Option<Vec<(Value, Value)>>>,
+) -> (Option<String>, Option<String>) {
+    let (agent, state) = linked_agent(j, statuses);
+    let Some(name) = agent.as_deref() else {
+        return (None, None);
+    };
+    let claimed = get_str(j, "id").is_some_and(|id| paseo_claimed(home, id, name));
+    if state.as_deref() == Some("foreign") || claimed {
+        (agent, state)
+    } else {
+        (None, None)
+    }
+}
+
 /// The linked agent that may take a send and whether it is idle (else closed), None when the job
 /// has no linked agent here, or the skip reason when its agent can't take one.
 pub(super) fn ready_agent(
+    home: &Path,
     j: &Value,
     statuses: &mut Option<Option<Vec<(Value, Value)>>>,
 ) -> Result<Option<(String, bool)>, String> {
-    let (Some(agent), state) = linked_agent(j, statuses) else {
+    let (Some(agent), state) = claimed_linked_agent(home, j, statuses) else {
         return Ok(None);
     };
     match state.as_deref() {
@@ -89,7 +108,7 @@ pub(super) fn approved_send_pass(
         if claim.is_some() && !own {
             continue;
         }
-        let (agent, idle) = match ready_agent(j, statuses) {
+        let (agent, idle) = match ready_agent(home, j, statuses) {
             Ok(Some(ready)) if own => ready,
             Ok(_) => continue,
             Err(why) => {

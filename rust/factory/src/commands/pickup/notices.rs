@@ -135,7 +135,7 @@ pub(super) fn notice_send_pass(
             );
             continue;
         };
-        let agent = match ready_agent(j, statuses) {
+        let agent = match ready_agent(home, j, statuses) {
             Ok(Some((agent, _))) => agent,
             Ok(None) => continue,
             Err(why) => {
