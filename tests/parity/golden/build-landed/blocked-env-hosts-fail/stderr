@@ -1,0 +1,2 @@
+env route: could not read pickup hosts: GET {api}/api/hosts returned 500: boom
+
