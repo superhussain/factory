@@ -478,6 +478,23 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn target_conflict_reports_a_failed_walk() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = crate::shared::fs::temp_dir("move-walk");
+        let target = root.join("jobs/other").join(ID);
+        fs::create_dir_all(target.join("round-1")).unwrap();
+        fs::set_permissions(target.join("round-1"), fs::Permissions::from_mode(0o000)).unwrap();
+        let e = target_conflict("sample", ID, "other", &target);
+        fs::set_permissions(target.join("round-1"), fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("{}", e.stderr);
+        assert_eq!(e.code, 1);
+        assert!(e.stderr.starts_with("[Errno 13]"));
+        assert!(!e.stderr.contains("conflict in"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn move_is_a_noop_when_already_moved() {
         let row = board(json!({"project": "other"}));
