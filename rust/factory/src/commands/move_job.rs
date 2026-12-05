@@ -63,10 +63,14 @@ fn check_row(board: &Value, from: &str, job_id: &str, to: &str) -> Res<bool> {
 }
 
 /// Push's conflict, retold for a move: the board still points at `from`, and a rerun after
-/// deleting each `.remote` copies this job over R2's.
+/// deleting each `.remote` copies this job over R2's. A target folder it cannot list returns the
+/// OS error instead.
 fn target_conflict(from: &str, job_id: &str, to: &str, target: &Path) -> Exit {
-    let files: Vec<_> = walk(target)
-        .unwrap_or_default()
+    let found = match walk(target) {
+        Ok(found) => found,
+        Err(e) => return fail(os_error(&e, Some(target)), 1),
+    };
+    let files: Vec<_> = found
         .into_iter()
         .filter_map(|(rel, _)| rel.strip_suffix(".remote").map(str::to_owned))
         .collect();
@@ -476,6 +480,23 @@ mod tests {
             "a different spec\n"
         );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn target_conflict_reports_a_failed_walk() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = crate::shared::fs::temp_dir("move-walk");
+        let target = root.join("jobs/other").join(ID);
+        fs::create_dir_all(target.join("round-1")).unwrap();
+        fs::set_permissions(target.join("round-1"), fs::Permissions::from_mode(0o000)).unwrap();
+        let e = target_conflict("sample", ID, "other", &target);
+        fs::set_permissions(target.join("round-1"), fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("{}", e.stderr);
+        assert_eq!(e.code, 1);
+        assert!(e.stderr.starts_with("[Errno 13]"));
+        assert!(!e.stderr.contains("conflict in"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

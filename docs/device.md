@@ -220,6 +220,7 @@ archived job or a row in another project, and 6 for a claimed job, a live worktr
 `<home>/worktrees/<from-slug>/<job-id>` or a folder that does not match R2.
 It holds the source folder's sync lock while it checks, copies and uploads, so a pull or the
 daemon waits for it. A target file in R2 that differs exits 6 before the board write.
+If move cannot list `jobs/<to-slug>/<job-id>` to name those files, it exits 1 with the OS error and the board is unchanged.
 The board still lists the job in `<from-slug>`: delete each `.remote` under
 `jobs/<to-slug>/<job-id>` to replace R2's copy, then run `factory move` again.
 Rerunning adopts files already copied. A row already in `<to-slug>` exits 0. The old copies under
