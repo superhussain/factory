@@ -89,14 +89,14 @@ pub fn build_landed(call: &Call) -> Res<()> {
             };
             let moved = moved_blocks(&handoff_text);
             let device = device_name(&home);
-            let (pickup, hosts) = pickup_hosts(&home, &slug).unwrap_or_else(|why| {
-                eprintln!("env route: could not read pickup hosts: {why}");
-                (Vec::new(), Value::Array(Vec::new()))
-            });
-            match env_route(&block, &moved, &device, &pickup, &hosts) {
+            let read = pickup_hosts(&home, &slug)
+                .inspect_err(|why| eprintln!("env route: could not read pickup hosts: {why}"))
+                .ok();
+            match env_route(&block, &moved, &device, read.as_ref().map(|(p, h)| (p.as_slice(), h))) {
                 EnvRoute::Move(host) => println!("move: hand off to {host} for {block} as feature.md step 3 says; start no pre-review"),
                 EnvRoute::Moved => println!("needs-human: {block} already moved hosts once; act as feature.md step 3 says"),
                 EnvRoute::NoHost => println!("needs-human: no other pickup host is online for {block}; act as feature.md step 3 says"),
+                EnvRoute::Unread => println!("needs-human: could not read pickup hosts for {block}; act as feature.md step 3 says"),
             }
         }
     } else {
@@ -182,19 +182,23 @@ pub(crate) enum EnvRoute {
     Move(String),
     Moved,
     NoHost,
+    Unread,
 }
 
 /// Where a `tool` or `service` block goes: another online pickup host, unless it already moved.
+/// `read` is (pickup host ids, the host registry); None, a failed read, routes `Unread`.
 pub(crate) fn env_route(
     block: &str,
     moved: &[String],
     device: &str,
-    pickup: &[String],
-    hosts: &Value,
+    read: Option<(&[String], &Value)>,
 ) -> EnvRoute {
     if moved.iter().any(|m| m == block) {
         return EnvRoute::Moved;
     }
+    let Some((pickup, hosts)) = read else {
+        return EnvRoute::Unread;
+    };
     hosts
         .as_array()
         .into_iter()
@@ -282,8 +286,7 @@ mod tests {
                 "tool: workerd",
                 &[],
                 "wsl-1",
-                &names(&["wsl-1", "mac-1"]),
-                &hosts
+                Some((&names(&["wsl-1", "mac-1"]), &hosts))
             ),
             EnvRoute::Move("mac-1".to_string())
         );
@@ -302,8 +305,7 @@ mod tests {
                 "tool: workerd",
                 &[],
                 "wsl-1",
-                &names(&["wsl-1", "mac-1", "mac-3"]),
-                &hosts
+                Some((&names(&["wsl-1", "mac-1", "mac-3"]), &hosts))
             ),
             EnvRoute::NoHost
         );
@@ -317,8 +319,7 @@ mod tests {
                 "tool: workerd",
                 &names(&["tool: workerd"]),
                 "wsl-1",
-                &names(&["mac-1"]),
-                &hosts
+                Some((&names(&["mac-1"]), &hosts))
             ),
             EnvRoute::Moved
         );
@@ -332,10 +333,25 @@ mod tests {
                 "service: docker",
                 &names(&["tool: workerd"]),
                 "mac-1",
-                &names(&["wsl-1", "mac-1"]),
-                &hosts
+                Some((&names(&["wsl-1", "mac-1"]), &hosts))
             ),
             EnvRoute::Move("wsl-1".to_string())
+        );
+    }
+
+    #[test]
+    fn env_route_reports_an_unread_host_list() {
+        assert_eq!(
+            env_route("tool: workerd", &[], "wsl-1", None),
+            EnvRoute::Unread
+        );
+    }
+
+    #[test]
+    fn env_route_keeps_moved_when_the_read_failed() {
+        assert_eq!(
+            env_route("tool: workerd", &names(&["tool: workerd"]), "wsl-1", None),
+            EnvRoute::Moved
         );
     }
 
