@@ -9,4 +9,4 @@ pushed factory/001-test 6ba780d
 == push
 pushed 2 files
 == next
-needs-human: no other pickup host is online for tool: cargo-clippy; act as feature.md step 3 says
+needs-human: could not read pickup hosts for tool: cargo-clippy; act as feature.md step 3 says
