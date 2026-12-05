@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::cli::Call;
-use crate::commands::sync::{job_lock, push_job, sync_problems, sync_state, walk};
+use crate::commands::sync::{job_lock, push_job, sync_problems, sync_state, walk, walk_at};
 use crate::shared::board::{dump_board, load_board, read_board};
 use crate::shared::consts::{JOB_REL, SLUG};
 use crate::shared::exit::{fail, Exit, Res};
@@ -66,9 +66,9 @@ fn check_row(board: &Value, from: &str, job_id: &str, to: &str) -> Res<bool> {
 /// deleting each `.remote` copies this job over R2's. A target folder it cannot list returns the
 /// OS error instead.
 fn target_conflict(from: &str, job_id: &str, to: &str, target: &Path) -> Exit {
-    let found = match walk(target) {
+    let found = match walk_at(target) {
         Ok(found) => found,
-        Err(e) => return fail(os_error(&e, Some(target)), 1),
+        Err((e, at)) => return fail(os_error(&e, Some(&at)), 1),
     };
     let files: Vec<_> = found
         .into_iter()
@@ -495,6 +495,10 @@ mod tests {
         eprintln!("{}", e.stderr);
         assert_eq!(e.code, 1);
         assert!(e.stderr.starts_with("[Errno 13]"));
+        assert!(e.stderr.ends_with(&format!(
+            "{}\n",
+            repr(&target.join("round-1").to_string_lossy())
+        )));
         assert!(!e.stderr.contains("conflict in"));
         fs::remove_dir_all(root).unwrap();
     }

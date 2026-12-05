@@ -53,16 +53,22 @@ fn os_fail(e: io::Error, p: &Path) -> Exit {
 
 /// `sorted(folder.rglob("*"))` as (rel with `/`, path), never entering links.
 pub(crate) fn walk(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    walk_at(folder).map_err(|(e, _)| e)
+}
+
+/// `walk`, with the path whose read failed beside the error.
+pub(crate) fn walk_at(folder: &Path) -> Result<Vec<(String, PathBuf)>, (io::Error, PathBuf)> {
     fn visit(
         dir: &Path,
         parts: &[String],
         found: &mut Vec<(Vec<String>, PathBuf)>,
-    ) -> io::Result<()> {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
+    ) -> Result<(), (io::Error, PathBuf)> {
+        let at = |e| (e, dir.to_path_buf());
+        for entry in fs::read_dir(dir).map_err(at)? {
+            let entry = entry.map_err(at)?;
             let mut rel = parts.to_vec();
             rel.push(entry.file_name().to_string_lossy().into_owned());
-            if entry.file_type()?.is_dir() {
+            if entry.file_type().map_err(|e| (e, entry.path()))?.is_dir() {
                 visit(&entry.path(), &rel, found)?;
             }
             found.push((rel, entry.path()));
