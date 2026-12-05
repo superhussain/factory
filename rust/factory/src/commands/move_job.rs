@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::cli::Call;
-use crate::commands::sync::{push_job, sync_problems, sync_state, walk};
+use crate::commands::sync::{job_lock, push_job, sync_problems, sync_state, walk};
 use crate::shared::board::{dump_board, load_board, read_board};
 use crate::shared::consts::{JOB_REL, SLUG};
 use crate::shared::exit::{fail, Res};
@@ -100,6 +100,7 @@ fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write
             6,
         ));
     }
+    let source_lock = job_lock(home, from, job_id)?;
     let (folder, manifest, remote) = sync_state(home, from, job_id)?;
     let problems = sync_problems(&folder, &manifest, &remote)?;
     if !problems.is_empty() {
@@ -124,6 +125,7 @@ fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write
         write_atomic(&dest, &data).map_err(|e| os_fail(e, &dest))?;
     }
     push_job(home, to, job_id, out)?;
+    drop(source_lock);
     let moved = cas(home, "/api/board", |text| {
         let mut data = load_board(text)?;
         if check_row(&data, from, job_id, to)? {
@@ -268,6 +270,41 @@ mod tests {
         assert!(out.ends_with(&format!(
             "moved {ID} from sample to other. The copies under jobs/sample/{ID} stay in R2 and on this device.\n"
         )));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn move_waits_for_the_source_lock() {
+        let start = board(json!({"project": "sample", "stage": "merged"}));
+        let (home, seen) = setup(
+            "move-waits",
+            vec![
+                (200, PROJECT, vec![]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, LISTING, vec![]),
+                (200, "[]", vec![]),
+                (200, "", vec![("ETag", "\"t2\"")]),
+                (200, "", vec![("ETag", "\"t3\"")]),
+                (200, "", vec![("ETag", "\"t1\"")]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, "{}", vec![("ETag", "\"b2\"")]),
+            ],
+        );
+        let held = job_lock(&home, "sample", ID).unwrap();
+        let mover = {
+            let home = home.clone();
+            std::thread::spawn(move || {
+                let mut out = Vec::new();
+                move_job(&home, "sample", ID, "other", &mut out)
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        drop(held);
+        mover.join().unwrap().unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 10);
         fs::remove_dir_all(home).unwrap();
     }
 
