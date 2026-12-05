@@ -46,8 +46,20 @@ feature.
    line names, without quotes or backticks and cut at its first `=`. Write `unnamed`
    instead when that name is not 1 to 64 characters of letters, digits, `_`, `.` or
    `-`, or holds a run of 16 or more letters and digits that mixes both. Never copy
-   any other word of the line, a value, a token or a URL into `note` or `needs`. Count
-   the run sections with a line that starts `BLOCKED-ENV:` since the latest rework. On one, patch
+   any other word of the line, a value, a token or a URL into `note` or `needs`.
+   When `<kind>` is `tool` or `service`, skip the same-host retry and act on the
+   `== next` line. On `move: hand off to <host> ...`, patch
+   `{"note": "env block: <kind>: <what is missing>; moving to <host>"}`, append a dated
+   section to `handoff.md` with the reason `env block` and the line
+   `Env move: <kind>: <what is missing>; left <this device> after Run <N>`, then run
+   [Handoff](../execution.md#handoff) steps 1 to 5 with `<host>` as the destination.
+   On `needs-human: ... already moved hosts once ...` or
+   `needs-human: no other pickup host is online ...`, run `push "$SLUG/<id>"` and patch
+   `{"stage": "needs-human", "note": "env block: <kind>: <what is missing> (already moved hosts once)", "needs": "provide the missing <kind>: <what is missing> on a pickup host, then run /factory rework <id> <note>"}`,
+   with `(no other pickup host online)` in the note for the second line.
+   For any other `<kind>`, count the run sections with a line that starts `BLOCKED-ENV:`
+   since the latest rework and after the run that the last `Env move:` line of
+   `handoff.md` names. On one, patch
    `{"note": "env block: <kind>: <what is missing>; one retry on the same tier"}` and
    dispatch a fresh builder on the same tier with the line on a short line. On two, run
    `push "$SLUG/<id>"` and patch
