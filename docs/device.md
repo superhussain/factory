@@ -217,9 +217,12 @@ and prints one `orphan scan:` summary line.
 project, uploads them under `jobs/<to-slug>/<job-id>/`, then sets the board row's `project`.
 Before copying it writes nothing and exits 2 for a bad slug, 4 for an unregistered project, an
 archived job or a row in another project, and 6 for a claimed job, a live worktree under
-`<home>/worktrees/<from-slug>/<job-id>` or a folder that does not match R2. A target file in
-R2 that differs exits 6 before the board write; rerunning adopts files already copied. A row
-already in `<to-slug>` exits 0. The old copies under
+`<home>/worktrees/<from-slug>/<job-id>` or a folder that does not match R2.
+It holds the source folder's sync lock while it checks, copies and uploads, so a pull or the
+daemon waits for it. A target file in R2 that differs exits 6 before the board write.
+The board still lists the job in `<from-slug>`: delete each `.remote` under
+`jobs/<to-slug>/<job-id>` to replace R2's copy, then run `factory move` again.
+Rerunning adopts files already copied. A row already in `<to-slug>` exits 0. The old copies under
 `jobs/<from-slug>/<job-id>` stay in R2 and on the device, since the Worker cannot delete.
 A workspace with no board job gets the `project` of the first `paths.md` checkout, by slug,
 whose `git rev-parse --git-common-dir` matches the workspace's, since a Paseo worktree path

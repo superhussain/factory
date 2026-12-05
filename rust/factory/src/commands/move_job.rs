@@ -7,10 +7,10 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::cli::Call;
-use crate::commands::sync::{push_job, sync_problems, sync_state, walk};
+use crate::commands::sync::{job_lock, push_job, sync_problems, sync_state, walk};
 use crate::shared::board::{dump_board, load_board, read_board};
 use crate::shared::consts::{JOB_REL, SLUG};
-use crate::shared::exit::{fail, Res};
+use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::write_atomic;
 use crate::shared::http::{api, cas};
 use crate::shared::project::{r2_target, safe_job_folder};
@@ -62,6 +62,23 @@ fn check_row(board: &Value, from: &str, job_id: &str, to: &str) -> Res<bool> {
     Ok(false)
 }
 
+/// Push's conflict, retold for a move: the board still points at `from`, and a rerun after
+/// deleting each `.remote` copies this job over R2's.
+fn target_conflict(from: &str, job_id: &str, to: &str, target: &Path) -> Exit {
+    let files: Vec<_> = walk(target)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(rel, _)| rel.strip_suffix(".remote").map(str::to_owned))
+        .collect();
+    fail(
+        format!(
+            "conflict in {}: jobs/{to}/{job_id} in R2 already holds a different copy. The board still lists {job_id} in {from}. R2's copy of each file is saved beside it as <file>.remote under jobs/{to}/{job_id} on this device. To replace R2's copy with this job's, delete each .remote, then run factory move {from}/{job_id} {to} again.",
+            files.join(", ")
+        ),
+        6,
+    )
+}
+
 fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write) -> Res<()> {
     if !SLUG.is_full(to) {
         return Err(fail(
@@ -100,6 +117,7 @@ fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write
             6,
         ));
     }
+    let source_lock = job_lock(home, from, job_id)?;
     let (folder, manifest, remote) = sync_state(home, from, job_id)?;
     let problems = sync_problems(&folder, &manifest, &remote)?;
     if !problems.is_empty() {
@@ -123,7 +141,14 @@ fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write
         fs::create_dir_all(parent).map_err(|e| os_fail(e, parent))?;
         write_atomic(&dest, &data).map_err(|e| os_fail(e, &dest))?;
     }
-    push_job(home, to, job_id, out)?;
+    push_job(home, to, job_id, out).map_err(|e| {
+        if e.code == 6 && e.stderr.starts_with("conflict in ") {
+            target_conflict(from, job_id, to, &target)
+        } else {
+            e
+        }
+    })?;
+    drop(source_lock);
     let moved = cas(home, "/api/board", |text| {
         let mut data = load_board(text)?;
         if check_row(&data, from, job_id, to)? {
@@ -155,7 +180,6 @@ fn move_job(home: &Path, from: &str, job_id: &str, to: &str, out: &mut dyn Write
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::exit::Exit;
     use crate::shared::http::tests::{home_for, serve, Seen};
     use crate::shared::project::sha;
     use serde_json::json;
@@ -268,6 +292,41 @@ mod tests {
         assert!(out.ends_with(&format!(
             "moved {ID} from sample to other. The copies under jobs/sample/{ID} stay in R2 and on this device.\n"
         )));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn move_waits_for_the_source_lock() {
+        let start = board(json!({"project": "sample", "stage": "merged"}));
+        let (home, seen) = setup(
+            "move-waits",
+            vec![
+                (200, PROJECT, vec![]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, LISTING, vec![]),
+                (200, "[]", vec![]),
+                (200, "", vec![("ETag", "\"t2\"")]),
+                (200, "", vec![("ETag", "\"t3\"")]),
+                (200, "", vec![("ETag", "\"t1\"")]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, start, vec![("ETag", "\"b1\"")]),
+                (200, "{}", vec![("ETag", "\"b2\"")]),
+            ],
+        );
+        let held = job_lock(&home, "sample", ID).unwrap();
+        let mover = {
+            let home = home.clone();
+            std::thread::spawn(move || {
+                let mut out = Vec::new();
+                move_job(&home, "sample", ID, "other", &mut out)
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        drop(held);
+        mover.join().unwrap().unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 10);
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -405,7 +464,10 @@ mod tests {
         let (result, _) = run(&home, "other");
         let e = result.unwrap_err();
         assert_eq!(e.code, 6);
-        assert!(e.stderr.contains("conflict in spec.md"));
+        assert_eq!(
+            e.stderr,
+            format!("conflict in spec.md: jobs/other/{ID} in R2 already holds a different copy. The board still lists {ID} in sample. R2's copy of each file is saved beside it as <file>.remote under jobs/other/{ID} on this device. To replace R2's copy with this job's, delete each .remote, then run factory move sample/{ID} other again.\n")
+        );
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 7);
         assert!(seen[2..].iter().all(|s| s.path != "/api/board"));
