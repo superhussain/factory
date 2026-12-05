@@ -471,6 +471,9 @@ pub fn pipeline_cmd(call: &Call) -> Res<()> {
     if call.args[0] == "set" && call.args.len() > 1 {
         return pipeline_set_cmd(&call.args[1..]);
     }
+    if call.args[0] == "note" && call.args.len() > 1 {
+        return pipeline_note_cmd(&call.args[1..]);
+    }
     // The arity gate's answer from before `set` raised the table's maximum.
     if call.args.len() > 2 {
         return Err(Exit::raw(2, crate::cli::USAGE));
@@ -508,6 +511,19 @@ fn pipeline_set_cmd(args: &[String]) -> Res<()> {
 /// records it as an agent save by this host; global stays person-only.
 fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out) -> Res<()> {
     let bytes = std::fs::read(file).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let version = pipeline_put(home, slug, summary, |_| Ok(Some(bytes)))?.unwrap_or_default();
+    writeln!(o.out, "saved {slug} pipeline settings version {version}").unwrap();
+    Ok(())
+}
+
+/// GET a project's stored pipeline settings, PUT what `build` makes of them against the ETag
+/// it read, and return the saved version. `build` returning `None` skips the PUT.
+fn pipeline_put(
+    home: &Path,
+    slug: &str,
+    summary: &str,
+    build: impl FnOnce(&[u8]) -> Res<Option<Vec<u8>>>,
+) -> Res<Option<String>> {
     let path = format!("/api/pipeline/projects/{slug}");
     let r = api(home, "GET", &path, None, &[200, 404], &[])?;
     if r.status == 404 {
@@ -517,6 +533,9 @@ fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out
         ));
     }
     let etag = r.header("ETag").unwrap_or("").to_string();
+    let Some(bytes) = build(&r.body)? else {
+        return Ok(None);
+    };
     let r = api(
         home,
         "PUT",
@@ -535,11 +554,82 @@ fn pipeline_set(home: &Path, slug: &str, file: &Path, summary: &str, o: &mut Out
             5,
         ));
     }
-    writeln!(
-        o.out,
-        "saved {slug} pipeline settings version {}",
-        r.header("X-Pipeline-Version").unwrap_or("")
-    )
+    Ok(Some(
+        r.header("X-Pipeline-Version").unwrap_or("").to_string(),
+    ))
+}
+
+const PIPELINE_NOTE_USAGE: &str =
+    "usage: pipeline note <project-slug> <stage> --file <text> --summary <text>";
+
+fn pipeline_note_cmd(args: &[String]) -> Res<()> {
+    let usage = || fail(PIPELINE_NOTE_USAGE, 2);
+    let [slug, stage, a, b, c, d] = args else {
+        return Err(usage());
+    };
+    let (file, summary) = match (a.as_str(), c.as_str()) {
+        ("--file", "--summary") => (b, d),
+        ("--summary", "--file") => (d, b),
+        _ => return Err(usage()),
+    };
+    if !SLUG.is_full(slug) {
+        return Err(usage());
+    }
+    if !PIPELINE_STAGES.contains(&stage.as_str()) {
+        return Err(fail(
+            format!("stage: must be one of {}", PIPELINE_STAGES.join(", ")),
+            2,
+        ));
+    }
+    let home = factory_home()?;
+    flushed(|o| pipeline_note(&home, slug, stage, Path::new(file), summary, o))
+}
+
+/// Replace one stage note in a project's stored pipeline settings and save it against the
+/// version it read. Every other stored field goes back as it came.
+fn pipeline_note(
+    home: &Path,
+    slug: &str,
+    stage: &str,
+    file: &Path,
+    summary: &str,
+    o: &mut Out,
+) -> Res<()> {
+    let bytes = std::fs::read(file).map_err(|e| fail(os_error(&e, Some(file)), 1))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| fail(format!("{}: not UTF-8 text", file.display()), 1))?;
+    let note = text.trim_end();
+    if note.is_empty() {
+        return Err(fail(format!("note file is empty: {}", file.display()), 2));
+    }
+    let saved = pipeline_put(home, slug, summary, |body| {
+        let not_doc = || {
+            fail(
+                format!("stored pipeline settings for {slug} are not a pipeline document"),
+                5,
+            )
+        };
+        let mut doc = serde_json::from_slice::<Value>(body).map_err(|_| not_doc())?;
+        let notes = doc
+            .as_object_mut()
+            .ok_or_else(not_doc)?
+            .entry("stage_notes")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(not_doc)?;
+        if notes.get(stage).and_then(Value::as_str) == Some(note) {
+            return Ok(None);
+        }
+        notes.insert(stage.to_string(), json!(note));
+        Ok(Some(serde_json::to_vec(&doc).unwrap()))
+    })?;
+    match saved {
+        Some(version) => writeln!(
+            o.out,
+            "saved {slug} {stage} note as pipeline settings version {version}"
+        ),
+        None => writeln!(o.out, "{slug} {stage} note unchanged; nothing saved"),
+    }
     .unwrap();
     Ok(())
 }
@@ -2368,6 +2458,19 @@ fn touched_protected(paths: &[String]) -> Vec<String> {
     hit
 }
 
+/// The first rule that shows a person sees the change: decision.md's Visible change heading, then the first changed file that matches a visible glob.
+fn visible_hit(decision_text: &str, changed: &[String], globs: &[String]) -> Option<String> {
+    if VISIBLE_CHANGE.search(decision_text).is_some() {
+        return Some("decision.md names a visible change".into());
+    }
+    changed.iter().find_map(|path| {
+        globs
+            .iter()
+            .find(|g| fnmatch(path, g))
+            .map(|glob| format!("{path} matches {glob}"))
+    })
+}
+
 /// (visible, reason): whether a round changes something a person sees, and the first rule that decided it.
 fn plan_reason(
     spec_text: &str,
@@ -2384,13 +2487,8 @@ fn plan_reason(
             "spec.md has a visual-evidence acceptance criterion".into(),
         );
     }
-    if VISIBLE_CHANGE.search(decision_text).is_some() {
-        return (true, "decision.md names a visible change".into());
-    }
-    for path in changed {
-        if let Some(glob) = globs.iter().find(|g| fnmatch(path, g)) {
-            return (true, format!("{path} matches {glob}"));
-        }
+    if let Some(r) = visible_hit(decision_text, changed, globs) {
+        return (true, r);
     }
     (
         false,
@@ -2717,6 +2815,15 @@ fn on_board(data: &Value, job_id: &str) -> bool {
         .is_some_and(|jobs| jobs.iter().any(|j| str_of(j, "id") == Some(job_id)))
 }
 
+/// The worktree that holds the job's branch: its stacked rider's when it has one.
+fn review_worktree(home: &Path, data: &Value, slug: &str, job_id: &str) -> PathBuf {
+    let stacked = data["jobs"].as_array().into_iter().flatten().find(|j| {
+        lead_of(j).as_deref() == Some(job_id) && j.get("stacked") == Some(&Value::Bool(true))
+    });
+    let wt_id = stacked.and_then(|j| str_of(j, "id")).unwrap_or(job_id);
+    home.join("worktrees").join(slug).join(wt_id)
+}
+
 fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut Out) -> Res<()> {
     let data = read_board(home)?;
     if !on_board(&data, job_id) {
@@ -2734,11 +2841,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         .unwrap_or("main")
         .to_string();
     let repo = fm_get(&meta, "repo").unwrap_or("").to_string();
-    let stacked = data["jobs"].as_array().into_iter().flatten().find(|j| {
-        lead_of(j).as_deref() == Some(job_id) && j.get("stacked") == Some(&Value::Bool(true))
-    });
-    let wt_id = stacked.and_then(|j| str_of(j, "id")).unwrap_or(job_id);
-    let wt = home.join("worktrees").join(slug).join(wt_id);
+    let wt = review_worktree(home, &data, slug, job_id);
     let folder = home.join("jobs").join(slug).join(job_id);
     let round_folder = folder.join(format!("round-{round_text}"));
     let targets: Vec<PathBuf> = SKIPPABLE_REVIEWERS
@@ -2810,13 +2913,8 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
     };
     let protected = branch.as_deref().map(touched_protected);
     let (visible, reason) = if let Some(fixed) = &fixed {
-        let hit = fixed
-            .iter()
-            .find_map(|p| globs.iter().find(|g| fnmatch(p, g)).map(|g| (p, g)));
-        if VISIBLE_CHANGE.search(&decision_text).is_some() {
-            (true, "decision.md names a visible change".to_string())
-        } else if let Some((p, g)) = hit {
-            (true, format!("{p} matches {g}"))
+        if let Some(r) = visible_hit(&decision_text, fixed, &globs) {
+            (true, r)
         } else {
             (
                 false,
@@ -2949,6 +3047,139 @@ fn review_floor(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
 pub fn review_floor_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     flushed(|o| review_floor(&home, &slug, &job_id, o))
+}
+
+const CARRY_USAGE: &str = "usage: carry <project-slug>/<job-id> <round> <reviewer>";
+
+fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mut Out) -> Res<()> {
+    let refuse = |why: String| fail(format!("{why}. Rerun {reviewer}. Nothing was written."), 3);
+    let data = read_board(home)?;
+    let Some(job) = data["jobs"]
+        .as_array()
+        .and_then(|jobs| jobs.iter().find(|j| str_of(j, "id") == Some(job_id)))
+    else {
+        return Err(fail(
+            format!("no job {job_id} on the board. Nothing was written."),
+            4,
+        ));
+    };
+    if !job["rounds"].get(n - 1).is_some_and(Value::is_object) {
+        return Err(fail(
+            format!("{job_id} has no rounds entry {n} on the board. Nothing was written."),
+            4,
+        ));
+    }
+    let folder = home.join("jobs").join(slug).join(job_id);
+    let from_folder = folder.join(format!("round-{}", n - 1));
+    let round_folder = folder.join(format!("round-{n}"));
+    let name = format!("review-{reviewer}.md");
+    let source = from_folder.join(&name);
+    let target = round_folder.join(&name);
+    refuse_links(&[&folder, &from_folder, &source, &round_folder, &target])?;
+    if !source.is_file() {
+        return Err(fail(
+            format!("{} is missing. Nothing was written.", source.display()),
+            4,
+        ));
+    }
+    let text = read_file(&source)?;
+    let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));
+    let verdict = match first.trim_end() {
+        "VERDICT: PASS" => "PASS",
+        "VERDICT: SKIPPED" if SKIPPABLE_REVIEWERS.contains(&reviewer) => "SKIPPED",
+        _ => {
+            let allowed = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
+                "VERDICT: PASS or VERDICT: SKIPPED"
+            } else {
+                "VERDICT: PASS"
+            };
+            return Err(refuse(format!(
+                "round-{}/{name} does not start {allowed}",
+                n - 1
+            )));
+        }
+    };
+    if target.exists() {
+        return Err(fail(
+            format!("{} already exists; nothing was written", target.display()),
+            6,
+        ));
+    }
+    let Some((k, head)) = previous_head(&folder, n) else {
+        return Err(refuse(format!(
+            "no round below {n} has a review-plan.json head"
+        )));
+    };
+    let wt = review_worktree(home, &data, slug, job_id);
+    if !wt.is_dir() {
+        return Err(refuse(format!("there is no worktree at {}", wt.display())));
+    }
+    let Some(changed) = round_changed_files(&wt, &head) else {
+        return Err(refuse(format!(
+            "head {head} from round-{k}/review-plan.json is not an ancestor of the worktree's HEAD"
+        )));
+    };
+    let since = format!("since head {head} from round-{k}/review-plan.json");
+    let reason = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
+        let globs = visible_globs(&project_files(home, slug)?.0)?;
+        let decision = folder.join("decision.md");
+        let decision_text = if decision.is_file() {
+            read_file(&decision)?
+        } else {
+            String::new()
+        };
+        if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
+            return Err(refuse(r));
+        }
+        format!(
+            "none of the {} files changed {since} matches a visible-file glob",
+            changed.len()
+        )
+    } else if changed.is_empty() {
+        format!("no file changed {since}")
+    } else {
+        return Err(refuse(format!(
+            "{reviewer} reviews every changed file, and {} files changed since head {head}",
+            changed.len()
+        )));
+    };
+    if !round_folder.is_dir() {
+        std::fs::create_dir(&round_folder)
+            .map_err(|e| fail(os_error(&e, Some(&round_folder)), 1))?;
+    }
+    let body = rest.trim_start_matches(['\r', '\n']);
+    write_file(
+        &target,
+        &format!(
+            "VERDICT: {verdict}\n\nCarried by factory carry from round {}: {reason}.\n\n{body}",
+            n - 1
+        ),
+    )?;
+    let opts = claims::WriteOpts {
+        show: false,
+        verdict: Some(claims::Verdict {
+            slug: slug.to_string(),
+            n,
+            reviewer: reviewer.to_string(),
+            value: verdict.to_string(),
+        }),
+        rewrite_round: None,
+    };
+    claims::board_write(home, job_id, Map::new(), &opts)?;
+    let out = json!({"round": n, "reviewer": reviewer, "verdict": verdict, "from": n - 1, "head": head, "reason": reason});
+    writeln!(o.out, "{}", dumps(&out, DEFAULT)).unwrap();
+    Ok(())
+}
+
+/// Copy a reviewer's PASS or SKIPPED from the previous round when no file in its scope changed.
+pub fn carry_cmd(call: &Call) -> Res<()> {
+    let (round_text, reviewer) = (&call.args[1], call.args[2].as_str());
+    let n: usize = round_text.parse().unwrap_or(0);
+    if !ROUND.is_full(round_text) || n < 2 || !TRACER_REVIEWERS.contains(&reviewer) {
+        return Err(fail(CARRY_USAGE, 2));
+    }
+    let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    flushed(|o| carry(&home, &slug, &job_id, n, reviewer, o))
 }
 
 // ---- pre-review ----
@@ -5495,6 +5726,21 @@ mod tests {
     }
 
     #[test]
+    fn visible_hit_prefers_decision_then_first_glob() {
+        let globs = vec!["*.css".to_string(), "*.html".to_string()];
+        let files = vec!["a.rs".to_string(), "b.html".to_string()];
+        assert_eq!(
+            visible_hit("## Visible change\n", &files, &globs).as_deref(),
+            Some("decision.md names a visible change")
+        );
+        assert_eq!(
+            visible_hit("", &files, &globs).as_deref(),
+            Some("b.html matches *.html")
+        );
+        assert_eq!(visible_hit("", &files[..1], &globs), None);
+    }
+
+    #[test]
     fn median_matches_statistics() {
         assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
         assert_eq!(median(&mut [4.0, 1.0, 2.0, 3.0]), 2.5);
@@ -6308,7 +6554,7 @@ mod tests {
         use crate::shared::http::tests::serve;
         use std::fs;
 
-        const JOB: &str = "001-sample-job";
+        pub(in super::super) const JOB: &str = "001-sample-job";
         const SPEC: &str = "# Spec: sample\n\n## Acceptance criteria\n\n| # | Criterion |\n| 1 | The docs read well |\n";
         const FULL: &str = "CHANGES\n\n## Full review\n\nAuth changed.\n";
         const ROUTES: &str = "---\nprimary: provider-a model-big medium\nreview-low: provider-a model-small low\nreview-medium: provider-a model-mid medium\n---\n";
@@ -7042,6 +7288,300 @@ mod tests {
                 .nothing_written("1", r, &o, 2)
                 .contains("bad review route review-low"));
             assert!(!f.folder.join("round-1").exists());
+        }
+    }
+
+    mod carry {
+        use super::super::*;
+        use super::review_plan::{Fix, JOB};
+        use crate::shared::http::tests::serve;
+        use std::fs;
+
+        const SECURITY: &str = "VERDICT: PASS\n\nThe CSV export escapes every cell.\n";
+
+        fn round_1() -> Value {
+            json!({"security": "PASS", "ux": "PASS", "ui": "SKIPPED", "code": "CHANGES"})
+        }
+
+        fn round_2() -> Value {
+            json!({"security": "pending", "ux": "pending", "ui": "pending", "code": "pending"})
+        }
+
+        /// A job whose round 1 reviewed a head that changed src/export.rs, with its four reviews.
+        fn setup(name: &str) -> (Fix, String) {
+            let f = Fix::new(name);
+            f.worktree(&["src/export.rs"]);
+            let head = f.head();
+            let round = f.folder.join("round-1");
+            fs::create_dir(&round).unwrap();
+            fs::write(
+                round.join("review-plan.json"),
+                format!("{{\"round\": 1, \"head\": \"{head}\"}}\n"),
+            )
+            .unwrap();
+            for (name, text) in [
+                ("security", SECURITY),
+                ("ux", "VERDICT: PASS\n\nThe export button reads well.\n"),
+                (
+                    "ui",
+                    "VERDICT: SKIPPED\n\nfactory review-plan skipped this review: none.\n",
+                ),
+                (
+                    "code",
+                    "VERDICT: CHANGES\n\n1. The export loop skips the last row.\n",
+                ),
+            ] {
+                fs::write(round.join(format!("review-{name}.md")), text).unwrap();
+            }
+            (f, head)
+        }
+
+        fn target(f: &Fix, reviewer: &str) -> PathBuf {
+            f.folder.join(format!("round-2/review-{reviewer}.md"))
+        }
+
+        /// Run carry for round 2 against a board with these rounds; returns the exit code, stdout,
+        /// stderr and the PUT bodies.
+        fn run(f: &Fix, reviewer: &str, rounds: Value) -> (i32, String, String, Vec<Value>) {
+            let job = json!({"id": JOB, "project": "sample", "title": "Sample export", "stage": "review",
+                             "round": 2, "rounds": rounds});
+            let board = json!({"updated": "", "jobs": [job]});
+            let board: &'static str = Box::leak(board.to_string().into_boxed_str());
+            let (origin, seen) = serve(vec![
+                (200, board, vec![("ETag", "\"e1\"")]),
+                (200, board, vec![("ETag", "\"e1\"")]),
+                (200, "", vec![]),
+            ]);
+            fs::write(
+                f.home.join("config.md"),
+                format!("---\napi_url: {origin}\ndevice: sample-device\n---\n"),
+            )
+            .unwrap();
+            let mut o = Out::default();
+            let (code, err) = match carry(&f.home, "sample", JOB, 2, reviewer, &mut o) {
+                Ok(()) => (0, String::new()),
+                Err(e) => (e.code, e.stderr),
+            };
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let puts = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.method == "PUT")
+                .map(|r| loads(std::str::from_utf8(&r.body).unwrap()).unwrap())
+                .collect();
+            (code, o.out, err, puts)
+        }
+
+        /// Assert carry refused with code and wrote neither the file nor the board; returns stderr.
+        fn refused(f: &Fix, reviewer: &str, rounds: Value, code: i32) -> String {
+            let (got, out, err, puts) = run(f, reviewer, rounds);
+            assert_eq!(got, code, "{err}");
+            assert_eq!(out, "");
+            assert_eq!(puts, Vec::<Value>::new());
+            if code != 6 {
+                assert!(!target(f, reviewer).exists());
+            }
+            err.trim_end().to_string()
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn disputed_round_carries_security_pass() {
+            let (f, head) = setup("carry-security");
+            let (code, out, err, puts) = run(&f, "security", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            let reason = format!("no file changed since head {head} from round-1/review-plan.json");
+            assert_eq!(
+                loads(&out).unwrap(),
+                json!({"round": 2, "reviewer": "security", "verdict": "PASS", "from": 1,
+                       "head": head, "reason": reason})
+            );
+            assert_eq!(
+                fs::read_to_string(target(&f, "security")).unwrap(),
+                format!("VERDICT: PASS\n\nCarried by factory carry from round 1: {reason}.\n\nThe CSV export escapes every cell.\n")
+            );
+            assert_eq!(puts.len(), 1);
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["security"], "PASS");
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["code"], "pending");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn moved_head_refuses_security() {
+            let (f, head) = setup("carry-moved-security");
+            f.commit(&["src/csv.rs"]);
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                format!("security reviews every changed file, and 1 files changed since head {head}. Rerun security. Nothing was written.")
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn moved_head_refuses_code() {
+            let (f, head) = setup("carry-moved-code");
+            fs::write(
+                f.folder.join("round-1/review-code.md"),
+                "VERDICT: PASS\n\nFine.\n",
+            )
+            .unwrap();
+            f.commit(&["docs/export.md"]);
+            assert_eq!(
+                refused(&f, "code", json!([round_1(), round_2()]), 3),
+                format!("code reviews every changed file, and 1 files changed since head {head}. Rerun code. Nothing was written.")
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn ux_carries_when_no_visible_file_changed() {
+            let (f, head) = setup("carry-ux");
+            f.commit(&["src/csv.rs"]);
+            let (code, out, err, puts) = run(&f, "ux", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            let reason = format!("none of the 1 files changed since head {head} from round-1/review-plan.json matches a visible-file glob");
+            assert_eq!(loads(&out).unwrap()["reason"], json!(reason));
+            assert_eq!(
+                fs::read_to_string(target(&f, "ux")).unwrap(),
+                format!("VERDICT: PASS\n\nCarried by factory carry from round 1: {reason}.\n\nThe export button reads well.\n")
+            );
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["ux"], "PASS");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn ux_refuses_when_a_visible_file_changed() {
+            let (f, _) = setup("carry-ux-visible");
+            f.commit(&["web/export.html"]);
+            assert_eq!(
+                refused(&f, "ux", json!([round_1(), round_2()]), 3),
+                "web/export.html matches *.html. Rerun ux. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn ui_refuses_when_decision_names_a_visible_change() {
+            let (f, _) = setup("carry-ui-decision");
+            fs::write(
+                f.folder.join("decision.md"),
+                "CHANGES\n\n## Visible change\n\nThe export button moved.\n",
+            )
+            .unwrap();
+            assert_eq!(
+                refused(&f, "ui", json!([round_1(), round_2()]), 3),
+                "decision.md names a visible change. Rerun ui. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_changes_verdict() {
+            let (f, _) = setup("carry-changes");
+            assert_eq!(
+                refused(&f, "code", json!([round_1(), round_2()]), 3),
+                "round-1/review-code.md does not start VERDICT: PASS. Rerun code. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_an_existing_file() {
+            let (f, _) = setup("carry-existing");
+            fs::create_dir(f.folder.join("round-2")).unwrap();
+            fs::write(target(&f, "security"), "VERDICT: CHANGES\n").unwrap();
+            assert!(refused(&f, "security", json!([round_1(), round_2()]), 6)
+                .ends_with("review-security.md already exists; nothing was written"));
+            assert_eq!(
+                fs::read_to_string(target(&f, "security")).unwrap(),
+                "VERDICT: CHANGES\n"
+            );
+        }
+
+        #[test]
+        fn refuses_round_one() {
+            let call = Call {
+                args: vec![format!("sample/{JOB}"), "1".into(), "security".into()],
+                agents: None,
+                connection: None,
+            };
+            let (code, err) = super::failed(carry_cmd(&call));
+            assert_eq!((code, err.trim_end()), (2, CARRY_USAGE));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_rewritten_head() {
+            let (f, head) = setup("carry-rewritten");
+            f.git(&["commit", "-q", "--amend", "-m", "rewritten"]);
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                format!("head {head} from round-1/review-plan.json is not an ancestor of the worktree's HEAD. Rerun security. Nothing was written.")
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_missing_board_round() {
+            let (f, _) = setup("carry-no-round");
+            assert_eq!(
+                refused(&f, "security", json!([round_1()]), 4),
+                format!("{JOB} has no rounds entry 2 on the board. Nothing was written.")
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn ui_carries_a_skipped_verdict() {
+            let (f, head) = setup("carry-ui-skipped");
+            f.commit(&["src/csv.rs"]);
+            let (code, out, err, puts) = run(&f, "ui", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            let reason = format!("none of the 1 files changed since head {head} from round-1/review-plan.json matches a visible-file glob");
+            assert_eq!(loads(&out).unwrap()["verdict"], "SKIPPED");
+            assert_eq!(
+                fs::read_to_string(target(&f, "ui")).unwrap(),
+                format!("VERDICT: SKIPPED\n\nCarried by factory carry from round 1: {reason}.\n\nfactory review-plan skipped this review: none.\n")
+            );
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["ui"], "SKIPPED");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_a_missing_source_file() {
+            let (f, _) = setup("carry-no-source");
+            fs::remove_file(f.folder.join("round-1/review-security.md")).unwrap();
+            assert!(refused(&f, "security", json!([round_1(), round_2()]), 4)
+                .ends_with("round-1/review-security.md is missing. Nothing was written."));
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_an_earlier_plan_head() {
+            let (f, _) = setup("carry-no-head");
+            fs::remove_file(f.folder.join("round-1/review-plan.json")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "no round below 2 has a review-plan.json head. Rerun security. Nothing was written."
+            );
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn refuses_without_a_worktree() {
+            let (f, _) = setup("carry-no-worktree");
+            fs::rename(&f.wt, f.home.join("moved-worktree")).unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                format!(
+                    "there is no worktree at {}. Rerun security. Nothing was written.",
+                    f.wt.display()
+                )
+            );
+            assert!(!f.folder.join("round-2").exists());
         }
     }
 
@@ -8880,6 +9420,88 @@ mod tests {
             );
             assert_eq!(seen.lock().unwrap().len(), 1);
             assert_eq!(o.out, "");
+        }
+    }
+
+    mod pipeline_note {
+        use super::super::*;
+        use crate::shared::http::tests::{home_for, serve};
+
+        const NOTE: &str = "Cite the base commit and path for every finding.";
+
+        #[test]
+        fn replaces_one_note_and_keeps_hidden_fields() {
+            let (origin, seen) = serve(vec![
+                (
+                    200,
+                    r#"{"schema":1,"merge":"human","pickup":{"enabled":true,"hosts":["host-a"]},"stage_notes":{"build":"Run cargo fmt."}}"#,
+                    vec![("ETag", "\"e7\"")],
+                ),
+                (200, "ok", vec![("X-Pipeline-Version", "8")]),
+            ]);
+            let home = home_for("pipeline-note-saves", &origin);
+            let file = home.join("review-note.txt");
+            std::fs::write(&file, format!("{NOTE}\n\n")).unwrap();
+            let mut o = Out::default();
+            pipeline_note(
+                &home,
+                "factory",
+                "review",
+                &file,
+                "Ask reviewers to cite base and path",
+                &mut o,
+            )
+            .unwrap();
+            assert_eq!(
+                o.out,
+                "saved factory review note as pipeline settings version 8\n"
+            );
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert_eq!(seen[1].method, "PUT");
+            assert_eq!(seen[1].header("If-Match"), Some("\"e7\""));
+            assert_eq!(
+                std::str::from_utf8(&seen[1].body).unwrap(),
+                format!(
+                    r#"{{"schema":1,"merge":"human","pickup":{{"enabled":true,"hosts":["host-a"]}},"stage_notes":{{"build":"Run cargo fmt.","review":"{NOTE}"}}}}"#
+                )
+            );
+        }
+
+        #[test]
+        fn skips_an_unchanged_note() {
+            let body = format!(r#"{{"schema":1,"stage_notes":{{"review":"{NOTE}"}}}}"#);
+            let body: &'static str = Box::leak(body.into_boxed_str());
+            let (origin, seen) = serve(vec![(200, body, vec![("ETag", "\"e7\"")])]);
+            let home = home_for("pipeline-note-unchanged", &origin);
+            let file = home.join("review-note.txt");
+            std::fs::write(&file, NOTE).unwrap();
+            let mut o = Out::default();
+            pipeline_note(&home, "factory", "review", &file, "Same", &mut o).unwrap();
+            assert_eq!(o.out, "factory review note unchanged; nothing saved\n");
+            assert_eq!(seen.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn refuses_an_unknown_stage() {
+            let args: Vec<String> = [
+                "factory",
+                "deploy",
+                "--file",
+                "/tmp/review-note.txt",
+                "--summary",
+                "x",
+            ]
+            .map(String::from)
+            .to_vec();
+            let e = pipeline_note_cmd(&args).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str()),
+                (
+                    2,
+                    "stage: must be one of spec, build, review, approve, babysit\n"
+                )
+            );
         }
     }
 

@@ -58,6 +58,9 @@ usage:
   factory pipeline set <project-slug> --file <json> --summary <text>
                                             save a project's pipeline settings against the version it reads;
                                             a host may change only stage_notes; global stays person-only
+  factory pipeline note <project-slug> <stage> --file <text> --summary <text>
+                                            replace one stage note and save it against the version it reads;
+                                            every other field stays as stored
   factory documents <project-slug>          write the project's notes, decisions and runbook, wrapped as
                                             operator-preferences data, to projects/<slug>.documents.md
                                             and print its path
@@ -124,6 +127,8 @@ usage:
                                             skip the ux and ui reviews of a round that changes nothing a person sees, print one JSON plan
   factory review-floor <project-slug>/<job-id>
                                             record the review tier and full-review flag so a later edit cannot lower them
+  factory carry <project-slug>/<job-id> <round> <reviewer>
+                                            copy a reviewer's PASS or SKIPPED from the previous round when no file in its scope changed, print one JSON line
   factory pre-review <project-slug>/<job-id>
                                             run the base branch's .factory/checks.json in the job
                                             worktree, write pre-review.md, print one JSON line; FAIL exits 1
@@ -156,6 +161,8 @@ usage:
                                             never removes anything
   factory push <project-slug>[/<job-id>] upload a project file, or a job's changed markdown and images, to R2
   factory pull <project-slug>[/<job-id>] download a project, or a job's changed markdown and images from R2
+  factory move <from-slug>/<job-id> <to-slug>
+                                            copy a job's files to another registered project, then point its board row there; the old copies stay
   factory idea-images <project-slug>/<job-id>
                                             materialize a job's pasted images and their
                                             Markdown into the job folder, then push them

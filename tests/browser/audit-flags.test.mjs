@@ -4,6 +4,9 @@ import test from "node:test";
 import { prepareAssets } from "../../tools/assets.mjs";
 import { withBrowserFixture, seedBoard, seedProject } from "../support/browser-server.mjs";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const captureDir = process.env.FACTORY_CAPTURE_DIR;
 
 const HOSTS = JSON.parse(
   readFileSync(new URL("../fixtures/hosts-list.json", import.meta.url), "utf8"),
@@ -700,6 +703,162 @@ test(
           return document.activeElement.getAttribute("aria-label");
         });
         assert.equal(focused, label);
+        assert.deepEqual(errors, [], "no page errors");
+      } finally {
+        await context.close();
+      }
+    });
+  },
+);
+
+test("a red flag redraw follows the focused row to its new page", { timeout: 120000 }, async () => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await context.newPage();
+      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      let rows = MANY;
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/hosts")
+          return request.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(HOSTS),
+          });
+        if (path !== "/api/audit-flags") return request.continue();
+        return request.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ schema: "factory.audit-flags/1", rows }),
+        });
+      });
+      await page.goto(origin + "/#/retros", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() =>
+        document.getElementById("audit-flags-status").textContent.startsWith("23 flagged"),
+      );
+      // The startup reads can redraw or supersede a refresh below, so wait for them and for each expected state.
+      await page.waitForFunction(() => hostRegistry !== null || hostsLoadFailed);
+      await page.focus("#audit-flags-rows tr:nth-child(10) .audit-flag-actions button");
+      rows = [
+        flagged(0, "main", "Bash", ["sudo"], "sudo 0", { time: "2026-11-10 11:00:00" }),
+        ...MANY,
+      ];
+      await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-page").textContent === "Rows 11 to 20 of 24",
+      );
+      if (captureDir)
+        await (
+          await page.$("#audit-flags")
+        ).screenshot({
+          path: join(captureDir, "red-flags-focus-moved-1440.png"),
+        });
+      const moved = await page.evaluate(() => ({
+        target: document.activeElement.closest("tr")?.cells[7].textContent,
+        label: document.activeElement.getAttribute("aria-label"),
+        pager: document.getElementById("audit-flags-page").textContent,
+      }));
+      assert.deepEqual(moved, {
+        target: "sudo 10",
+        label: "Acknowledge the sudo call in 1017-add-x",
+        pager: "Rows 11 to 20 of 24",
+      });
+      rows = rows.filter((row) => row.target !== "sudo 10");
+      await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-page").textContent === "Rows 11 to 20 of 23",
+      );
+      assert.equal(await page.evaluate(() => document.activeElement.id), "audit-flags-wrap");
+      await page.focus("#audit-flags-rows tr:nth-child(1) .audit-flag-actions button");
+      rows = [];
+      await page.evaluate(() => refreshAuditFlags());
+      await page.waitForFunction(
+        () => document.getElementById("audit-flags-rows").rows.length === 0,
+      );
+      assert.equal(await page.evaluate(() => document.activeElement.id), "audit-flags-heading");
+      assert.deepEqual(errors, [], "no page errors");
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test(
+  "a failed red flags poll keeps the last rows, page and focus",
+  { timeout: 120000 },
+  async () => {
+    await prepareAssets();
+    await withBrowserFixture(async ({ browser, origin }) => {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(String(error)));
+        const rows = MANY;
+        let status = 200;
+        await page.setRequestInterception(true);
+        page.on("request", (request) => {
+          const path = new URL(request.url()).pathname;
+          if (path === "/api/hosts")
+            return request.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify(HOSTS),
+            });
+          if (path !== "/api/audit-flags") return request.continue();
+          if (status !== 200)
+            return request.respond({ status, contentType: "text/plain", body: "down" });
+          return request.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ schema: "factory.audit-flags/1", rows }),
+          });
+        });
+        await page.goto(origin + "/#/retros", { waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() =>
+          document.getElementById("audit-flags-status").textContent.startsWith("23 flagged"),
+        );
+        await page.waitForFunction(() => hostRegistry !== null || hostsLoadFailed);
+        await page.click("#audit-flags-next");
+        await page.waitForFunction(
+          () => document.getElementById("audit-flags-page").textContent === "Rows 11 to 20 of 23",
+        );
+        await page.focus("#audit-flags-rows tr:nth-child(3) .audit-flag-actions button");
+        status = 500;
+        await page.evaluate(() => refreshAuditFlags());
+        await page.waitForFunction(() => auditFlagsFailed);
+        if (captureDir)
+          await (
+            await page.$("#audit-flags")
+          ).screenshot({
+            path: join(captureDir, "red-flags-poll-failed-1440.png"),
+          });
+        const kept = await page.evaluate(() => ({
+          hidden: document.getElementById("audit-flags-wrap").hidden,
+          pager: document.getElementById("audit-flags-page").textContent,
+          target: document.activeElement.closest("tr")?.cells[7].textContent,
+          label: document.activeElement.getAttribute("aria-label"),
+          status: document.getElementById("audit-flags-status").textContent,
+        }));
+        assert.deepEqual(kept, {
+          hidden: false,
+          pager: "Rows 11 to 20 of 23",
+          target: "sudo 13",
+          label: "Acknowledge the sudo call in 1017-add-x",
+          status:
+            "Could not refresh red flags. Showing the last loaded list until the next refresh.",
+        });
+        status = 200;
+        await page.evaluate(() => refreshAuditFlags());
+        await page.waitForFunction(() =>
+          document.getElementById("audit-flags-status").textContent.startsWith("23 flagged"),
+        );
         assert.deepEqual(errors, [], "no page errors");
       } finally {
         await context.close();

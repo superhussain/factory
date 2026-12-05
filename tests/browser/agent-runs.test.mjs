@@ -106,6 +106,10 @@ test("agent runs table", { timeout: 120000 }, async () => {
         "Delivery",
       ],
     );
+    assert.equal(
+      await page.$eval("#d-agents .agent-delivery-legend", (p) => p.textContent),
+      "Delivery: sent is a message to the job's existing Paseo agent, workspace is a new agent in the job's existing workspace, and new is a new agent in a new workspace.",
+    );
     await page.click("#d-agents summary");
     const edges = await page.$eval("#d-agents .table-wrap", (wrap) => {
       wrap.scrollLeft = 0;

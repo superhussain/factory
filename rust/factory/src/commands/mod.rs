@@ -16,6 +16,7 @@ pub mod intake;
 pub mod job_sync;
 pub mod lookup;
 pub mod mirror;
+pub mod move_job;
 pub mod ops;
 pub mod pickup;
 pub mod pipeline;

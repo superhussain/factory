@@ -103,6 +103,26 @@ so a builder that deletes it, or a host that recovers the job elsewhere, gets th
 plain spec and decision rules back. The approver's check of the plan's head and tier
 still bounds that gap.
 
+## Carried verdicts
+
+When a builder only disputes findings, the next round reruns only the reviewers that
+asked for changes. `factory carry <slug>/<id> <round> <reviewer>` keeps each other
+verdict, so no agent copies a review file or writes a verdict by hand. It reads the
+head from the newest earlier `round-K/review-plan.json` and the files changed since
+that head, then carries the previous round's PASS, or a ux or ui SKIPPED, only when
+no changed file is in that reviewer's scope.
+
+| Reviewer | Carries when |
+| --- | --- |
+| security | no file changed since the head |
+| code | no file changed since the head |
+| ux, ui | no changed file matches a visible-file glob, and decision.md has no `## Visible change` |
+
+The carried file keeps the verdict line, then puts an audit line third, such as
+`Carried by factory carry from round 1: no file changed since head <sha> from
+round-1/review-plan.json.` The approver checks that head against the plan. A refusal
+writes nothing, and the orchestrator reruns that reviewer.
+
 ## Review citation check
 
 `factory grounding` reads each review file of a round and checks every

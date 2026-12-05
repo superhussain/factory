@@ -17,7 +17,9 @@ use crate::shared::consts::TERMINAL;
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{contained, is_link, resolve};
 use crate::shared::home::{device_name, factory_home};
-use crate::shared::proc::{capture, git, git_guard, git_ok, origin_git, touches_files, which};
+use crate::shared::proc::{
+    capture, capture_input, git, git_guard, git_ok, origin_git, touches_files, which,
+};
 use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{is_space, os_error, repr, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2};
@@ -888,6 +890,7 @@ fn run_git_with(
     repo: &str,
     args: &[&str],
     timeout: Option<Duration>,
+    input: Option<&[u8]>,
 ) -> (Option<i32>, String, String) {
     let guarded = touches_files(args);
     let mut guard: Vec<String> = Vec::new();
@@ -907,7 +910,7 @@ fn run_git_with(
         .chain(guard.iter().map(String::as_str))
         .chain(args.iter().copied())
         .collect();
-    match capture(&argv, None, &[("GIT_TERMINAL_PROMPT", "0")], timeout) {
+    match capture_input(&argv, None, &[("GIT_TERMINAL_PROMPT", "0")], timeout, input) {
         Ok(r) => {
             if guarded {
                 let verb = args[0];
@@ -956,12 +959,22 @@ fn run_git_with(
 }
 
 fn run_git(repo: &str, args: &[&str], timeout: Option<Duration>) -> (Option<i32>, String, String) {
-    run_git_with("git", repo, args, timeout)
+    run_git_with("git", repo, args, timeout, None)
 }
 
 /// The stripped stdout of git args, or git's first error line.
 fn git_out(repo: &str, args: &[&str], timeout: Option<Duration>) -> Result<String, String> {
-    match run_git(repo, args, timeout) {
+    git_out_input(repo, args, timeout, None)
+}
+
+/// `git_out`, with `input` written to git's stdin when given.
+fn git_out_input(
+    repo: &str,
+    args: &[&str],
+    timeout: Option<Duration>,
+    input: Option<&[u8]>,
+) -> Result<String, String> {
+    match run_git_with("git", repo, args, timeout, input) {
         (None, _, err) => Err(err),
         (Some(0), out, _) => Ok(out),
         (Some(code), _, err) => {
@@ -1416,7 +1429,28 @@ pub(crate) fn save_patch(
     let file_text = file.to_string_lossy();
     let checked = (|| {
         git_in(&["add", "-u"])?;
-        git_in(&["add", "-A", "--", ".", ":(exclude).context"])?;
+        // git add with an exclude pathspec exits 1 when .context is ignored, so name the files instead.
+        let untracked = git_in(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+            ":(exclude).context",
+        ])?;
+        let paths: Vec<String> = untracked
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(|p| format!(":(literal){p}"))
+            .collect();
+        if !paths.is_empty() {
+            git_out_input(
+                &wt_text,
+                &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                Some(git_timeout()),
+                Some(paths.join("\0").as_bytes()),
+            )?;
+        }
         git_in(&[
             "diff",
             "--cached",
@@ -2542,7 +2576,7 @@ mod tests {
         let t = Checkout::new("wt-save-context");
         fs::create_dir(t.wt.join(".context")).unwrap();
         fs::write(t.wt.join(".context/tracked.md"), "tracked\n").unwrap();
-        sh_git(&t.wt, &["add", ".context/tracked.md"]);
+        sh_git(&t.wt, &["add", "-f", ".context/tracked.md"]);
         sh_git(&t.wt, &["commit", "-q", "-m", "tracked"]);
         fs::write(t.wt.join(".context/scratch.md"), "scratch\n").unwrap();
         assert_eq!(save_patch(&t.home, "sample", "001-test", &t.wt), Ok(None));
@@ -2571,6 +2605,30 @@ mod tests {
         assert!(
             text.contains(".context/tracked.md") && !text.contains("scratch.md"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn save_patch_stages_many_untracked_paths() {
+        let t = Checkout::new("wt-save-many");
+        // 3200 paths of about 700 bytes pass 2 MiB of path bytes and stay under macOS PATH_MAX.
+        let deep = vec!["d".repeat(200); 3].join("/");
+        fs::create_dir_all(t.wt.join(&deep)).unwrap();
+        let name = |i: usize| format!("{deep}/{i:05}{}", "x".repeat(95));
+        for i in 0..3200 {
+            fs::write(t.wt.join(name(i)), "x\n").unwrap();
+        }
+        assert!(t.wt.join(name(0)).as_os_str().len() < 1024);
+        assert!((0..3200).map(|i| name(i).len()).sum::<usize>() > 2 << 20);
+        let entry = save_patch(&t.home, "sample", "001-test", &t.wt);
+        let Ok(Some(entry)) = entry else {
+            panic!("{entry:?}");
+        };
+        let file = entry.split(" applies to ").next().unwrap();
+        let text = fs::read_to_string(file).unwrap();
+        assert!(
+            text.contains(&name(0)) && text.contains(&name(3199)),
+            "{entry}"
         );
     }
 
@@ -2714,6 +2772,7 @@ mod tests {
             &text(&repo),
             &["status", "--porcelain"],
             Some(git_timeout()),
+            None,
         );
         fs::remove_dir_all(root).unwrap();
         result
@@ -2955,7 +3014,7 @@ mod tests {
 
     #[test]
     fn git_not_runnable() {
-        let out = run_git_with("/nonexistent/git", ".", &["worktree", "prune"], None);
+        let out = run_git_with("/nonexistent/git", ".", &["worktree", "prune"], None, None);
         assert_eq!(
             out,
             (
@@ -2969,6 +3028,7 @@ mod tests {
             ".",
             &["rev-parse", "HEAD"],
             Some(git_timeout()),
+            None,
         );
         assert_eq!(out.2, "could not run git rev-parse");
     }
@@ -2986,6 +3046,7 @@ mod tests {
             ".",
             &["merge-base", "--is-ancestor"],
             Some(Duration::from_secs(1)),
+            None,
         );
         assert_eq!(
             out,

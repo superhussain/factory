@@ -745,6 +745,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .doc table.audit th, .doc table.audit td:first-child { white-space: nowrap; }
   .doc table.audit td:last-child { min-width: 14em; }
   .agent-runs td a + a { margin-left: 8px; }
+  .agent-runs .agent-delivery-legend { margin: 0 0 1em; white-space: normal; }
   /* A long run list scrolls in its own box, so the tabs and page stay on a desktop screen. */
   .detail-head > #d-agents .table-wrap, .detail-head > #d-tokens .table-wrap { max-height: 40vh; overflow-y: auto; scroll-padding-top: 2.5em; }
   .agent-runs thead th { position: sticky; top: 0; z-index: 1; }
@@ -922,7 +923,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
       </div>
     </div>
     <button class="close" id="d-close" aria-label="Close" title="Close (Esc or H)" aria-keyshortcuts="Escape h"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
-    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th><th scope="col">Delivery</th></tr></thead><tbody></tbody></table></div></details>
+    <details class="refs agent-runs" id="d-agents" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">When</th><th scope="col">Role</th><th scope="col">Session</th><th scope="col">Stage</th><th scope="col">Round</th><th scope="col">Model</th><th scope="col">Effort</th><th scope="col">Harness</th><th scope="col">Via</th><th scope="col">Delivery</th></tr></thead><tbody></tbody></table></div><p class="muted agent-delivery-legend">Delivery: sent is a message to the job's existing Paseo agent, workspace is a new agent in the job's existing workspace, and new is a new agent in a new workspace.</p></details>
     <details class="refs agent-runs" id="d-tokens" hidden><summary></summary><div class="table-wrap"><table><thead><tr><th scope="col">Host</th><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cache write</th><th scope="col">Cache read</th></tr></thead><tbody></tbody></table></div></details>
   </div>
   <p class="err" id="d-edit-idea-err" role="alert" hidden></p>
@@ -1362,7 +1363,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <h2 id="retros-page-heading" tabindex="-1">Retros</h2>
   </div>
   <section class="settings-section" id="audit-flags" aria-labelledby="audit-flags-heading">
-    <h3 id="audit-flags-heading">Red flags</h3>
+    <h3 id="audit-flags-heading" tabindex="-1">Red flags</h3>
     <p class="muted" id="audit-flags-status" role="status"></p>
     <p><label><input type="checkbox" id="audit-flags-show-acked"> Show acknowledged</label></p>
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
@@ -3781,7 +3782,7 @@ async function auditFlagsKeyed(rows) {
   return rows;
 }
 
-// Every poll rereads the index, so the Inbox lists new high rows; only opening Retros resets its pager.
+// Every poll rereads the index, so the Inbox lists new high rows; a failed poll keeps the last rows.
 // A read answers only while auditFlagsRead still holds its number, so it never undoes a later acknowledge.
 async function refreshAuditFlags() {
   const read = ++auditFlagsRead;
@@ -3793,6 +3794,7 @@ async function refreshAuditFlags() {
     else rows = await auditFlagsKeyed((await r.json()).rows);
   } catch { failed = true; }
   if (read !== auditFlagsRead) return;
+  if (failed) rows = auditFlags;
   const same = failed === auditFlagsFailed && JSON.stringify(rows) === JSON.stringify(auditFlags);
   auditFlags = rows;
   auditFlagsFailed = failed;
@@ -3829,19 +3831,23 @@ function renderAuditFlags() {
   const plural = (n, one, many) => n + (n === 1 ? one : many);
   const note = hidden ? ' ' + plural(hidden, ' acknowledged call ', ' acknowledged calls ') + (showAcked ? 'shown.' : 'hidden.') : '';
   $('audit-flags-show-acked').parentElement.parentElement.hidden = !hidden;
-  $('audit-flags-status').textContent = auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
+  $('audit-flags-status').textContent = auditFlagsFailed && all.length ? 'Could not refresh red flags. Showing the last loaded list until the next refresh.' + note
+    : auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
     : auditFlags === null ? 'Loading red flags\u2026'
     : !all.length ? 'No flagged tool calls yet. Each audit push adds its job\'s flagged calls here.'
     : !open.length ? 'No open flagged calls.' + note
     : plural(open.length, ' flagged call', ' flagged calls') + ' across ' + plural(jobCount, ' job', ' jobs')
       + ', newest first. Each host redacted its targets before upload.' + note;
   $('audit-flags-wrap').hidden = !rows.length;
+  // A redraw puts focus back on the same row and control, so a background reload never drops it.
+  // When the row moved to another page, the table turns to that page. When it is gone, focus goes to the table.
+  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
+  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
+  const focusAt = focusKey ? rows.findIndex((row) => auditFlagRowKey(row) === focusKey) : -1;
+  if (focusAt >= 0) auditFlagsPage = Math.floor(focusAt / AUDIT_FLAGS_PAGE);
   const pages = Math.ceil(rows.length / AUDIT_FLAGS_PAGE);
   auditFlagsPage = Math.max(0, Math.min(auditFlagsPage, pages - 1));
   const start = auditFlagsPage * AUDIT_FLAGS_PAGE, shown = rows.slice(start, start + AUDIT_FLAGS_PAGE);
-  // A redraw puts focus back on the same row and control, so a background reload never drops it.
-  const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
-  const focusKey = focusedRow?.dataset.flagKey, focusName = active?.getAttribute('aria-label') || active?.textContent;
   $('audit-flags-rows').replaceChildren(...shown.map((row) => {
     const tr = document.createElement('tr'), label = hostName(row.host);
     tr.dataset.flagKey = auditFlagRowKey(row);
@@ -3923,7 +3929,7 @@ function renderAuditFlags() {
   if (sameRow) {
     const controls = [...sameRow.querySelectorAll('a, button')];
     (controls.find((c) => (c.getAttribute('aria-label') || c.textContent) === focusName) || controls[0])?.focus();
-  }
+  } else if (focusKey) (rows.length ? $('audit-flags-wrap') : $('audit-flags-heading')).focus();
   const prev = $('audit-flags-prev'), next = $('audit-flags-next');
   $('audit-flags-pager').hidden = pages < 2;
   $('audit-flags-page').textContent = 'Rows ' + (start + 1) + ' to ' + (start + shown.length) + ' of ' + rows.length;
@@ -3938,6 +3944,7 @@ async function auditFlagsAck(row, ack, button) {
   try {
     auditFlags = await sendAuditFlagAck(row, ack);
     auditFlagsRead++;
+    auditFlagsFailed = false;
     renderAuditFlags();
     renderInboxPage();
     const box = $('audit-flags-show-acked');
@@ -4318,9 +4325,9 @@ function renderInboxPage() {
   $('inbox-status').textContent = inboxError ||
     (backlogFailed ? 'Could not load the backlog, so backlog rows may be missing or out of date.'
       : proposalsFailed ? 'Could not load pipeline proposals. They show again on the next refresh.'
-      : auditFlagsFailed ? 'Could not load red flags. They show again on the next refresh.'
+      : auditFlagsFailed ? (auditFlags?.length ? 'Could not refresh red flags, so red flag rows may be out of date.' : 'Could not load red flags. They show again on the next refresh.')
       : items.length ? '' : 'Nothing is waiting on you.');
-  const link = (href, text) => '<a class="btn" href="' + esc(href) + '">' + esc(text) + '</a>';
+  const link = (href, text, label) => '<a class="btn" href="' + esc(href) + '"' + (label ? ' aria-label="' + esc(label) + '"' : '') + '>' + esc(text) + '</a>';
   const current = inboxSplit() ? inboxOpenIndex(items) : -1;
   const html = items.map((it, i) => {
     const { kind, job: j, item, proposal: p, flag } = it;
@@ -4337,8 +4344,8 @@ function renderInboxPage() {
       extra = '<p class="inbox-meta inbox-flag-target"><code>' + esc(flag.target) + '</code></p>';
       actions = '<button type="button" class="btn primary" data-inbox-flag-ack="' + esc(key) + '" aria-label="' + esc('Acknowledge the ' + summary) + '"' +
         (flagBusy.has(key) ? ' disabled' : '') + '>Acknowledge</button>' +
-        // A saved board copy can miss a job that is still live, so only a network read says Archived.
-        (retroJobStatus(flag.job).href ? link(href, 'Open job') : boardFromCache ? '' : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
+        // A saved copy or a slim read can miss a job that is live or archived, so only a complete network read says Archived.
+        (knownJobId(flag.job) || boardFromCache ? link(href, 'Open job', 'Open job ' + flag.job) : '<span class="chip retro-chip is-archived" title="This job has left the board.">Archived</span>');
     } else if (p) {
       const busy = proposalBusy.has(p.id) ? ' disabled' : '';
       const details = '<details class="inbox-proposal-note" data-id="' + esc(p.id) + '"' + (proposalOpen.has(p.id) ? ' open' : '') + '>';
@@ -4604,6 +4611,7 @@ async function inboxFlagAck(key, button) {
   try {
     auditFlags = await sendAuditFlagAck(row, true);
     auditFlagsRead++;
+    auditFlagsFailed = false;
     renderAuditFlags();
     message = 'Acknowledged the ' + row.flags.join(', ') + ' call in ' + row.job + '. Retros lists it under Show acknowledged.';
   } catch (x) {

@@ -1402,19 +1402,27 @@ fn changes_signatures(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// (round, reviewer, signature) for every Disputed findings row in build.md, across all run sections.
+/// (round, reviewer, signature) for every row under a `### Disputed findings` heading in build.md, across all run sections.
 fn build_disputes(text: &str) -> BTreeSet<(usize, String, String)> {
-    splitlines(text, false)
-        .iter()
-        .filter_map(|line| {
-            let c = DISPUTE_ROW.match_start(strip(line))?;
-            Some((
-                group(&c, 1).parse().ok()?,
-                group(&c, 2).to_string(),
-                group(&c, 3).to_string(),
-            ))
-        })
-        .collect()
+    let mut inside = false;
+    let mut out = BTreeSet::new();
+    for line in splitlines(text, false) {
+        let line = strip(line);
+        if line.starts_with('#') {
+            inside = line == "### Disputed findings";
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some(c) = DISPUTE_ROW.match_start(line) else {
+            continue;
+        };
+        if let Ok(round) = group(&c, 1).parse() {
+            out.insert((round, group(&c, 2).to_string(), group(&c, 3).to_string()));
+        }
+    }
+    out
 }
 
 /// Per reviewer, the CHANGES findings in jobs of registered projects merged or closed since the window start,
@@ -5991,6 +5999,46 @@ mod tests {
                    "sessions": []})
         );
         assert_eq!(agg["reviewers"]["security"], no_findings());
+    }
+
+    #[test]
+    fn aggregate_counts_only_disputed_findings_section() {
+        let job = json!({"id": "1742-triage-audit", "project": "factory", "title": "Triage audit", "stage": "merged",
+            "done": format!("{TODAY}T12:30:00Z"),
+            "rounds": [{"security": "CHANGES", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS"},
+                       {"security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS"}]});
+        let mut routes = window(
+            7,
+            &[(
+                0,
+                vec![(
+                    "host-a",
+                    lines(&[digest_row("host-a", S1, "1742", json!({}))]),
+                )],
+            )],
+        );
+        routes.insert("/api/board".into(), reply(board(json!([job]))));
+        let prefix = "/api/jobs/factory/1742-triage-audit/";
+        routes.insert(
+            format!("{prefix}round-1/review-security.md"),
+            reply(json!("VERDICT: CHANGES\n\nSignature: worker/audit.js#quoted-shell-input\nSignature: worker/audit.js#scratch-cwd-fails-open\n")),
+        );
+        routes.insert(
+            format!("{prefix}build.md"),
+            reply(json!(
+                "## Run 1\n\n### Disputed findings\n\n| Round | Reviewer | Signature | Reason |\n| --- | --- | --- | --- |\n\
+                 | 1 | security | worker/audit.js#scratch-cwd-fails-open | The scratch path is never a shell input. |\n\n\
+                 ### Verification\n\n## Run 2\n\n### Findings handled\n\n\
+                 | Round | Reviewer | Signature | Fix | Commit |\n| --- | --- | --- | --- | --- |\n\
+                 | 1 | security | worker/audit.js#quoted-shell-input | escaped | abc1234 |\n"
+            )),
+        );
+        let (_, agg) = aggregate_of("disputed-section", &routes, 7);
+        assert_eq!(
+            agg["reviewers"]["security"],
+            json!({"changes": 2, "fixed": 1, "disputed": 1, "accept_pct": 50, "jobs": 1, "project": "factory",
+                   "sessions": [format!("host-a/{S1}")]})
+        );
     }
 
     #[test]

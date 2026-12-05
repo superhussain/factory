@@ -534,7 +534,7 @@ pub(crate) fn locally_synced(folder: &Path) -> bool {
 /// on one job. It leaves no file behind. None when the folder doesn't exist yet, so there is
 /// nothing local to race on. None on Windows too: std can't open a folder as a file there, and
 /// the daemon runs job sync only on Unix, so no second writer exists to exclude.
-fn job_lock(home: &Path, slug: &str, job_id: &str) -> Res<Option<fs::File>> {
+pub(crate) fn job_lock(home: &Path, slug: &str, job_id: &str) -> Res<Option<fs::File>> {
     let folder = safe_job_folder(home, slug, job_id)?;
     if cfg!(windows) || !folder.is_dir() {
         return Ok(None);

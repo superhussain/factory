@@ -54,9 +54,10 @@ pub(super) fn priority_nudge_pass(
     for j in &jobs {
         let job_id = get_str(j, "id").unwrap();
         let agent = text_of(j["paseo"].get("agent"));
+        let line = format!("{job_id} {}: agent {agent}", text_of(j.get("project")));
         let (Some(_), status) = claimed_linked_agent(home, j, &mut known) else {
             if dry {
-                outln!(io, "skip nudge {job_id}: agent {agent} is unclaimed");
+                outln!(io, "skip nudge {line} is unclaimed");
             }
             continue;
         };
@@ -64,13 +65,12 @@ pub(super) fn priority_nudge_pass(
             if dry {
                 outln!(
                     io,
-                    "skip nudge {job_id}: agent {agent} is {}",
+                    "skip nudge {line} is {}",
                     status.as_deref().unwrap_or("missing")
                 );
             }
             continue;
         }
-        let line = format!("{job_id} {}: agent {agent}", text_of(j.get("project")));
         let waits = awaits_permission(&agent);
         if waits != Some(false) {
             let why = if waits == Some(true) {
@@ -183,7 +183,10 @@ fn idle_finished(
             continue;
         };
         let repo = format!("{}/{}", &m[1], &m[2]).to_lowercase();
-        if project_repo(home, get_str(j, "project").unwrap(), &mut repos)? != repo {
+        if !crate::commands::checks::same_owner(
+            &project_repo(home, get_str(j, "project").unwrap(), &mut repos)?,
+            &repo,
+        ) {
             continue;
         }
         let entry = (j.clone(), m[3].parse().unwrap());
@@ -344,6 +347,7 @@ fn close_decided(io: &mut Io, home: &Path, data: &mut Value, dry: bool, jobs: &[
 /// For each needs-human job whose Paseo agent on this host's server is idle, closed or gone: sync
 /// one with a GitHub pr the PR sync did not look up in this run through idle_finished, even when
 /// the project's pickup setting skips its PR sync, then close the rest through close_decided.
+/// It reads status_of directly because it sends nothing to an agent. A send added here must first go through claimed_linked_agent.
 pub(super) fn needs_human_recheck_pass(
     io: &mut Io,
     home: &Path,

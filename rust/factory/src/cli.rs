@@ -4,8 +4,9 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use crate::commands::{
-    audit, bootstrap, build_landed, catch_up, checks, claims, daemon, install, intake, lookup, ops,
-    pickup, pipeline, prompt, retro, screenshots, setup, start, sync, tracer, wait, worktree,
+    audit, bootstrap, build_landed, catch_up, checks, claims, daemon, install, intake, lookup,
+    move_job, ops, pickup, pipeline, prompt, retro, screenshots, setup, start, sync, tracer, wait,
+    worktree,
 };
 use crate::shared::consts::{MAX_RIDERS, SLUG};
 use crate::shared::exit::{fail, Exit, Res};
@@ -35,6 +36,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("push", sync::push, 1, 1),
     ("pull", sync::pull, 1, 1),
     ("sync", sync::sync, 0, 1),
+    ("move", move_job::move_cmd, 2, 2),
     ("hold", claims::hold, 1, 2),
     ("worktree", worktree::worktree, 1, 1),
     ("start", start::start, 1, 1),
@@ -55,7 +57,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("experiment", pipeline::experiment_cmd, 2, 2),
     ("trial", pipeline::trial_cmd, 1, 3),
     ("unclaim", intake::unclaim, 1, 1),
-    ("pipeline", pipeline::pipeline_cmd, 1, 6),
+    ("pipeline", pipeline::pipeline_cmd, 1, 7),
     ("documents", pipeline::documents_cmd, 1, 1),
     ("prompt", prompt::prompt_cmd, 2, 8),
     ("wait", wait::wait_cmd, 2, 23),
@@ -82,6 +84,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("repeats", pipeline::repeats_cmd, 2, 2),
     ("review-plan", pipeline::review_plan_cmd, 2, 2),
     ("review-floor", pipeline::review_floor_cmd, 1, 1),
+    ("carry", pipeline::carry_cmd, 3, 3),
     ("pre-review", pipeline::pre_review_cmd, 1, 1),
     ("build-landed", build_landed::build_landed, 1, 1),
     ("grounding", pipeline::grounding_cmd, 2, 2),

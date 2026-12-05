@@ -56,10 +56,25 @@ pub fn capture(
     env: &[(&str, &str)],
     timeout: Option<Duration>,
 ) -> io::Result<Out> {
+    capture_input(argv, cwd, env, timeout, None)
+}
+
+/// `capture`, with `input` written to the child's stdin when given.
+pub fn capture_input(
+    argv: &[&str],
+    cwd: Option<&Path>,
+    env: &[(&str, &str)],
+    timeout: Option<Duration>,
+    input: Option<&[u8]>,
+) -> io::Result<Out> {
     let mut command = Command::new(argv[0]);
     command
         .args(&argv[1..])
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(cwd) = cwd {
@@ -67,6 +82,13 @@ pub fn capture(
     }
     command.envs(env.iter().copied());
     let mut child = command.spawn()?;
+    if let Some(input) = input {
+        let mut stdin = child.stdin.take().unwrap();
+        let input = input.to_vec();
+        thread::spawn(move || {
+            let _ = io::Write::write_all(&mut stdin, &input);
+        });
+    }
     let out = drain(child.stdout.take().unwrap());
     let err = drain(child.stderr.take().unwrap());
     let status = wait(&mut child, timeout)?;
