@@ -53,10 +53,12 @@ feature.
    section to `handoff.md` with the reason `env block` and the line
    `Env move: <kind>: <what is missing>; left <this device> after Run <N>`, then run
    [Handoff](../execution.md#handoff) steps 1 to 5 with `<host>` as the destination.
-   On `needs-human: ... already moved hosts once ...` or
-   `needs-human: no other pickup host is online ...`, run `push "$SLUG/<id>"` and patch
+   On `needs-human: ... already moved hosts once ...`,
+   `needs-human: no other pickup host is online ...` or
+   `needs-human: could not read pickup hosts ...`, run `push "$SLUG/<id>"` and patch
    `{"stage": "needs-human", "note": "env block: <kind>: <what is missing> (already moved hosts once)", "needs": "provide the missing <kind>: <what is missing> on a pickup host, then run /factory rework <id> <note>"}`,
-   with `(no other pickup host online)` in the note for the second line.
+   with `(no other pickup host online)` in the note for the second line and
+   `(pickup hosts unread)` for the third.
    For any other `<kind>`, count the run sections with a line that starts `BLOCKED-ENV:`
    since the latest rework and after the run that the last `Env move:` line of
    `handoff.md` names. On one, patch
