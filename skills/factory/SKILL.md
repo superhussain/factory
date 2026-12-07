@@ -304,17 +304,15 @@ patch exits non-zero, or when you need a field's meaning.
   `review-plan` writes `VERDICT: SKIPPED` for ux and ui, and the approver writes
   `APPROVE`, `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
   `round-wait` waits for all four, records each verdict and prints
-  `review-<r>: <verdict> at <n>s` as each lands, so no hand-written
-  `rounds` patch is needed.
-  Never copy a review file or write a reviewer verdict with `board`.
+  `review-<r>: <verdict> at <n>s` as each lands, so no `rounds` patch is
+  needed. Never copy a review file or write a reviewer verdict with `board`.
   `carry` keeps an unchanged PASS. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
   Bash tool's `run_in_background` and its timeout at 7200000 ms, and act on its
   completion notification. It holds the claim first and every 600 seconds. Never
-  run it in a shell loop or start a second one for a round while one runs. On
-  `timeout`, start it again. With no
-  background commands, run it in the foreground with no `--timeout` and the Bash
-  tool timeout at 600000 ms.
+  run it in a shell loop. Never start a second `round-wait` for a round while
+  one runs. On `timeout`, start it again. With no background commands, run it in
+  the foreground with no `--timeout` and the Bash tool timeout at 600000 ms.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (2 unless pipeline settings say otherwise, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
