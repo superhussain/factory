@@ -3075,7 +3075,17 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
     let name = format!("review-{reviewer}.md");
     let source = from_folder.join(&name);
     let target = round_folder.join(&name);
-    refuse_links(&[&folder, &from_folder, &source, &round_folder, &target])?;
+    let decision = folder.join("decision.md");
+    let floor_path = folder.join(REVIEW_FLOOR_FILE);
+    refuse_links(&[
+        &folder,
+        &from_folder,
+        &source,
+        &round_folder,
+        &target,
+        &decision,
+        &floor_path,
+    ])?;
     if !source.is_file() {
         return Err(fail(
             format!("{} is missing. Nothing was written.", source.display()),
@@ -3105,6 +3115,18 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
             6,
         ));
     }
+    let decision_text = if decision.is_file() {
+        read_file(&decision)?
+    } else {
+        String::new()
+    };
+    if FULL_REVIEW.search(&decision_text).is_some()
+        || read_review_floor(&floor_path).is_some_and(|f| f.full_review || f.unreadable)
+    {
+        return Err(refuse(
+            "a full review is on record in decision.md or review-floor.json".into(),
+        ));
+    }
     let Some((k, head)) = previous_head(&folder, n) else {
         return Err(refuse(format!(
             "no round below {n} has a review-plan.json head"
@@ -3122,12 +3144,6 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
     let since = format!("since head {head} from round-{k}/review-plan.json");
     let reason = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
         let globs = visible_globs(&project_files(home, slug)?.0)?;
-        let decision = folder.join("decision.md");
-        let decision_text = if decision.is_file() {
-            read_file(&decision)?
-        } else {
-            String::new()
-        };
         if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
             return Err(refuse(r));
         }
@@ -7430,6 +7446,62 @@ mod tests {
             assert_eq!(
                 refused(&f, "code", json!([round_1(), round_2()]), 3),
                 format!("code reviews every changed file, and 1 files changed since head {head}. Rerun code. Nothing was written.")
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn fix_round_carries_security_beside_its_plan() {
+            let (f, head) = setup("carry-fix-round");
+            fs::create_dir(f.folder.join("round-2")).unwrap();
+            fs::write(
+                f.folder.join("round-2/review-plan.json"),
+                format!("{{\"round\": 2, \"head\": \"{head}\"}}\n"),
+            )
+            .unwrap();
+            let (code, out, err, puts) = run(&f, "security", json!([round_1(), round_2()]));
+            assert_eq!(code, 0, "{err}");
+            assert_eq!(loads(&out).unwrap()["verdict"], "PASS");
+            assert!(fs::read_to_string(target(&f, "security"))
+                .unwrap()
+                .starts_with("VERDICT: PASS\n\nCarried by factory carry from round 1: "));
+            assert_eq!(puts[0]["jobs"][0]["rounds"][1]["security"], "PASS");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn full_review_heading_refuses_carry() {
+            let (f, _) = setup("carry-full-review");
+            fs::write(f.folder.join("decision.md"), "CHANGES\n\n## Full review\n").unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn floor_full_review_refuses_carry() {
+            let (f, _) = setup("carry-floor-full-review");
+            fs::write(
+                f.folder.join(REVIEW_FLOOR_FILE),
+                r#"{"tier": "medium", "full_review": true}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn unreadable_floor_refuses_carry() {
+            let (f, _) = setup("carry-unreadable-floor");
+            fs::write(f.folder.join(REVIEW_FLOOR_FILE), "not json").unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
             );
         }
 

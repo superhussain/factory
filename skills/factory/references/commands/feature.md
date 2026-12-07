@@ -86,9 +86,12 @@ feature.
    all-`pending` entry to `rounds`. Before spawning anyone, run
    `"$RUNTIME" review-plan "$SLUG/<id>" <N>` and run
    `"$RUNTIME" verdict "$SLUG/<id>" <N> <r> SKIPPED` for each reviewer `<r>` in its
-   `skipped` list. Then for ux or ui in its `run` list whose round N-1 review starts
+   `skipped` list.
+   Then for each reviewer `<r>` in its `run` list whose round N-1 review starts
    `VERDICT: PASS`, run `"$RUNTIME" carry "$SLUG/<id>" <N> <r>`. On exit 0, do not
-   spawn it. review-plan's `protected` list stays in `round-N/review-plan.json` for the
+   spawn it. On a non-zero exit, spawn it.
+   Never copy a review file or write a verdict by hand.
+   review-plan's `protected` list stays in `round-N/review-plan.json` for the
    approver. Spawn only the reviewers in its
    `run` list, from `factory-review-security`, `factory-review-ux`,
    `factory-review-ui`, and `factory-review-code`, each with the pointer to its own
