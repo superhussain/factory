@@ -299,11 +299,10 @@ patch exits non-zero, or when you need a field's meaning.
   message, at most 7200000 ms, and act on its completion notification. The person can
   then message you without stopping the work.
 - WAIT FOR ALL: a round is done only when all four `review-*.md` files exist in
-  the round folder. Record each verdict on the board as it lands, but never resume
-  the builder mid-round. Read verdicts from each file's first line: reviewers write
-  `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes `VERDICT: SKIPPED`
-  for ux and ui, and the approver writes `APPROVE`,
-  `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
+  the round folder. Never resume the builder mid-round. Read verdicts from each
+  file's first line: reviewers write `VERDICT: PASS` or `VERDICT: CHANGES`,
+  `review-plan` writes `VERDICT: SKIPPED` for ux and ui, and the approver writes
+  `APPROVE`, `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
   `round-wait` waits for all four, records each verdict and prints
   `review-<r>: <verdict> at <n>s` as each one lands, so no hand-written
   `rounds` patch is needed.
