@@ -3121,7 +3121,7 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
         String::new()
     };
     if FULL_REVIEW.search(&decision_text).is_some()
-        || read_review_floor(&floor_path).is_some_and(|f| f.full_review)
+        || read_review_floor(&floor_path).is_some_and(|f| f.full_review || f.unreadable)
     {
         return Err(refuse(
             "a full review is on record in decision.md or review-floor.json".into(),
@@ -7488,6 +7488,17 @@ mod tests {
                 r#"{"tier": "medium", "full_review": true}"#,
             )
             .unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn unreadable_floor_refuses_carry() {
+            let (f, _) = setup("carry-unreadable-floor");
+            fs::write(f.folder.join(REVIEW_FLOOR_FILE), "not json").unwrap();
             assert_eq!(
                 refused(&f, "security", json!([round_1(), round_2()]), 3),
                 "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
