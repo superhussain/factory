@@ -372,13 +372,16 @@ fn watch_run(
             let now = (io.now)();
             if now >= agent_at {
                 if let Some(list) = paseo() {
-                    agent_status = list
+                    let row = list
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .find(|a| a["id"] == id)
-                        .map_or(Value::from("missing"), |a| a["status"].clone());
-                    agent_stopped = stopped(id, &list);
+                        .find(|a| a["id"] == id);
+                    agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
+                    let background = row.is_some_and(|a| {
+                        a["backgroundWork"]["count"].as_u64().is_some_and(|n| n > 0)
+                    });
+                    agent_stopped = stopped(id, &list) && !background;
                 }
                 agent_at = now + ALIVE_SECONDS;
             }
@@ -938,6 +941,30 @@ mod tests {
                 .unwrap()
                 .starts_with("{\"event\": \"files\"")
         );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_background_work_keeps_waiting() {
+        let (home, _) = home("watch-agent-background", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let count = if clock.get() < 720.0 { 1 } else { 0 };
+            Some(json!([{"id": "a1b2c3", "status": "idle", "backgroundWork": {"count": count}}]))
+        };
+        assert!(watch_paseo(
+            &home,
+            &["--agent", "a1b2c3", "--timeout", "7080"],
+            &io,
+            &paseo
+        )
+        .unwrap()
+        .starts_with("{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 720,"));
         fs::remove_dir_all(home).unwrap();
     }
 
