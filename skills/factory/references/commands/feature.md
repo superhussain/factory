@@ -211,9 +211,10 @@ feature.
     one with `keep` set, or one whose save failed, and prints the reason instead.
     An output with a `reason` is patched as `{"note": "<reason>"}`.
     A session that will start another job after this one skips both archive-workspace
-    calls. When the workspace archive leaves this session's agent running, it archives
-    the agent too. On exit 1, a stderr line holding `agent archive failed` is patched as `{"note": "<stderr line>"}`.
-    Any other stderr line is patched as
+    calls. It prints its JSON and exits 0. A detached child archives the workspace about 3 seconds
+    later, then this session's agent if it is still running, and writes any failure to
+    `<home>/logs/archive-workspace.log`.
+    A stderr line is patched as
     `{"note": "workspace archive failed: <stderr line>"}`.
 
 **Stacked riders.** These steps apply only when the job has a stacked rider.
