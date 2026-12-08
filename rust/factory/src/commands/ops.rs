@@ -817,15 +817,21 @@ fn protected_label(store: &[Value], wks: &str) -> Result<Option<String>, String>
 
 /// How long the detached child waits, so the session records exit 0 before its workspace goes.
 const ARCHIVE_DELAY: Duration = Duration::from_secs(3);
+/// The archive log moves to `archive-workspace.log.1` once it reaches this size.
+const ARCHIVE_LOG_MAX: u64 = 1 << 20;
 
 fn archive_log(home: &Path) -> io::Result<fs::File> {
     let dir = home.join("logs");
     fs::create_dir_all(&dir)?;
+    let path = dir.join("archive-workspace.log");
+    if fs::metadata(&path).is_ok_and(|m| m.len() >= ARCHIVE_LOG_MAX) {
+        let _ = fs::rename(&path, dir.join("archive-workspace.log.1"));
+    }
     let mut options = fs::OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(dir.join("archive-workspace.log"))
+    options.open(path)
 }
 
 /// Start `archive-finish` in its own session, with its output in the archive log.
@@ -1606,5 +1612,21 @@ mod tests {
         assert_eq!(py_str(Some(&json!("-rf"))), "-rf");
         assert_eq!(py_str(Some(&json!(true))), "True");
         assert_eq!(py_str(Some(&json!(7))), "7");
+    }
+
+    #[test]
+    fn archive_log_rotates() {
+        let home = temp_dir("archive-log-rotates");
+        let log = home.join("logs/archive-workspace.log");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, vec![b'x'; ARCHIVE_LOG_MAX as usize]).unwrap();
+        archive_log(&home).unwrap();
+        let old = home.join("logs/archive-workspace.log.1");
+        assert_eq!(fs::metadata(&old).unwrap().len(), ARCHIVE_LOG_MAX);
+        assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+        fs::write(&log, "0123456789").unwrap();
+        archive_log(&home).unwrap();
+        assert_eq!(fs::metadata(&log).unwrap().len(), 10);
+        fs::remove_dir_all(home).unwrap();
     }
 }
