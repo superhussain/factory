@@ -448,6 +448,14 @@ function signalCode(signal) {
   return -(osConstants.signals[signal] ?? 0);
 }
 
+// Wait up to 15 s for a stub call log to reach n lines, so a detached child's calls land before the snapshot.
+async function settleCalls(log, n) {
+  const deadline = Date.now() + 15_000;
+  const lines = () =>
+    existsSync(log) ? readFileSync(log, "latin1").split("\n").filter(Boolean).length : 0;
+  while (lines() < n && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+}
+
 function execute(command, args, env, cwd, stdin) {
   return new Promise((done) => {
     const child = spawn(command[0], [...command.slice(1), ...args], {
@@ -537,6 +545,8 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
     }
     const start = NOW / 1000;
     const result = await execute(command, argv, env, root, c.stdin);
+    if (c.settle_paseo_calls)
+      await settleCalls(join(stubDir, "paseo.calls.jsonl"), c.settle_paseo_calls);
     const end = NOW / 1000;
     if (server) await server.close();
 
