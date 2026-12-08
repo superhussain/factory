@@ -34,3 +34,14 @@ fn skill_waits_on_notifications() {
         "Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash tool's `run_in_background`."
     ));
 }
+
+#[test]
+fn skill_waits_on_agents_and_prs() {
+    let skill = skill();
+    assert!(skill.contains(
+        "For a Paseo worker, add `--agent <agent-id>`, the id `agent record` took, so the watch also ends with `\"event\": \"agent\"` once that worker stops. Then read its file, and resume or redispatch it when the file is missing. Never loop on `paseo ls`."
+    ));
+    assert!(skill.contains(
+        "Wait for a PR with `watch \"$SLUG/<id>\" --pr`, never a loop over `gh` or `pr-state`."
+    ));
+}

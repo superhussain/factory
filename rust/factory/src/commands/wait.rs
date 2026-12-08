@@ -14,6 +14,7 @@ use crate::cli::Call;
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
+use crate::shared::consts::PASEO_ID;
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::is_link;
 use crate::shared::paseo::{paseo_ls, paseo_server};
@@ -30,7 +31,7 @@ static WAIT_ARTIFACT: Pattern = Pattern::new(
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
-    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--timeout S]";
+    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
 const WATCH_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
@@ -248,6 +249,7 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
 
 /// Run hold once when a session tag is set, then return one JSON line when every artifact has a
 /// valid first line, --timeout passes, or a file keeps an invalid non-empty first line for two reads.
+#[allow(clippy::too_many_arguments)]
 fn watch_run(
     home: &Path,
     slug: &str,
@@ -256,8 +258,10 @@ fn watch_run(
     args: &[String],
     session: bool,
     io: &Io,
+    paseo: &dyn Fn() -> Option<Value>,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
+    let mut agent: Option<&str> = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--pr" {
@@ -277,6 +281,17 @@ fn watch_run(
                 }
             }
             i += 2;
+        } else if args[i] == "--agent" {
+            match (agent, args.get(i + 1)) {
+                (None, Some(v)) if PASEO_ID.is_full(v) && !v.starts_with('-') => agent = Some(v),
+                _ => {
+                    return Err(fail(
+                        format!("--agent takes one Paseo agent id. {WATCH_USAGE}"),
+                        2,
+                    ))
+                }
+            }
+            i += 2;
         } else if WAIT_ARTIFACT.is_full(&args[i]) {
             artifacts.push(args[i].as_str());
             i += 1;
@@ -287,7 +302,7 @@ fn watch_run(
             ));
         }
     }
-    if artifacts.is_empty() && !watch_pr {
+    if artifacts.is_empty() && !watch_pr && agent.is_none() {
         return Err(fail(WATCH_USAGE, 2));
     }
     if session {
@@ -335,6 +350,7 @@ fn watch_run(
     let deadline = start + timeout.unwrap_or(WATCH_TIMEOUT) as f64;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
+    let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let bad: BTreeMap<String, String> = artifacts
@@ -352,6 +368,24 @@ fn watch_run(
                 read_at = (io.now)() + PR_STATE_INTERVAL;
             }
         }
+        if let Some(id) = agent {
+            let now = (io.now)();
+            if now >= agent_at {
+                if let Some(list) = paseo() {
+                    let row = list
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|a| a["id"] == id);
+                    agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
+                    let background = row.is_some_and(|a| {
+                        a["backgroundWork"]["count"].as_u64().is_some_and(|n| n > 0)
+                    });
+                    agent_stopped = stopped(id, &list) && !background;
+                }
+                agent_at = now + ALIVE_SECONDS;
+            }
+        }
         let event = if !artifacts.is_empty()
             && artifacts
                 .iter()
@@ -364,6 +398,8 @@ fn watch_run(
             && !matches!(reading["next"].as_str(), Some("wait" | "wait-base"))
         {
             "pr"
+        } else if agent_stopped {
+            "agent"
         } else if (io.now)() >= deadline {
             "timeout"
         } else {
@@ -386,7 +422,10 @@ fn watch_run(
             );
         }
         let elapsed = ((io.now)() - start) as i64;
-        let out = json!({"event": event, "files": files, "pr": reading, "elapsed": elapsed});
+        let mut out = json!({"event": event, "files": files, "pr": reading, "elapsed": elapsed});
+        if let Some(id) = agent {
+            out["agent"] = json!({"id": id, "status": agent_status});
+        }
         return Ok(format!("{}\n", dumps(&out, DEFAULT)));
     }
 }
@@ -411,7 +450,8 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             &call.args[0],
             &call.args[1..],
             session,
-            &io
+            &io,
+            &|| paseo_ls(&[]),
         )?
     );
     Ok(())
@@ -809,7 +849,149 @@ mod tests {
             &strings(args),
             true,
             io,
+            &|| None,
         )
+    }
+
+    fn watch_paseo(
+        home: &Path,
+        args: &[&str],
+        io: &Io,
+        paseo: &dyn Fn() -> Option<Value>,
+    ) -> Res<String> {
+        watch_run(
+            home,
+            "sample",
+            "042-sample-export",
+            "sample/042-sample-export",
+            &strings(args),
+            true,
+            io,
+            paseo,
+        )
+    }
+
+    #[test]
+    fn watch_agent_idle_ends_wait() {
+        let (home, _) = home("watch-agent-idle", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let status = if clock.get() < 720.0 {
+                "running"
+            } else {
+                "idle"
+            };
+            Some(json!([{"id": "a1b2c3", "status": status}]))
+        };
+        assert_eq!(
+            watch_paseo(&home, &["build.md", "--agent", "a1b2c3", "--timeout", "7080"], &io, &paseo).unwrap(),
+            "{\"event\": \"agent\", \"files\": {\"build.md\": null}, \"pr\": null, \"elapsed\": 720, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"idle\"}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_missing_ends_wait() {
+        let (home, _) = home("watch-agent-missing", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        assert_eq!(
+            watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| Some(json!([]))).unwrap(),
+            "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_paseo_failure_waits() {
+        let (home, _) = home("watch-agent-failure", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        assert_eq!(
+            watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| None).unwrap(),
+            "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_file_wins() {
+        let (home, folder) = home("watch-agent-file", "042-sample-export");
+        fs::write(folder.join("build.md"), "## Run 1\n").unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        let paseo = || Some(json!([{"id": "a1b2c3", "status": "idle"}]));
+        assert!(
+            watch_paseo(&home, &["build.md", "--agent", "a1b2c3"], &io, &paseo)
+                .unwrap()
+                .starts_with("{\"event\": \"files\"")
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_background_work_keeps_waiting() {
+        let (home, _) = home("watch-agent-background", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let count = if clock.get() < 720.0 { 1 } else { 0 };
+            Some(json!([{"id": "a1b2c3", "status": "idle", "backgroundWork": {"count": count}}]))
+        };
+        assert!(watch_paseo(
+            &home,
+            &["--agent", "a1b2c3", "--timeout", "7080"],
+            &io,
+            &paseo
+        )
+        .unwrap()
+        .starts_with("{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 720,"));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_rejects_bad_id() {
+        let (home, _) = home("watch-agent-rejects", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        for args in [
+            &["--agent", "-x"][..],
+            &["--agent", "a b"],
+            &["--agent"],
+            &["--agent", "a1b2c3", "--agent", "a1b2c3"],
+        ] {
+            let e = watch(&home, args, &io).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (
+                    2,
+                    format!("--agent takes one Paseo agent id. {WATCH_USAGE}\n")
+                )
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -1029,6 +1211,7 @@ mod tests {
             &strings(&["decision.md", "--timeout", "1300"]),
             false,
             &io,
+            &|| None,
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
