@@ -16,6 +16,7 @@ use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::is_link;
+use crate::shared::paseo::{paseo_ls, paseo_server};
 use crate::shared::project::{project_files, r2_target};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
 use crate::shared::pyjson::{dumps, DEFAULT};
@@ -428,6 +429,8 @@ fn round_wait_run(
     args: &[String],
     io: &Io,
     say: &dyn Fn(&str),
+    server: Option<&str>,
+    paseo: &dyn Fn() -> Option<Value>,
 ) -> Res<String> {
     if !ROUND.is_full(&args[0]) {
         return Err(fail(
@@ -474,6 +477,18 @@ fn round_wait_run(
             .collect()
     };
     let mut written = Value::Object(reviewers_of(&board_rounds()?[n - 1]));
+    let board_job = || -> Res<Value> {
+        let board = read_board(home)?;
+        Ok(board["jobs"]
+            .as_array()
+            .and_then(|jobs| jobs.iter().find(|j| j["id"] == job_id))
+            .cloned()
+            .unwrap_or(Value::Null))
+    };
+    let mut agents = match server {
+        Some(server) => paseo_reviewers(&board_job()?, n, server),
+        None => BTreeMap::new(),
+    };
     let folder = home.join("jobs").join(slug).join(job_id);
     let artifacts: Vec<String> = REVIEWERS
         .iter()
@@ -483,6 +498,7 @@ fn round_wait_run(
     let start = (io.now)();
     let deadline = start + timeout as f64;
     let mut held_at = start;
+    let mut checked_at = start;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let mut said: BTreeMap<&str, String> = BTreeMap::new();
     loop {
@@ -531,10 +547,35 @@ fn round_wait_run(
             .filter(|(a, l)| !strip(l).is_empty() && !valid.contains_key(a.as_str()))
             .map(|(a, l)| (a.clone(), l.clone()))
             .collect();
+        let pending: Vec<&str> = REVIEWERS
+            .into_iter()
+            .filter(|r| verdicts[*r] == "pending")
+            .collect();
+        let malformed = bad.iter().any(|(a, line)| bad_before.get(a) == Some(line));
+        let mut gone = false;
+        if let Some(server) = server.filter(|_| !pending.is_empty() && !malformed) {
+            let now = (io.now)();
+            if now - checked_at >= ALIVE_SECONDS && pending.iter().all(|r| agents.contains_key(r)) {
+                checked_at = now;
+                if let Some(list) = paseo() {
+                    let all_stopped = |agents: &BTreeMap<&str, String>| {
+                        pending
+                            .iter()
+                            .all(|r| agents.get(r).is_some_and(|a| stopped(a, &list)))
+                    };
+                    if all_stopped(&agents) {
+                        agents = paseo_reviewers(&board_job()?, n, server);
+                        gone = all_stopped(&agents);
+                    }
+                }
+            }
+        }
         let event = if valid.len() == names.len() {
             "round"
-        } else if bad.iter().any(|(a, line)| bad_before.get(a) == Some(line)) {
+        } else if malformed {
             "malformed"
+        } else if gone {
+            "gone"
         } else if (io.now)() >= deadline {
             "timeout"
         } else {
@@ -557,7 +598,14 @@ fn round_wait_run(
             );
         }
         let elapsed = ((io.now)() - start) as i64;
-        let out = json!({"event": event, "round": n, "verdicts": verdicts, "files": files, "elapsed": elapsed});
+        let mut out = json!({"event": event, "round": n, "verdicts": verdicts, "files": files, "elapsed": elapsed});
+        let missing: Vec<String> = pending.iter().map(|r| format!("review-{r}")).collect();
+        if event == "gone" {
+            say(&format!("stopped without a verdict: {}\n", missing.join(", ")));
+            out["gone"] = json!(pending);
+        } else if event == "timeout" {
+            say(&format!("still waiting on {}\n", missing.join(", ")));
+        }
         return Ok(format!("{}\n", dumps(&out, DEFAULT)));
     }
 }
@@ -585,7 +633,9 @@ pub fn round_wait_cmd(call: &Call) -> Res<()> {
             &call.args[0],
             &call.args[1..],
             &io,
-            &say
+            &say,
+            paseo_server().as_deref(),
+            &|| paseo_ls(&[]),
         )?
     );
     Ok(())
@@ -996,6 +1046,8 @@ mod tests {
                 &args,
                 &io,
                 &|_| {},
+                None,
+                &|| None,
             )
             .unwrap_err()
         };
@@ -1056,6 +1108,8 @@ mod tests {
             &strings(&["1", "--timeout", "7080"]),
             &io,
             &|_| {},
+            None,
+            &|| None,
         )
         .unwrap();
         assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
@@ -1108,6 +1162,8 @@ mod tests {
             &strings(&["2"]),
             &io,
             &|line| said.borrow_mut().push(line.to_string()),
+            None,
+            &|| None,
         )
         .unwrap();
         assert_eq!(
