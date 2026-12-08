@@ -62,7 +62,7 @@ and `keep` (the first `git <verb> failed:` line, else `<n> unpushed commits`, el
 first. When that follow-up cannot be queued, the pipeline skips the archive and keeps the
 workspace. Without `--check`, a set `keep` or a failed save prints `reason` as `workspace <wks> kept: <keep>`
 or `workspace <wks> kept: leftovers not saved: <error>` and archives nothing. Otherwise the
-archived JSON adds `saved`, the patch and the HEAD it applies to, or null. `archive-workspace` then exits 0 and leaves the archive to a detached `archive-finish` child, which waits 3 seconds, archives the workspace and then the session's agent if it is still running, and logs failures to `<home>/logs/archive-workspace.log`.
+archived JSON adds `saved`, the patch and the HEAD it applies to, or null. `archive-workspace` then exits 0 and leaves the archive to a detached `archive-finish` child, which waits 3 seconds, archives the workspace and then the session's agent if it is still running, and logs each failure, as a UTC timestamp, the job and the error, to `<home>/logs/archive-workspace.log`, which moves to `archive-workspace.log.1` once it reaches 1 MiB.
 Without `PASEO_AGENT_ID`, a Paseo server id or `paseo` on PATH, the command prints a skip and
 exits 0.
 

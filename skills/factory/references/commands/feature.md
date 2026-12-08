@@ -214,8 +214,9 @@ feature.
     An output with a `reason` is patched as `{"note": "<reason>"}`.
     A session that will start another job after this one skips both archive-workspace
     calls. It prints its JSON and exits 0. A detached child archives the workspace about 3 seconds
-    later, then this session's agent if it is still running, and writes any failure to
-    `<home>/logs/archive-workspace.log`.
+    later, then this session's agent if it is still running, and writes any failure, with a UTC
+    timestamp and the job, to `<home>/logs/archive-workspace.log`, which moves to
+    `archive-workspace.log.1` at 1 MiB.
     A stderr line is patched as
     `{"note": "workspace archive failed: <stderr line>"}`.
 
