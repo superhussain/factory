@@ -1632,7 +1632,9 @@ mod tests {
 
     #[test]
     fn scratch_name_refuses_paths() {
-        for n in ["", ".", "..", "../x", "a/b", "a/../b", "/etc", "a\\b", "C:x", ".hidden"] {
+        for n in [
+            "", ".", "..", "../x", "a/b", "a/../b", "/etc", "a\\b", "C:x", ".hidden",
+        ] {
             assert!(!SCRATCH_NAME.is_full(n), "{n:?}");
         }
         for n in ["capture-1", "a..b"] {
