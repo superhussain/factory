@@ -1468,6 +1468,20 @@ mod tests {
     }
 
     #[test]
+    fn round_wait_waits_while_background_work_runs() {
+        let (out, _, _) =
+            round_wait_code("round-wait-background", "paseo", "7080", "agt_code", &|t, _| {
+                let count = if t < 720.0 { 1 } else { 0 };
+                json!([{"id": "agt_code", "status": "idle", "backgroundWork": {"count": count}}])
+            });
+        assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
+        assert!(
+            out.ends_with("\"elapsed\": 720, \"gone\": [\"code\"]}\n"),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn round_wait_reports_a_verdict_that_lands_during_the_check() {
         let (out, said, _) = round_wait_code(
             "round-wait-late-verdict",
