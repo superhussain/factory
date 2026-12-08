@@ -111,7 +111,9 @@ feature.
    at 600000 ms where the runtime has no background commands. It records each
    verdict on the board. It prints `review-<r>: <verdict> at <n>s` as each
    verdict lands. Never start a second one for the same round while one runs.
-   On `timeout`, start it again. On
+   On `timeout`, start it again. On `gone`, a Paseo reviewer stopped without a
+   verdict. Dispatch each reviewer its `gone` list names again, with a fresh
+   `prompt` and `agent record`, then start `round-wait` again. On
    `malformed`, read the review file whose `files` entry is not a valid `VERDICT:`
    line, resume its agent, then run `round-wait` again.
 5. Once `round-wait` prints `round`, run `"$RUNTIME" grounding "$SLUG/<id>" <N>`.
