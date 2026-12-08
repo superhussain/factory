@@ -188,14 +188,15 @@ fn archive_workspace(f: &Fixture) -> std::process::Output {
         .unwrap()
 }
 
-fn archive_finish(f: &Fixture) -> std::process::Output {
+fn archive_finish(f: &Fixture, job: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_factory"))
         .arg("--home")
         .arg(&f.home)
         .args(["archive-finish"])
         .arg(f.bin.join("paseo"))
-        .args(["wks_0a1b", "agent-1"])
+        .args(["wks_0a1b", "agent-1", job])
         .env("PASEO_HOME", &f.paseo_home)
+        .env("FACTORY_PARITY_NOW", "0")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap()
@@ -278,7 +279,7 @@ fn archive_finish_archives_agent_left() {
     let f = setup("agent-left");
     let calls = f.tmp.join("paseo-calls");
     fake_paseo(&f.bin, &f.wt, &calls, ":", false, 0);
-    let out = archive_finish(&f);
+    let out = archive_finish(&f, "sample/042-dark-mode");
     assert!(out.status.success(), "{out:?}");
     let seen = fs::read_to_string(&calls).unwrap();
     assert!(seen.contains("archive agent-1 --force"), "{seen}");
@@ -290,14 +291,12 @@ fn archive_finish_reports_agent_archive_failure() {
     let f = setup("agent-fails");
     let calls = f.tmp.join("paseo-calls");
     fake_paseo(&f.bin, &f.wt, &calls, ":", false, 3);
-    let out = archive_finish(&f);
+    let out = archive_finish(&f, "sample/042-dark-mode");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        err.contains(
-            "workspace wks_0a1b archived, but agent archive failed: paseo archive agent-1 exit 3"
-        ),
-        "{err}"
+    assert_eq!(
+        err,
+        "1970-01-01T00:00:00Z sample/042-dark-mode workspace wks_0a1b archived, but agent archive failed: paseo archive agent-1 exit 3\n"
     );
     fs::remove_dir_all(&f.tmp).unwrap();
 }
@@ -307,14 +306,24 @@ fn archive_finish_reports_workspace_archive_failure() {
     let f = setup("workspace-fails");
     let calls = f.tmp.join("paseo-calls");
     fake_paseo(&f.bin, &f.wt, &calls, "exit 4", false, 0);
-    let out = archive_finish(&f);
+    let out = archive_finish(&f, "sample/042-dark-mode");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        err.contains("paseo workspace archive wks_0a1b exit 4"),
-        "{err}"
+    assert_eq!(
+        err,
+        "1970-01-01T00:00:00Z sample/042-dark-mode paseo workspace archive wks_0a1b exit 4\n"
     );
     let seen = fs::read_to_string(&calls).unwrap();
     assert!(!seen.contains("inspect"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_refuses_bad_job() {
+    let f = setup("bad-job");
+    let out = archive_finish(&f, "../x");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.starts_with("usage: archive-finish"), "{err}");
     fs::remove_dir_all(&f.tmp).unwrap();
 }
