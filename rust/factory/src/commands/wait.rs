@@ -37,6 +37,43 @@ const PR_STATE_INTERVAL: f64 = 30.0;
 const ROUND_WAIT_USAGE: &str = "usage: round-wait <project-slug>/<job-id> <round> [--timeout S]";
 const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 static ROUND: Pattern = Pattern::new("[1-9][0-9]*", Flags::NONE);
+const ALIVE_SECONDS: f64 = 30.0;
+
+/// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
+fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str, String> {
+    let mut out = BTreeMap::new();
+    for row in job["agents"].as_array().into_iter().flatten() {
+        let role = row["role"].as_str().and_then(|r| r.strip_prefix("review-"));
+        let Some(r) = REVIEWERS.into_iter().find(|r| Some(*r) == role) else {
+            continue;
+        };
+        if row["round"].as_u64() != Some(n as u64) {
+            continue;
+        }
+        match row["paseo"]["agent"].as_str() {
+            Some(agent) if row["via"] == "paseo" && row["paseo"]["server"] == server => {
+                out.insert(r, agent.to_string());
+            }
+            _ => {
+                out.remove(r);
+            }
+        }
+    }
+    out
+}
+
+/// True when agent is missing from a `paseo ls` list or shows idle, error or closed.
+fn stopped(agent: &str, list: &Value) -> bool {
+    match list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["id"] == agent)
+    {
+        None => true,
+        Some(a) => matches!(a["status"].as_str(), Some("idle" | "error" | "closed")),
+    }
+}
 
 /// True when line is a finished first line for artifact.
 fn wait_valid(artifact: &str, line: &str) -> bool {
