@@ -13,8 +13,8 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
-use crate::shared::consts::PASEO_ID;
 use crate::shared::conf::{fm_get, frontmatter};
+use crate::shared::consts::PASEO_ID;
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::is_link;
 use crate::shared::paseo::{paseo_ls, paseo_server};
@@ -848,6 +848,123 @@ mod tests {
             io,
             &|| None,
         )
+    }
+
+    fn watch_paseo(
+        home: &Path,
+        args: &[&str],
+        io: &Io,
+        paseo: &dyn Fn() -> Option<Value>,
+    ) -> Res<String> {
+        watch_run(
+            home,
+            "sample",
+            "042-sample-export",
+            "sample/042-sample-export",
+            &strings(args),
+            true,
+            io,
+            paseo,
+        )
+    }
+
+    #[test]
+    fn watch_agent_idle_ends_wait() {
+        let (home, _) = home("watch-agent-idle", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let status = if clock.get() < 720.0 {
+                "running"
+            } else {
+                "idle"
+            };
+            Some(json!([{"id": "a1b2c3", "status": status}]))
+        };
+        assert_eq!(
+            watch_paseo(&home, &["build.md", "--agent", "a1b2c3", "--timeout", "7080"], &io, &paseo).unwrap(),
+            "{\"event\": \"agent\", \"files\": {\"build.md\": null}, \"pr\": null, \"elapsed\": 720, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"idle\"}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_missing_ends_wait() {
+        let (home, _) = home("watch-agent-missing", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        assert_eq!(
+            watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| Some(json!([]))).unwrap(),
+            "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_paseo_failure_waits() {
+        let (home, _) = home("watch-agent-failure", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        assert_eq!(
+            watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| None).unwrap(),
+            "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_file_wins() {
+        let (home, folder) = home("watch-agent-file", "042-sample-export");
+        fs::write(folder.join("build.md"), "## Run 1\n").unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        let paseo = || Some(json!([{"id": "a1b2c3", "status": "idle"}]));
+        assert!(
+            watch_paseo(&home, &["build.md", "--agent", "a1b2c3"], &io, &paseo)
+                .unwrap()
+                .starts_with("{\"event\": \"files\"")
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_rejects_bad_id() {
+        let (home, _) = home("watch-agent-rejects", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        for args in [
+            &["--agent", "-x"][..],
+            &["--agent", "a b"],
+            &["--agent"],
+            &["--agent", "a1b2c3", "--agent", "a1b2c3"],
+        ] {
+            let e = watch(&home, args, &io).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (
+                    2,
+                    format!("--agent takes one Paseo agent id. {WATCH_USAGE}\n")
+                )
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
