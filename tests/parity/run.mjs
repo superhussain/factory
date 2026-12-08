@@ -694,6 +694,8 @@ export async function runCase(c, command, record) {
 
 // The cases that take seconds on a CI runner: each retries a conflicting write 20 times with 50-500 ms of
 // jitter. Fed last in case order, the slowest started about 11 s into its shard and ended it at about 20 s.
+// The settle_paseo_calls archive cases wait about 3 s each but sit mid-shard, so they overlap other
+// workers: the slowest CI shard took 14-19 s before they arrived and 16-17 s after. They stay out.
 export const SLOW = [
   "pipeline/batch-failed-rollback-names-riders-left",
   "pipeline/batch-backlog-412-rolls-back-riders-and-exits-5",

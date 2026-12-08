@@ -114,6 +114,18 @@
       "stubs": {}
     },
     {
+      "id": "ops/clean-usage-bare-dotdot",
+      "argv": ["--home", "{home}", "clean", "sample/001-test", "scratch", ".."],
+      "home": "ops-clean",
+      "stubs": {}
+    },
+    {
+      "id": "ops/clean-usage-absolute",
+      "argv": ["--home", "{home}", "clean", "sample/001-test", "scratch", "{home}/victim"],
+      "home": "ops-clean",
+      "stubs": {}
+    },
+    {
       "id": "ops/clean-usage-extra",
       "argv": ["--home", "{home}", "clean", "sample/001-test", "node_modules", "extra"],
       "home": "ops-clean",
