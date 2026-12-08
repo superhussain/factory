@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
+use crate::shared::consts::PASEO_ID;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::is_link;
@@ -30,7 +31,7 @@ static WAIT_ARTIFACT: Pattern = Pattern::new(
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
-    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--timeout S]";
+    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
 const WATCH_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
@@ -258,6 +259,7 @@ fn watch_run(
     io: &Io,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
+    let mut agent: Option<&str> = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--pr" {
@@ -277,6 +279,17 @@ fn watch_run(
                 }
             }
             i += 2;
+        } else if args[i] == "--agent" {
+            match (agent, args.get(i + 1)) {
+                (None, Some(v)) if PASEO_ID.is_full(v) && !v.starts_with('-') => agent = Some(v),
+                _ => {
+                    return Err(fail(
+                        format!("--agent takes one Paseo agent id. {WATCH_USAGE}"),
+                        2,
+                    ))
+                }
+            }
+            i += 2;
         } else if WAIT_ARTIFACT.is_full(&args[i]) {
             artifacts.push(args[i].as_str());
             i += 1;
@@ -287,7 +300,7 @@ fn watch_run(
             ));
         }
     }
-    if artifacts.is_empty() && !watch_pr {
+    if artifacts.is_empty() && !watch_pr && agent.is_none() {
         return Err(fail(WATCH_USAGE, 2));
     }
     if session {
