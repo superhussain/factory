@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark-mode","project":"sample","stage":"merged"}]}"#;
@@ -26,10 +26,18 @@ fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
-#[test]
-fn archive_workspace_saves_leftovers() {
-    use std::os::unix::fs::PermissionsExt;
-    let tmp = std::env::temp_dir().join(format!("factory-archive-{}", std::process::id()));
+struct Fixture {
+    tmp: PathBuf,
+    home: PathBuf,
+    wt: PathBuf,
+    paseo_home: PathBuf,
+    bin: PathBuf,
+    global: PathBuf,
+    path: String,
+}
+
+fn setup(name: &str) -> Fixture {
+    let tmp = std::env::temp_dir().join(format!("factory-archive-{name}-{}", std::process::id()));
     fs::create_dir_all(&tmp).unwrap();
     let tmp = fs::canonicalize(&tmp).unwrap();
     let global = tmp.join("gitconfig");
@@ -100,7 +108,6 @@ fn archive_workspace_saves_leftovers() {
         &global,
         &["push", "-q", "-u", "origin", "factory/042-dark-mode"],
     );
-    let head = git(&wt, &global, &["rev-parse", "HEAD"]);
     fs::write(wt.join("a.txt"), "a changed\n").unwrap();
     fs::write(wt.join("notes.txt"), "notes\n").unwrap();
     fs::create_dir(wt.join(".context")).unwrap();
@@ -116,41 +123,94 @@ fn archive_workspace_saves_leftovers() {
     .unwrap();
     let bin = tmp.join("bin");
     fs::create_dir(&bin).unwrap();
-    let paseo = bin.join("paseo");
-    let wt_text = wt.to_str().unwrap();
-    fs::write(
-        &paseo,
-        format!(
-            "#!/bin/sh\n[ \"$1\" = --home ] && shift 2\ncase \"$1 $2\" in\n\
-             \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": true}}' ;;\n\
-             \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
-             \"workspace archive\") ;;\n\
-             *) exit 1 ;;\nesac\n"
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&paseo, fs::Permissions::from_mode(0o755)).unwrap();
-
     let path = format!(
         "{}:{}",
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let out = Command::new(env!("CARGO_BIN_EXE_factory"))
+    Fixture {
+        tmp,
+        home,
+        wt,
+        paseo_home,
+        bin,
+        global,
+        path,
+    }
+}
+
+/// A fake paseo that logs every call to `calls`. `archive` is the shell body run for `workspace archive`.
+fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool, agent_code: i32) {
+    use std::os::unix::fs::PermissionsExt;
+    let paseo = bin.join("paseo");
+    let wt_text = wt.to_str().unwrap();
+    let calls = calls.to_str().unwrap();
+    fs::write(
+        &paseo,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --home ] && shift 2\necho \"$*\" >> {calls}\ncase \"$1 $2\" in\n\
+             \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}}}' ;;\n\
+             \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
+             \"workspace archive\") {archive} ;;\n\
+             \"archive \"*) exit {agent_code} ;;\n\
+             *) exit 1 ;;\nesac\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&paseo, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn wait_for(calls: &Path, needle: &str) {
+    for _ in 0..150 {
+        if fs::read_to_string(calls).is_ok_and(|t| t.contains(needle)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("no {needle:?} in {calls:?}");
+}
+
+fn archive_workspace(f: &Fixture) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_factory"))
         .arg("--home")
-        .arg(&home)
+        .arg(&f.home)
         .args(["archive-workspace", "sample/042-dark-mode"])
-        .env("PATH", path)
-        .env("PASEO_HOME", &paseo_home)
+        .env("PATH", &f.path)
+        .env("PASEO_HOME", &f.paseo_home)
         .env("PASEO_AGENT_ID", "agent-1")
-        .env("GIT_CONFIG_GLOBAL", &global)
+        .env("GIT_CONFIG_GLOBAL", &f.global)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("FACTORY_SESSION")
         .env_remove("FACTORY_ACCESS_CLIENT_ID")
         .env_remove("FACTORY_ACCESS_CLIENT_SECRET")
         .stdin(std::process::Stdio::null())
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn archive_finish(f: &Fixture) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_factory"))
+        .arg("--home")
+        .arg(&f.home)
+        .args(["archive-finish"])
+        .arg(f.bin.join("paseo"))
+        .args(["wks_0a1b", "agent-1"])
+        .env("PASEO_HOME", &f.paseo_home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn archive_workspace_saves_leftovers() {
+    let f = setup("leftovers");
+    let Fixture {
+        tmp, wt, global, ..
+    } = &f;
+    let head = git(wt, global, &["rev-parse", "HEAD"]);
+    let calls = tmp.join("paseo-calls");
+    fake_paseo(&f.bin, wt, &calls, ":", true, 0);
+    let out = archive_workspace(&f);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{out:?}");
     let line: serde_json::Value = stdout
@@ -159,7 +219,7 @@ fn archive_workspace_saves_leftovers() {
         .unwrap_or_else(|| panic!("{stdout}"));
     assert_eq!(line["archived"], "wks_0a1b", "{stdout}");
     let saved = line["saved"].as_str().unwrap();
-    let folder = format!("{}/", home.join("backups/sample/042-dark-mode").display());
+    let folder = format!("{}/", f.home.join("backups/sample/042-dark-mode").display());
     let suffix = format!(" applies to {head}");
     assert!(saved.starts_with(&folder), "{saved}");
     let patch = saved
@@ -172,23 +232,89 @@ fn archive_workspace_saves_leftovers() {
     );
     assert!(!text.contains(".context/"), "{text}");
 
+    wait_for(&calls, "workspace archive wks_0a1b");
+    assert!(f.home.join("logs/archive-workspace.log").exists());
+
     let fresh = tmp.join("fresh");
     git(
         &tmp,
-        &global,
+        global,
         &[
             "clone",
             "-q",
-            remote.to_str().unwrap(),
+            tmp.join("remote.git").to_str().unwrap(),
             fresh.to_str().unwrap(),
         ],
     );
-    git(&fresh, &global, &["checkout", "-q", &head]);
-    git(&fresh, &global, &["apply", patch]);
+    git(&fresh, global, &["checkout", "-q", &head]);
+    git(&fresh, global, &["apply", patch]);
     assert_eq!(
         fs::read_to_string(fresh.join("notes.txt")).unwrap(),
         "notes\n"
     );
 
     fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
+fn archive_workspace_exits_zero_when_archive_kills_session() {
+    let f = setup("kills");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, "kill -TERM $PPID", true, 0);
+    let out = archive_workspace(&f);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line: serde_json::Value = stdout
+        .lines()
+        .find_map(|l| serde_json::from_str(l).ok())
+        .unwrap_or_else(|| panic!("{stdout}"));
+    assert_eq!(line["archived"], "wks_0a1b", "{stdout}");
+    wait_for(&calls, "workspace archive wks_0a1b");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_archives_agent_left() {
+    let f = setup("agent-left");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", false, 0);
+    let out = archive_finish(&f);
+    assert!(out.status.success(), "{out:?}");
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(seen.contains("archive agent-1 --force"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_reports_agent_archive_failure() {
+    let f = setup("agent-fails");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", false, 3);
+    let out = archive_finish(&f);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "workspace wks_0a1b archived, but agent archive failed: paseo archive agent-1 exit 3"
+        ),
+        "{err}"
+    );
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_reports_workspace_archive_failure() {
+    let f = setup("workspace-fails");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, "exit 4", false, 0);
+    let out = archive_finish(&f);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("paseo workspace archive wks_0a1b exit 4"),
+        "{err}"
+    );
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(!seen.contains("inspect"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
 }
