@@ -1,1 +1,1 @@
-bad artifact 'notes.md'. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--timeout S]
+bad artifact 'notes.md'. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]

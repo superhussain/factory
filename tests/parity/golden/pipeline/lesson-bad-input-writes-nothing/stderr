@@ -74,11 +74,13 @@ usage:
                                             second for up to S seconds (default 60); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim
-  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--timeout S]
+  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]
                                             print one JSON line when every job file has a valid first
                                             line, one keeps an invalid first line, --pr's next leaves
-                                            wait, or S seconds pass (default 540, max 7080); runs hold
-                                            first and every 600 seconds when a session tag is set
+                                            wait, --agent's Paseo agent on this host goes idle, errors,
+                                            closes or leaves paseo ls, or S seconds pass (default 540,
+                                            max 7080); runs hold first and every 600 seconds when a
+                                            session tag is set
   factory round-wait <project-slug>/<job-id> <round> [--timeout S]
                                             block until all four review files of round N have a verdict
                                             line, write each verdict to the board's rounds entry as it
