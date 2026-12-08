@@ -1,4 +1,4 @@
-//! The ops commands: stop, clean, orphans, archive-workspace and pr-handled.
+//! The ops commands: stop, clean, orphans, archive-workspace, archive-finish and pr-handled.
 
 use std::fs;
 use std::io::{self, Write};
@@ -17,7 +17,9 @@ use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
 use crate::shared::paseo::{paseo_home, paseo_session};
-use crate::shared::proc::{capture, git, git_guard, paseo_bin, paseo_run, touches_files, which};
+use crate::shared::proc::{
+    capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
+};
 use crate::shared::project::{project_files, r2_target, read_paths};
 use crate::shared::py::{os_error, splitlines};
 use crate::shared::pyjson::{dumps, loads, DEFAULT, INDENT2};
@@ -813,6 +815,34 @@ fn protected_label(store: &[Value], wks: &str) -> Result<Option<String>, String>
         .map(String::from))
 }
 
+/// How long the detached child waits, so the session records exit 0 before its workspace goes.
+const ARCHIVE_DELAY: Duration = Duration::from_secs(3);
+
+fn archive_log(home: &Path) -> io::Result<fs::File> {
+    let dir = home.join("logs");
+    fs::create_dir_all(&dir)?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(dir.join("archive-workspace.log"))
+}
+
+/// Start `archive-finish` in its own session, with its output in the archive log.
+fn start_archive(home: &Path, bin: &str, wks: &str, agent: &str) -> io::Result<()> {
+    let log = archive_log(home)?;
+    let mut cmd = std::process::Command::new(std::env::current_exe()?);
+    cmd.arg("--home")
+        .arg(home)
+        .args(["archive-finish", bin, wks, agent])
+        .stdin(std::process::Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    crate::commands::pickup::detach(&mut cmd);
+    cmd.spawn()?;
+    Ok(())
+}
+
 pub fn archive_workspace(call: &Call) -> Res<()> {
     let flags = &call.args[1..];
     let check = flags == ["--check"];
@@ -824,8 +854,8 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let session = paseo_session();
-    if let Some(reason) = early_reason(session.is_some(), paseo_bin().map(PathBuf::from).as_deref())
-    {
+    let paseo = paseo_bin();
+    if let Some(reason) = early_reason(session.is_some(), paseo.as_deref().map(Path::new)) {
         println!(
             "{}",
             dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
@@ -1003,20 +1033,47 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         )
     );
     let _ = io::stdout().flush();
-    let (code, _) = paseo_run(&["workspace", "archive", wks]);
+    let bin = paseo.expect("early_reason refuses without paseo");
+    if let Err(e) = start_archive(&home, &bin, wks, &agent) {
+        return Err(fail(
+            format!(
+                "could not start the workspace archive: {}",
+                os_error(&e, None)
+            ),
+            1,
+        ));
+    }
+    Ok(())
+}
+
+const USAGE_ARCHIVE_FINISH: &str = "usage: archive-finish <paseo-bin> <workspace-id> <agent-id>";
+
+/// The detached half of archive-workspace: archive the workspace, then the agent if it is still live.
+pub fn archive_finish(call: &Call) -> Res<()> {
+    let [bin, wks, agent] = &call.args[..] else {
+        return Err(fail(USAGE_ARCHIVE_FINISH, 2));
+    };
+    if ![wks, agent]
+        .iter()
+        .all(|id| PASEO_ID.is_full(id) && !id.starts_with('-'))
+    {
+        return Err(fail(USAGE_ARCHIVE_FINISH, 2));
+    }
+    std::thread::sleep(ARCHIVE_DELAY);
+    let (code, _) = paseo_run_with(bin, &["workspace", "archive", wks]);
     if code != 0 {
         return Err(fail(
             format!("paseo workspace archive {wks} exit {code}"),
             1,
         ));
     }
-    let (code, out) = paseo_run(&["inspect", &agent, "--json"]);
+    let (code, out) = paseo_run_with(bin, &["inspect", agent, "--json"]);
     let archived = code == 0
         && loads(&out)
             .ok()
             .is_some_and(|v| v.get("Archived") == Some(&Value::Bool(true)));
     if !archived {
-        let (code, _) = paseo_run(&["archive", &agent, "--force"]);
+        let (code, _) = paseo_run_with(bin, &["archive", agent, "--force"]);
         if code != 0 {
             return Err(fail(
                 format!("workspace {wks} archived, but agent archive failed: paseo archive {agent} exit {code}"),
