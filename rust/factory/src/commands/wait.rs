@@ -601,7 +601,10 @@ fn round_wait_run(
         let mut out = json!({"event": event, "round": n, "verdicts": verdicts, "files": files, "elapsed": elapsed});
         let missing: Vec<String> = pending.iter().map(|r| format!("review-{r}")).collect();
         if event == "gone" {
-            say(&format!("stopped without a verdict: {}\n", missing.join(", ")));
+            say(&format!(
+                "stopped without a verdict: {}\n",
+                missing.join(", ")
+            ));
             out["gone"] = json!(pending);
         } else if event == "timeout" {
             say(&format!("still waiting on {}\n", missing.join(", ")));
@@ -1190,6 +1193,96 @@ mod tests {
             ]
         );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Round 1 of 042-sample-export with security PASS, ux and ui SKIPPED and code pending,
+    /// code recorded under via and paseo; runs round-wait with paseo as `paseo ls` and returns
+    /// its JSON line, its say lines, and how often paseo ran.
+    fn round_wait_code(
+        name: &str,
+        via: &str,
+        timeout: &str,
+        paseo: &dyn Fn(f64) -> Value,
+    ) -> (String, Vec<String>, usize) {
+        use crate::shared::http::tests::{home_for, serve};
+        let board = json!({"updated": "", "jobs": [{
+            "id": "042-sample-export", "project": "sample", "stage": "review", "round": 1,
+            "rounds": [{"security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "pending"}],
+            "agents": [{"role": "review-code", "round": 1, "via": via,
+                        "paseo": {"server": "srv_here", "agent": "agt_code"}}],
+        }]})
+        .to_string();
+        let board: &'static str = Box::leak(board.into_boxed_str());
+        let (origin, _) = serve(vec![(200, board, vec![("ETag", "\"e1\"")]); 4]);
+        let home = home_for(name, &origin);
+        let folder = home.join("jobs/sample/042-sample-export/round-1");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("review-security.md"), "VERDICT: PASS\n").unwrap();
+        fs::write(folder.join("review-ux.md"), "VERDICT: SKIPPED\n").unwrap();
+        fs::write(folder.join("review-ui.md"), "VERDICT: SKIPPED\n").unwrap();
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let said = RefCell::new(Vec::new());
+        let calls = Cell::new(0);
+        let out = round_wait_run(
+            &home,
+            "sample",
+            "042-sample-export",
+            "sample/042-sample-export",
+            &strings(&["1", "--timeout", timeout]),
+            &io,
+            &|line| said.borrow_mut().push(line.to_string()),
+            Some("srv_here"),
+            &|| {
+                calls.set(calls.get() + 1);
+                Some(paseo(clock.get()))
+            },
+        )
+        .unwrap();
+        fs::remove_dir_all(home).unwrap();
+        (out, said.into_inner(), calls.get())
+    }
+
+    #[test]
+    fn round_wait_returns_gone() {
+        let (out, said, _) = round_wait_code("round-wait-gone", "paseo", "7080", &|t| {
+            let status = if t < 240.0 { "running" } else { "idle" };
+            json!([{"id": "agt_code", "status": status}])
+        });
+        assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
+        assert!(
+            out.ends_with("\"elapsed\": 240, \"gone\": [\"code\"]}\n"),
+            "{out}"
+        );
+        assert_eq!(
+            said.last().unwrap(),
+            "stopped without a verdict: review-code\n"
+        );
+    }
+
+    #[test]
+    fn round_wait_waits_while_paseo_runs() {
+        let (out, said, calls) = round_wait_code(
+            "round-wait-running",
+            "paseo",
+            "300",
+            &|_| json!([{"id": "agt_code", "status": "running"}]),
+        );
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+        assert!(out.ends_with("\"elapsed\": 300}\n"), "{out}");
+        assert_eq!(said.last().unwrap(), "still waiting on review-code\n");
+        assert_eq!(calls, 10);
+    }
+
+    #[test]
+    fn round_wait_skips_paseo_for_native() {
+        let (out, _, calls) = round_wait_code("round-wait-native", "native", "300", &|_| json!([]));
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+        assert_eq!(calls, 0);
     }
 
     #[cfg(unix)]
