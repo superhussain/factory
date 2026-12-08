@@ -249,6 +249,7 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
 
 /// Run hold once when a session tag is set, then return one JSON line when every artifact has a
 /// valid first line, --timeout passes, or a file keeps an invalid non-empty first line for two reads.
+#[allow(clippy::too_many_arguments)]
 fn watch_run(
     home: &Path,
     slug: &str,
@@ -257,6 +258,7 @@ fn watch_run(
     args: &[String],
     session: bool,
     io: &Io,
+    paseo: &dyn Fn() -> Option<Value>,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
     let mut agent: Option<&str> = None;
@@ -348,6 +350,7 @@ fn watch_run(
     let deadline = start + timeout.unwrap_or(WATCH_TIMEOUT) as f64;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
+    let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let bad: BTreeMap<String, String> = artifacts
@@ -365,6 +368,21 @@ fn watch_run(
                 read_at = (io.now)() + PR_STATE_INTERVAL;
             }
         }
+        if let Some(id) = agent {
+            let now = (io.now)();
+            if now >= agent_at {
+                if let Some(list) = paseo() {
+                    agent_status = list
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|a| a["id"] == id)
+                        .map_or(Value::from("missing"), |a| a["status"].clone());
+                    agent_stopped = stopped(id, &list);
+                }
+                agent_at = now + ALIVE_SECONDS;
+            }
+        }
         let event = if !artifacts.is_empty()
             && artifacts
                 .iter()
@@ -377,6 +395,8 @@ fn watch_run(
             && !matches!(reading["next"].as_str(), Some("wait" | "wait-base"))
         {
             "pr"
+        } else if agent_stopped {
+            "agent"
         } else if (io.now)() >= deadline {
             "timeout"
         } else {
@@ -399,7 +419,10 @@ fn watch_run(
             );
         }
         let elapsed = ((io.now)() - start) as i64;
-        let out = json!({"event": event, "files": files, "pr": reading, "elapsed": elapsed});
+        let mut out = json!({"event": event, "files": files, "pr": reading, "elapsed": elapsed});
+        if let Some(id) = agent {
+            out["agent"] = json!({"id": id, "status": agent_status});
+        }
         return Ok(format!("{}\n", dumps(&out, DEFAULT)));
     }
 }
@@ -424,7 +447,8 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             &call.args[0],
             &call.args[1..],
             session,
-            &io
+            &io,
+            &|| paseo_ls(&[]),
         )?
     );
     Ok(())
@@ -822,6 +846,7 @@ mod tests {
             &strings(args),
             true,
             io,
+            &|| None,
         )
     }
 
@@ -1042,6 +1067,7 @@ mod tests {
             &strings(&["decision.md", "--timeout", "1300"]),
             false,
             &io,
+            &|| None,
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
