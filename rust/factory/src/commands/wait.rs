@@ -64,17 +64,20 @@ fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str
     out
 }
 
-/// True when agent is missing from a `paseo ls` list or shows idle, error or closed.
-fn stopped(agent: &str, list: &Value) -> bool {
-    match list
-        .as_array()
+/// The row for agent in a `paseo ls` list.
+fn paseo_row<'a>(agent: &str, list: &'a Value) -> Option<&'a Value> {
+    list.as_array()
         .into_iter()
         .flatten()
         .find(|a| a["id"] == agent)
-    {
-        None => true,
-        Some(a) => matches!(a["status"].as_str(), Some("idle" | "error" | "closed")),
-    }
+}
+
+/// True when an agent row is missing, or shows idle, error or closed with no background work.
+fn stopped(row: Option<&Value>) -> bool {
+    row.is_none_or(|a| {
+        matches!(a["status"].as_str(), Some("idle" | "error" | "closed"))
+            && !a["backgroundWork"]["count"].as_u64().is_some_and(|n| n > 0)
+    })
 }
 
 /// True when line is a finished first line for artifact.
@@ -372,16 +375,9 @@ fn watch_run(
             let now = (io.now)();
             if now >= agent_at {
                 if let Some(list) = paseo() {
-                    let row = list
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|a| a["id"] == id);
+                    let row = paseo_row(id, &list);
                     agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
-                    let background = row.is_some_and(|a| {
-                        a["backgroundWork"]["count"].as_u64().is_some_and(|n| n > 0)
-                    });
-                    agent_stopped = stopped(id, &list) && !background;
+                    agent_stopped = stopped(row);
                 }
                 agent_at = now + ALIVE_SECONDS;
             }
@@ -603,7 +599,7 @@ fn round_wait_run(
                     let all_stopped = |agents: &BTreeMap<&str, String>| {
                         pending
                             .iter()
-                            .all(|r| agents.get(r).is_some_and(|a| stopped(a, &list)))
+                            .all(|r| agents.get(r).is_some_and(|a| stopped(paseo_row(a, &list))))
                     };
                     if all_stopped(&agents) {
                         let fresh = paseo_reviewers(&board_job()?, n, server);
@@ -1469,11 +1465,16 @@ mod tests {
 
     #[test]
     fn round_wait_waits_while_background_work_runs() {
-        let (out, _, _) =
-            round_wait_code("round-wait-background", "paseo", "7080", "agt_code", &|t, _| {
+        let (out, _, _) = round_wait_code(
+            "round-wait-background",
+            "paseo",
+            "7080",
+            "agt_code",
+            &|t, _| {
                 let count = if t < 720.0 { 1 } else { 0 };
                 json!([{"id": "agt_code", "status": "idle", "backgroundWork": {"count": count}}])
-            });
+            },
+        );
         assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
         assert!(
             out.ends_with("\"elapsed\": 720, \"gone\": [\"code\"]}\n"),
