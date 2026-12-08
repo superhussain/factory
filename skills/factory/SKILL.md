@@ -267,7 +267,10 @@ patch exits non-zero, or when you need a field's meaning.
   read the agent's file. While an agent runs and nothing else can move, start
   `"$RUNTIME" watch "$SLUG/<id>" <artifact>... --timeout 7080` once, with the Bash
   tool's `run_in_background` and its timeout at 7200000 ms. Run one watch per
-  stage, never a second while one runs. With a session tag it holds the claim first and every 600 seconds;
+  stage, never a second while one runs. For a Paseo worker, add `--agent <agent-id>`,
+  the id `agent record` took, so the watch also ends with `"event": "agent"` once
+  that worker stops. Then read its file, and resume or redispatch it when the file
+  is missing. Never loop on `paseo ls`. With a session tag it holds the claim first and every 600 seconds;
   without one it only reads. It prints one JSON line when every file has a
   valid first line, after its `--timeout` with `"event": "timeout"`, or with
   `"event": "malformed"` once a file keeps an invalid first line for two checks;
@@ -290,7 +293,8 @@ patch exits non-zero, or when you need a field's meaning.
 - Never start a command with `sleep`. The harness denies it, and each denial costs a
   turn. Wait for a job file with `watch`, for a review round with `round-wait`, and
   for a test run or log with the Bash tool's `run_in_background` and its completion
-  notification. Run `cargo test --locked` in the background, never
+  notification. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a loop over
+  `gh` or `pr-state`. Run `cargo test --locked` in the background, never
   `sleep 90; tail test.log`. Read a background task's output once, after its
   completion notification. Never call `TaskOutput`, tail its output file or loop on
   `date` while it runs.
