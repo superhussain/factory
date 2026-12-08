@@ -125,8 +125,9 @@ round-1/review-plan.json.` The approver checks that head against the plan. A ref
 writes nothing, and the orchestrator reruns that reviewer.
 
 A full review is on record when decision.md has a `## Full review` heading or
-`review-floor.json` has `full_review` true or cannot be read. Then every carry is
-refused and every reviewer reruns.
+`review-floor.json` has `full_review` true, or exists but is unreadable or invalid:
+not JSON, a `tier` other than low, medium or high, or no boolean `full_review`.
+Then every carry is refused and every reviewer reruns.
 
 ## Review citation check
 
