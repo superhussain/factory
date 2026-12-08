@@ -20,7 +20,7 @@ use crate::shared::paseo::{paseo_home, paseo_session};
 use crate::shared::proc::{
     capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
 };
-use crate::shared::project::{project_files, r2_target, read_paths};
+use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{os_error, splitlines};
 use crate::shared::pyjson::{dumps, loads, DEFAULT, INDENT2};
 use crate::shared::pyre::{Flags, Pattern};
@@ -829,12 +829,12 @@ fn archive_log(home: &Path) -> io::Result<fs::File> {
 }
 
 /// Start `archive-finish` in its own session, with its output in the archive log.
-fn start_archive(home: &Path, bin: &str, wks: &str, agent: &str) -> io::Result<()> {
+fn start_archive(home: &Path, bin: &str, wks: &str, agent: &str, job: &str) -> io::Result<()> {
     let log = archive_log(home)?;
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.arg("--home")
         .arg(home)
-        .args(["archive-finish", bin, wks, agent])
+        .args(["archive-finish", bin, wks, agent, job])
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -1038,7 +1038,8 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         )
     );
     let _ = io::stdout().flush();
-    if let Err(e) = start_archive(&home, &bin, wks, &agent) {
+    let job = format!("{slug}/{job_id}");
+    if let Err(e) = start_archive(&home, &bin, wks, &agent, &job) {
         return Err(fail(
             format!(
                 "could not start the workspace archive: {}",
@@ -1050,26 +1051,31 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
     Ok(())
 }
 
-const USAGE_ARCHIVE_FINISH: &str = "usage: archive-finish <paseo-bin> <workspace-id> <agent-id>";
+const USAGE_ARCHIVE_FINISH: &str =
+    "usage: archive-finish <paseo-bin> <workspace-id> <agent-id> <project-slug>/<job-id>";
 
 /// The detached half of archive-workspace: archive the workspace, then the agent if it is still live.
 pub fn archive_finish(call: &Call) -> Res<()> {
-    let [bin, wks, agent] = &call.args[..] else {
+    let [bin, wks, agent, job] = &call.args[..] else {
         return Err(fail(USAGE_ARCHIVE_FINISH, 2));
     };
     if ![wks, agent]
         .iter()
         .all(|id| PASEO_ID.is_full(id) && !id.starts_with('-'))
+        || !job
+            .split_once('/')
+            .is_some_and(|(slug, job_id)| valid_job_target(slug, job_id))
     {
         return Err(fail(USAGE_ARCHIVE_FINISH, 2));
     }
+    finish(bin, wks, agent).map_err(|msg| fail(format!("{} {job} {msg}", now()), 1))
+}
+
+fn finish(bin: &str, wks: &str, agent: &str) -> Result<(), String> {
     std::thread::sleep(ARCHIVE_DELAY);
     let (code, _) = paseo_run_with(bin, &["workspace", "archive", wks]);
     if code != 0 {
-        return Err(fail(
-            format!("paseo workspace archive {wks} exit {code}"),
-            1,
-        ));
+        return Err(format!("paseo workspace archive {wks} exit {code}"));
     }
     let (code, out) = paseo_run_with(bin, &["inspect", agent, "--json"]);
     let archived = code == 0
@@ -1079,9 +1085,8 @@ pub fn archive_finish(call: &Call) -> Res<()> {
     if !archived {
         let (code, _) = paseo_run_with(bin, &["archive", agent, "--force"]);
         if code != 0 {
-            return Err(fail(
-                format!("workspace {wks} archived, but agent archive failed: paseo archive {agent} exit {code}"),
-                1,
+            return Err(format!(
+                "workspace {wks} archived, but agent archive failed: paseo archive {agent} exit {code}"
             ));
         }
     }
