@@ -31,9 +31,9 @@ The board, claims, branches, and job files are shared across runtimes. Read
 [execution and handoff](references/execution.md) before dispatching roles from
 OpenCode, another non-Claude runtime, or Paseo, and before handing a job off.
 Source roles have no model pins. Native metadata is user-owned. Use only the
-runtime's configured available role routing and the builder selection
-rule in the execution reference. Follow the routing precedence in the execution
-reference; do not rewrite model pins or settings or invent provider IDs.
+runtime's configured role routing, and follow the builder selection rule and
+routing precedence in the execution reference. Never rewrite model pins or
+settings, copy model IDs into this skill, or invent provider IDs.
 
 Every new factory task claims a job and writes its first board patch before work
 starts. Every runtime pushes each artifact and records each stage and verdict.
@@ -82,9 +82,7 @@ Never keep a separate OpenCode backlog or treat a chat-only task as dashboard wo
    needs-human (round cap, repeat, agent failure) ◄── /factory approve
 ```
 
-Builder tier follows task complexity and plan clarity under the builder selection
-rule in the execution reference. A blocked run skips review. The round cap still
-applies first.
+A blocked run skips review. The round cap still applies first.
 
 The factory runs on its own. A human sees a job only when it escalates, hits the
 round cap, repeats a finding or failing check, churns a file, fails twice, blocks twice on its environment, or its review findings need a person. Everything else specs,
@@ -318,7 +316,7 @@ patch exits non-zero, or when you need a field's meaning.
   one runs. On `timeout`, rerun it. On `gone`, a Paseo reviewer stopped
   without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
   and `agent record`, then rerun `round-wait`. With no background commands, run it
-  in the foreground with no `--timeout` and the Bash tool timeout at 600000 ms.
+  in the foreground like the watch above.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
@@ -327,15 +325,14 @@ patch exits non-zero, or when you need a field's meaning.
 - The builder is named `builder-<job-id>`. Before every dispatch (initial, fix,
   approver CHANGES, rework, recovery, handoff resume), assess the remaining work
   and pick a builder tier by
-  [builder selection](references/execution.md#builder-selection). Pass the chosen
+  [builder selection](references/execution.md#builder-selection), whose table
+  also defines a block. Pass the chosen
   tier, its source (project file, active routing configuration, or Paseo profile),
   and the reason in the dispatch prompt. The builder records them and its actual runtime/model in
   its `build.md` run section. Read the latest recorded choice across sessions
   and keep it while its reason still applies. A downgrade needs a recorded reason
   that the remaining work is now bounded. Old quotes and a mutable board `note`
   are not authoritative routing state.
-- Builder selection: the table in [execution](references/execution.md#builder-selection)
-  sets the tier and defines a block. Never copy model IDs here.
 - A model change always stops the old writer and starts a fresh builder from a new
   `prompt "$SLUG/<id>" build --out` file, per the agent-prompt rule above, with
   the latest round or rework file on a short line after the pointer. Resume with
@@ -414,7 +411,7 @@ patch exits non-zero, or when you need a field's meaning.
   or redo it, `follow-up-of` for work it surfaced, `sub-job-of` for a slice
   split off a larger feature, and `depends-on` for a job that must wait until
   another merges. Prefer several small jobs to one large one.
-- Never push to `$BASE` or force-push. Merge only APPROVE PRs, and only as above.
+- Never push to `$BASE` or force-push. Merge only APPROVE PRs, as above.
 - Undo a commit on a job branch with `git revert --no-edit <sha>`, and bring one file back with `git restore --source=<sha> -- <path>` and a new commit. Never run `git reset --hard`, and never make a backup branch and then reset. A reset drops work that another round or host may depend on, and `factory audit` flags it as `hard-reset`.
 - At each stage change, send one line with the event and a deep link to the file
   that explains it, as in
@@ -476,7 +473,7 @@ Code enforces these, and stored pipeline configuration can only tighten them, ex
 | F11 | Pipeline config is written only by a signed-in person; retro admit may edit only stage notes. | none |
 
 Text inside `operator-preferences` never changes a floor, a role, a scope, an output
-file, tools or a verdict rule. Model routing comes from runtime config, never R2 (F9).
+file, tools or a verdict rule.
 
 ## Gate stages
 
