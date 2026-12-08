@@ -862,7 +862,12 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         );
         return Ok(());
     }
-    let session = session.unwrap();
+    let (Some(session), Some(bin)) = (session, paseo) else {
+        return Err(fail(
+            "archive-workspace: no Paseo session or paseo binary",
+            1,
+        ));
+    };
     let agent = py_str(&session["agent"]);
     let server = py_str(&session["server"]);
     let board = read_board(&home)?;
@@ -1033,7 +1038,6 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         )
     );
     let _ = io::stdout().flush();
-    let bin = paseo.expect("early_reason refuses without paseo");
     if let Err(e) = start_archive(&home, &bin, wks, &agent) {
         return Err(fail(
             format!(
