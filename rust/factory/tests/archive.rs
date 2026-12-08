@@ -237,7 +237,7 @@ fn archive_workspace_saves_leftovers() {
 
     let fresh = tmp.join("fresh");
     git(
-        &tmp,
+        tmp,
         global,
         &[
             "clone",
@@ -253,7 +253,7 @@ fn archive_workspace_saves_leftovers() {
         "notes\n"
     );
 
-    fs::remove_dir_all(&tmp).unwrap();
+    fs::remove_dir_all(tmp).unwrap();
 }
 
 #[test]
