@@ -281,8 +281,8 @@ patch exits non-zero, or when you need a field's meaning.
   with `until` or `while` loops, `sleep`, file mtimes, quiet windows, Monitor or a
   task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
-  report, not the end of the run. While any agent or background command is still
-  running, wait for it instead of ending the run. The run ends only at a real
+  report, not the end of the run. While any agent or background command still
+  runs, wait for it. The run ends only at a real
   stop: the job is at `needs-human`, `merged` or `closed`, its PR waits at
   `pr-open` for a person, nothing can move without the user, or the session
   rotated at a batch boundary as
@@ -296,50 +296,52 @@ patch exits non-zero, or when you need a field's meaning.
   `date` while it runs.
 - Run any command that loops over several jobs, or blocks on CI or a merge, with the
   Bash tool's `run_in_background`. Set its timeout to a deadline you state in the same
-  message, at most 7200000 ms, and act on its completion notification. The person can
-  then message you without stopping the work.
+  message, at most 7200000 ms, and act on its completion notification, so the person
+  can still message you.
 - WAIT FOR ALL: a round is done only when its four `review-*.md` files exist.
-  Never resume the builder mid-round. Read verdicts from each
-  file's first line: reviewers write `VERDICT: PASS` or `VERDICT: CHANGES`,
-  `review-plan` writes `VERDICT: SKIPPED` for ux and ui, and the approver writes
-  `APPROVE`, `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
+  Never resume the builder mid-round. Verdicts sit on each file's first line:
+  reviewers write `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes
+  `VERDICT: SKIPPED` for ux and ui, and the approver writes `APPROVE`,
+  `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
   `round-wait` waits for all four, records each verdict and prints
-  `review-<r>: <verdict> at <n>s` as each lands, so no `rounds` patch is
-  needed. Never copy a review file or write a reviewer verdict with `board`.
-  `carry` keeps an unchanged PASS. Start
+  `review-<r>: <verdict> at <n>s` as it lands, so no `rounds` patch is needed.
+  Never copy a review file or write a reviewer verdict with `board`. `carry`
+  keeps an unchanged PASS. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
   Bash tool's `run_in_background` and its timeout at 7200000 ms, and act on its
   completion notification. It holds the claim first and every 600 seconds. Never
   run it in a shell loop. Never start a second `round-wait` for a round while
-  one runs. On `timeout`, start it again. With no background commands, run it in
-  the foreground with no `--timeout` and the Bash tool timeout at 600000 ms.
-- Max `$PIPELINE.review_rounds` review rounds per build cycle (2 unless pipeline settings say otherwise, at most 5). If
+  one runs. On `timeout`, rerun it. On `gone`, a Paseo reviewer stopped
+  without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
+  and `agent record`, then rerun `round-wait`. With no background commands, run it
+  in the foreground with no `--timeout` and the Bash tool timeout at 600000 ms.
+- Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
   rounds since the latest rework.
-- Repeat stop: the same reviewer `Signature:` in any two rounds, or the same pre-review check failing deterministically in any two rounds, or the same file changed in three consecutive fix rounds, sends the job to `needs-human` as loop steps 4 and 5 describe, even below the round cap. Pre-review retries only a transient failure, once.
+- Repeat stop: the same reviewer `Signature:` or the same pre-review check failing deterministically in any two rounds, or the same file changed in three consecutive fix rounds, sends the job to `needs-human` as loop steps 4 and 5 describe, even below the round cap. Pre-review retries only a transient failure, once.
 - The builder is named `builder-<job-id>`. Before every dispatch (initial, fix,
   approver CHANGES, rework, recovery, handoff resume), assess the remaining work
   and pick a builder tier by
   [builder selection](references/execution.md#builder-selection). Pass the chosen
   tier, its source (project file, active routing configuration, or Paseo profile),
-  and the reason in the dispatch prompt. The builder records them with its actual runtime/model in
-  its own `build.md` run section. Read the latest recorded choice across sessions
+  and the reason in the dispatch prompt. The builder records them and its actual runtime/model in
+  its `build.md` run section. Read the latest recorded choice across sessions
   and keep it while its reason still applies. A downgrade needs a recorded reason
   that the remaining work is now bounded. Old quotes and a mutable board `note`
   are not authoritative routing state.
-- Builder selection: pick the tier from the table in [execution](references/execution.md#builder-selection),
-  which also defines a block. Never copy model IDs here.
+- Builder selection: the table in [execution](references/execution.md#builder-selection)
+  sets the tier and defines a block. Never copy model IDs here.
 - A model change always stops the old writer and starts a fresh builder from a new
   `prompt "$SLUG/<id>" build --out` file, per the agent-prompt rule above, with
   the latest round or rework file on a short line after the pointer. Resume with
   SendMessage (or the runtime's prompt tool) only when the model need not
   change. If the old builder is unreachable, a fresh agent reading the same files
-  is equivalent. Keep `note` model-neutral: patch it with the reason for the tier,
-  not a fixed model name.
+  is equivalent. Keep `note` model-neutral: give the tier's reason, not a
+  model name.
 - After every build stage (first build, each fix round, each rework), push the
   branch with `git -C "$WT" push -u origin factory/<id>`, so another device can pick
-  the job up. A rejected push means another device moved the branch, so move the job
+  the job up. A rejected push means another device moved the branch; move the job
   to `needs-human` with that reason.
 - Shipping opens a PR, and an APPROVE PR merges without waiting for a human. Push
   once more with `git -C "$REPO_PATH" push -u origin factory/<id>`, then open a PR

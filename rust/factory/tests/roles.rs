@@ -866,6 +866,12 @@ fn round_wait_is_called_once_per_round() {
         &feature_md,
         "Never start a second one for the same round while one runs.",
     );
+    for text in [&skill_md, &feature_md] {
+        has(
+            text,
+            "On `gone`, a Paseo reviewer stopped without a verdict.",
+        );
+    }
 }
 
 #[test]

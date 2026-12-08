@@ -16,6 +16,7 @@ use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::is_link;
+use crate::shared::paseo::{paseo_ls, paseo_server};
 use crate::shared::project::{project_files, r2_target};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
 use crate::shared::pyjson::{dumps, DEFAULT};
@@ -37,6 +38,43 @@ const PR_STATE_INTERVAL: f64 = 30.0;
 const ROUND_WAIT_USAGE: &str = "usage: round-wait <project-slug>/<job-id> <round> [--timeout S]";
 const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 static ROUND: Pattern = Pattern::new("[1-9][0-9]*", Flags::NONE);
+const ALIVE_SECONDS: f64 = 30.0;
+
+/// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
+fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str, String> {
+    let mut out = BTreeMap::new();
+    for row in job["agents"].as_array().into_iter().flatten() {
+        let role = row["role"].as_str().and_then(|r| r.strip_prefix("review-"));
+        let Some(r) = REVIEWERS.into_iter().find(|r| Some(*r) == role) else {
+            continue;
+        };
+        if row["round"].as_u64() != Some(n as u64) {
+            continue;
+        }
+        match row["paseo"]["agent"].as_str() {
+            Some(agent) if row["via"] == "paseo" && row["paseo"]["server"] == server => {
+                out.insert(r, agent.to_string());
+            }
+            _ => {
+                out.remove(r);
+            }
+        }
+    }
+    out
+}
+
+/// True when agent is missing from a `paseo ls` list or shows idle, error or closed.
+fn stopped(agent: &str, list: &Value) -> bool {
+    match list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["id"] == agent)
+    {
+        None => true,
+        Some(a) => matches!(a["status"].as_str(), Some("idle" | "error" | "closed")),
+    }
+}
 
 /// True when line is a finished first line for artifact.
 fn wait_valid(artifact: &str, line: &str) -> bool {
@@ -381,8 +419,10 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
 
 /// Run hold first and every 600 seconds while waiting until all four review files of round N have a valid first line, writing the
 /// board's rounds entry each time its verdicts change, and return one JSON line. A file that keeps an
-/// invalid non-empty first line for two reads, or --timeout passing, also ends it.
+/// invalid non-empty first line for two reads, every pending reviewer's Paseo worker on server
+/// stopping, or --timeout passing, also ends it.
 /// It also calls say with one line each time a reviewer's valid verdict first appears or changes.
+#[allow(clippy::too_many_arguments)]
 fn round_wait_run(
     home: &Path,
     slug: &str,
@@ -391,6 +431,8 @@ fn round_wait_run(
     args: &[String],
     io: &Io,
     say: &dyn Fn(&str),
+    server: Option<&str>,
+    paseo: &dyn Fn() -> Option<Value>,
 ) -> Res<String> {
     if !ROUND.is_full(&args[0]) {
         return Err(fail(
@@ -437,6 +479,18 @@ fn round_wait_run(
             .collect()
     };
     let mut written = Value::Object(reviewers_of(&board_rounds()?[n - 1]));
+    let board_job = || -> Res<Value> {
+        let board = read_board(home)?;
+        Ok(board["jobs"]
+            .as_array()
+            .and_then(|jobs| jobs.iter().find(|j| j["id"] == job_id))
+            .cloned()
+            .unwrap_or(Value::Null))
+    };
+    let mut agents = match server {
+        Some(server) => paseo_reviewers(&board_job()?, n, server),
+        None => BTreeMap::new(),
+    };
     let folder = home.join("jobs").join(slug).join(job_id);
     let artifacts: Vec<String> = REVIEWERS
         .iter()
@@ -446,6 +500,7 @@ fn round_wait_run(
     let start = (io.now)();
     let deadline = start + timeout as f64;
     let mut held_at = start;
+    let mut checked_at = start;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let mut said: BTreeMap<&str, String> = BTreeMap::new();
     loop {
@@ -494,10 +549,38 @@ fn round_wait_run(
             .filter(|(a, l)| !strip(l).is_empty() && !valid.contains_key(a.as_str()))
             .map(|(a, l)| (a.clone(), l.clone()))
             .collect();
+        let pending: Vec<&str> = REVIEWERS
+            .into_iter()
+            .filter(|r| verdicts[*r] == "pending")
+            .collect();
+        let malformed = bad.iter().any(|(a, line)| bad_before.get(a) == Some(line));
+        let mut gone = false;
+        if let Some(server) = server.filter(|_| !pending.is_empty() && !malformed) {
+            let now = (io.now)();
+            if now - checked_at >= ALIVE_SECONDS && pending.iter().all(|r| agents.contains_key(r)) {
+                checked_at = now;
+                if let Some(list) = paseo() {
+                    let all_stopped = |agents: &BTreeMap<&str, String>| {
+                        pending
+                            .iter()
+                            .all(|r| agents.get(r).is_some_and(|a| stopped(a, &list)))
+                    };
+                    if all_stopped(&agents) {
+                        let fresh = paseo_reviewers(&board_job()?, n, server);
+                        gone = pending.iter().all(|r| fresh.get(r) == agents.get(r))
+                            && all_stopped(&fresh)
+                            && job_file_lines(&folder, &names)? == lines;
+                        agents = fresh;
+                    }
+                }
+            }
+        }
         let event = if valid.len() == names.len() {
             "round"
-        } else if bad.iter().any(|(a, line)| bad_before.get(a) == Some(line)) {
+        } else if malformed {
             "malformed"
+        } else if gone {
+            "gone"
         } else if (io.now)() >= deadline {
             "timeout"
         } else {
@@ -520,7 +603,17 @@ fn round_wait_run(
             );
         }
         let elapsed = ((io.now)() - start) as i64;
-        let out = json!({"event": event, "round": n, "verdicts": verdicts, "files": files, "elapsed": elapsed});
+        let mut out = json!({"event": event, "round": n, "verdicts": verdicts, "files": files, "elapsed": elapsed});
+        let missing: Vec<String> = pending.iter().map(|r| format!("review-{r}")).collect();
+        if event == "gone" {
+            say(&format!(
+                "stopped without a verdict: {}\n",
+                missing.join(", ")
+            ));
+            out["gone"] = json!(pending);
+        } else if event == "timeout" {
+            say(&format!("still waiting on {}\n", missing.join(", ")));
+        }
         return Ok(format!("{}\n", dumps(&out, DEFAULT)));
     }
 }
@@ -548,7 +641,9 @@ pub fn round_wait_cmd(call: &Call) -> Res<()> {
             &call.args[0],
             &call.args[1..],
             &io,
-            &say
+            &say,
+            paseo_server().as_deref(),
+            &|| paseo_ls(&[]),
         )?
     );
     Ok(())
@@ -959,6 +1054,8 @@ mod tests {
                 &args,
                 &io,
                 &|_| {},
+                None,
+                &|| None,
             )
             .unwrap_err()
         };
@@ -1019,6 +1116,8 @@ mod tests {
             &strings(&["1", "--timeout", "7080"]),
             &io,
             &|_| {},
+            None,
+            &|| None,
         )
         .unwrap();
         assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
@@ -1071,6 +1170,8 @@ mod tests {
             &strings(&["2"]),
             &io,
             &|line| said.borrow_mut().push(line.to_string()),
+            None,
+            &|| None,
         )
         .unwrap();
         assert_eq!(
@@ -1097,6 +1198,152 @@ mod tests {
             ]
         );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Round 1 of 042-sample-export with security PASS, ux and ui SKIPPED and code pending,
+    /// code recorded under via and paseo as agt_code, then as later from the third board read;
+    /// runs round-wait with paseo as `paseo ls` given the clock and round folder, and returns
+    /// its JSON line, its say lines, and how often paseo ran.
+    fn round_wait_code(
+        name: &str,
+        via: &str,
+        timeout: &str,
+        later: &str,
+        paseo: &dyn Fn(f64, &Path) -> Value,
+    ) -> (String, Vec<String>, usize) {
+        use crate::shared::http::tests::{home_for, serve};
+        let board = |agent: &str| -> &'static str {
+            let board = json!({"updated": "", "jobs": [{
+                "id": "042-sample-export", "project": "sample", "stage": "review", "round": 1,
+                "rounds": [{"security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "pending"}],
+                "agents": [{"role": "review-code", "round": 1, "via": via,
+                            "paseo": {"server": "srv_here", "agent": agent}}],
+            }]})
+            .to_string();
+            Box::leak(board.into_boxed_str())
+        };
+        let (first, rest) = (board("agt_code"), board(later));
+        let replies = (0..12)
+            .map(|i| {
+                (
+                    200,
+                    if i < 2 { first } else { rest },
+                    vec![("ETag", "\"e1\"")],
+                )
+            })
+            .collect();
+        let (origin, _) = serve(replies);
+        let home = home_for(name, &origin);
+        let folder = home.join("jobs/sample/042-sample-export/round-1");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("review-security.md"), "VERDICT: PASS\n").unwrap();
+        fs::write(folder.join("review-ux.md"), "VERDICT: SKIPPED\n").unwrap();
+        fs::write(folder.join("review-ui.md"), "VERDICT: SKIPPED\n").unwrap();
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let said = RefCell::new(Vec::new());
+        let calls = Cell::new(0);
+        let out = round_wait_run(
+            &home,
+            "sample",
+            "042-sample-export",
+            "sample/042-sample-export",
+            &strings(&["1", "--timeout", timeout]),
+            &io,
+            &|line| said.borrow_mut().push(line.to_string()),
+            Some("srv_here"),
+            &|| {
+                calls.set(calls.get() + 1);
+                Some(paseo(clock.get(), &folder))
+            },
+        )
+        .unwrap();
+        fs::remove_dir_all(home).unwrap();
+        (out, said.into_inner(), calls.get())
+    }
+
+    #[test]
+    fn round_wait_returns_gone() {
+        let (out, said, _) =
+            round_wait_code("round-wait-gone", "paseo", "7080", "agt_code", &|t, _| {
+                let status = if t < 240.0 { "running" } else { "idle" };
+                json!([{"id": "agt_code", "status": status}])
+            });
+        assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
+        assert!(
+            out.ends_with("\"elapsed\": 240, \"gone\": [\"code\"]}\n"),
+            "{out}"
+        );
+        assert_eq!(
+            said.last().unwrap(),
+            "stopped without a verdict: review-code\n"
+        );
+    }
+
+    #[test]
+    fn round_wait_reports_a_verdict_that_lands_during_the_check() {
+        let (out, said, _) = round_wait_code(
+            "round-wait-late-verdict",
+            "paseo",
+            "7080",
+            "agt_code",
+            &|t, folder| {
+                if t < 240.0 {
+                    return json!([{"id": "agt_code", "status": "running"}]);
+                }
+                fs::write(folder.join("review-code.md"), "VERDICT: PASS\n").unwrap();
+                json!([{"id": "agt_code", "status": "idle"}])
+            },
+        );
+        assert!(out.starts_with("{\"event\": \"round\""), "{out}");
+        assert_eq!(said.last().unwrap(), "review-code: PASS at 241s\n");
+    }
+
+    #[test]
+    fn round_wait_counts_a_redispatched_reviewer_as_alive() {
+        let (out, _, _) = round_wait_code(
+            "round-wait-redispatch",
+            "paseo",
+            "300",
+            "agt_code_2",
+            &|t, _| {
+                if t <= 240.0 {
+                    let status = if t < 240.0 { "running" } else { "idle" };
+                    return json!([{"id": "agt_code", "status": status}]);
+                }
+                json!([{"id": "agt_code", "status": "idle"}, {"id": "agt_code_2", "status": "running"}])
+            },
+        );
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+    }
+
+    #[test]
+    fn round_wait_waits_while_paseo_runs() {
+        let (out, said, calls) = round_wait_code(
+            "round-wait-running",
+            "paseo",
+            "300",
+            "agt_code",
+            &|_, _| json!([{"id": "agt_code", "status": "running"}]),
+        );
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+        assert!(out.ends_with("\"elapsed\": 300}\n"), "{out}");
+        assert_eq!(said.last().unwrap(), "still waiting on review-code\n");
+        assert_eq!(calls, 10);
+    }
+
+    #[test]
+    fn round_wait_skips_paseo_for_native() {
+        let (out, _, calls) =
+            round_wait_code("round-wait-native", "native", "300", "agt_code", &|_, _| {
+                json!([])
+            });
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+        assert_eq!(calls, 0);
     }
 
     #[cfg(unix)]
