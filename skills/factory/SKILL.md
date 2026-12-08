@@ -311,9 +311,9 @@ patch exits non-zero, or when you need a field's meaning.
   Bash tool's `run_in_background` and its timeout at 7200000 ms, and act on its
   completion notification. It holds the claim first and every 600 seconds. Never
   run it in a shell loop. Never start a second `round-wait` for a round while
-  one runs. On `timeout`, start it again. On `gone`, a Paseo reviewer stopped
+  one runs. On `timeout`, rerun it. On `gone`, a Paseo reviewer stopped
   without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
-  and `agent record`, then start it again. With no background commands, run it
+  and `agent record`, then rerun `round-wait`. With no background commands, run it
   in the foreground with no `--timeout` and the Bash tool timeout at 600000 ms.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
