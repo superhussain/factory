@@ -820,6 +820,7 @@
           }
         ]
       },
+      "settle_paseo_calls": 5,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -1967,6 +1968,7 @@
           }
         ]
       },
+      "settle_paseo_calls": 4,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -2912,6 +2914,7 @@
           }
         ]
       },
+      "settle_paseo_calls": 4,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3238,6 +3241,7 @@
           }
         ]
       },
+      "settle_paseo_calls": 4,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3493,6 +3497,7 @@
           }
         ]
       },
+      "settle_paseo_calls": 4,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
