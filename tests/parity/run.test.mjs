@@ -368,6 +368,19 @@ test("no_gh leaves gh off PATH and keeps the other stubs", { skip: windows }, as
   assert.equal(await stdout({ no_gh: true }), "ENOENT 127\n");
 });
 
+test("settle_paseo_calls waits for a detached child's late calls", { skip: windows }, async (t) => {
+  const parent = join(temp(t), "parent.mjs");
+  writeFileSync(
+    parent,
+    'import { spawn } from "node:child_process";\n' +
+      'const child = `setTimeout(() => require("node:child_process").spawnSync("paseo", ["late"]), 500)`;\n' +
+      'spawn(process.execPath, ["-e", child], { detached: true, stdio: "ignore" }).unref();\n',
+  );
+  const c = { id: "main/late", argv: [], home: null, stubs: {}, settle_paseo_calls: 1 };
+  const fields = Object.fromEntries(await runSide(c, [process.execPath, parent]));
+  assert.equal(fields["paseo calls"], '{"argv": ["late"]}\n');
+});
+
 test("the slow cases exist and the workers take them first, then the rest in case order", () => {
   const ids = new Set(loadCases().map((c) => c.id));
   for (const id of SLOW) assert.ok(ids.has(id), id);
