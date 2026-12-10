@@ -26,7 +26,12 @@ The native loader owns YAML diagnostics. Fresh Claude headers use source name,
 description, tools and disallowedTools without a model pin. Fresh OpenCode headers contain only
 description and `mode: all`, never copied Claude tools or model fields.
 
-Each source role sets `disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo`, so a stage agent cannot load Atlassian MCP tools even when its header drops `tools:`. Install keeps existing headers byte for byte. On a host installed before this line, add it by hand to each installed `factory-*.md` header, with any Atlassian tool names only that host has.
+Each source role sets `disallowedTools: mcp__atlassian,
+mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo`, so a stage agent
+cannot load Atlassian MCP tools even when its header drops `tools:`. Install
+keeps existing headers byte for byte. On a host installed before this line, add
+it by hand to each installed `factory-*.md` header, with any Atlassian tool
+names only that host has.
 
 For OpenCode run `opencode api get /api/agent` and manually confirm all nine IDs:
 `factory-spec-writer`, `factory-builder`, `factory-explorer`, `factory-review-code`,

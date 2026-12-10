@@ -1790,7 +1790,9 @@ mod tests {
         let dirs = vec![("claude".to_string(), agents.clone())];
         install_roles(&dirs).unwrap();
         let builder = fs::read_to_string(agents.join("factory-builder.md")).unwrap();
-        assert!(builder.contains("\ndisallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo\n"));
+        let line = "\ndisallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, \
+                    mcp__claude_ai_Atlassian_Rovo\n";
+        assert!(builder.contains(line));
         fs::remove_dir_all(dir).unwrap();
     }
 
