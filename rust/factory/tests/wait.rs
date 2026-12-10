@@ -45,3 +45,11 @@ fn skill_waits_on_agents_and_prs() {
         "Wait for a PR with `watch \"$SLUG/<id>\" --pr`, never a loop over `gh` or `pr-state`."
     ));
 }
+
+#[test]
+fn skill_has_wait_table() {
+    let skill = skill();
+    assert!(skill.contains("## Waiting"));
+    assert!(skill.contains("| A PR | `watch \"$SLUG/<id>\" --pr` |"));
+    assert!(skill.contains("`poll-nudge` adds a reminder"));
+}

@@ -218,6 +218,20 @@ always sent whole. Record one reviewer's verdict with
 [board](references/board.md) before a patch that adds a job or a round, when a
 patch exits non-zero, or when you need a field's meaning.
 
+## Waiting
+
+| Waiting on | Command |
+| --- | --- |
+| A job file | `watch "$SLUG/<id>" <artifact>...` |
+| A Paseo worker | `watch "$SLUG/<id>" <artifact>... --agent <agent-id>` |
+| A review round | `round-wait "$SLUG/<id>" <N>` |
+| A PR | `watch "$SLUG/<id>" --pr` |
+| A test run or other command | the Bash tool's `run_in_background`, then its completion notification |
+
+Run each once in the background, with the Bash tool timeout at 7200000 ms, and act
+on its completion. In pickup sessions, `poll-nudge` adds a reminder when a session
+reads the same task output twice.
+
 ## Rules
 
 - Before each role dispatch, run `"$RUNTIME" agent record "$SLUG/<id>" <role> <harness> <via> <model> [<effort>]`. `<via>` is `native` for a direct Claude Code subagent, else `paseo`, `launcher`, `general` or `direct`. For via paseo, record after the worker exists, with `--paseo-agent <agent-id>`.
