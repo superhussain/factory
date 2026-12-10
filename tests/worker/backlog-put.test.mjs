@@ -43,7 +43,7 @@ test("tab, LF and CR are accepted", async () => {
 
 test("a bidi override is refused and nothing is stored", async () => {
   const bucket = memoryBucket();
-  const result = await put(bucket, "# Backlog\n- [ ] factory: Ship ‮gnp.exe\n");
+  const result = await put(bucket, "# Backlog\n- [ ] factory: Ship \u202egnp.exe\n");
   assert.deepEqual(result, { status: 400, text: "backlog contains control characters" });
   assert.ok(!bucket.objects.has("backlog.md"));
 });
@@ -59,7 +59,7 @@ test("every bidi override and isolate is refused", async () => {
 
 test("right-to-left text and LRM are accepted", async () => {
   const bucket = memoryBucket();
-  const body = "# Backlog\n- [ ] factory: שלום ‎ ok\n";
+  const body = "# Backlog\n- [ ] factory: \u05e9\u05dc\u05d5\u05dd \u200e ok\n";
   const result = await put(bucket, body);
   assert.equal(result.status, 200);
   assert.equal(bucket.objects.get("backlog.md").bytes.toString(), body);
