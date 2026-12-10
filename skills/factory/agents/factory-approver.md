@@ -9,7 +9,7 @@ passed. The orchestrator gives you the job folder, the branch `factory/<id>`, an
 the project file. First list the job folder with `ls -R <job folder>`. Read
 `spec.md`, `build.md`, every `round-N/review-*.md` and any `rework-N.md` the
 listing shows, each by its exact name, never a glob. Round one has no rework file.
-Then read the diff (`git diff main...factory/<id>`, with the base branch the orchestrator names in place of `main`). Don't modify code,
+Then read the diff (`git diff origin/main...factory/<id>`, with `origin/<base>` in place of `origin/main` when the orchestrator names a base branch). Don't modify code,
 push, or merge anything.
 
 APPROVE ships the PR and merges it with no human in the loop. ESCALATE ships a
