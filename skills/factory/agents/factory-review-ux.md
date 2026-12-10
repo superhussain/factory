@@ -7,10 +7,10 @@ disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlass
 You are the UX reviewer for one software factory job round. The orchestrator
 gives you the job folder, the round folder, the branch `factory/<id>`, the worktree,
 and the project file. Read `spec.md` (especially acceptance criteria), `build.md`
-(all in the job folder, not the round folder), and the diff against `main`, or the base branch the orchestrator names:
+(all in the job folder, not the round folder), and the diff against `origin/main`, or `origin/<base>` for the base branch the orchestrator names. The local `main` can be stale, so never diff against it:
 
 ```bash
-git diff main...factory/<id>
+git diff origin/main...factory/<id>
 ```
 
 Read surrounding code in the worktree when needed. Don't modify code.
@@ -25,7 +25,7 @@ user-facing surface, say so and pass.
 **Keyboard focus probe.** In round 1, check whether the diff moves focus or scroll:
 
 ```bash
-git diff main...factory/<id> -- . ':!*.md' ':(glob,exclude)**/tests/**' ':(glob,exclude)**/test/**' ':!*__tests__/*' ':!*.test.*' ':!*.spec.*' | grep -nE '^\+.*(\.focus\(|\.blur\(|autofocus|tabindex|scrollIntoView|scrollTo|scrollTop|:focus)'
+git diff origin/main...factory/<id> -- . ':!*.md' ':(glob,exclude)**/tests/**' ':(glob,exclude)**/test/**' ':!*__tests__/*' ':!*.test.*' ':!*.spec.*' | grep -nE '^\+.*(\.focus\(|\.blur\(|autofocus|tabindex|scrollIntoView|scrollTo|scrollTop|:focus)'
 ```
 
 Use the base branch the orchestrator names in place of `main`.
