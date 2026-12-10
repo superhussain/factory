@@ -13,14 +13,15 @@ use crate::shared::fs::{read_text, write_atomic};
 use crate::shared::home::factory_home;
 
 const POLL_NUDGE: &str = "factory: you read this background task's output again. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr.";
+const TASK_OUTPUT_NUDGE: &str = "factory: you called TaskOutput on a background task. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr.";
 
-/// Reads one hook event from stdin and prints the nudge JSON when it is a repeat poll. Never fails.
+/// Reads one hook event from stdin and prints the nudge JSON when the call polls task output. Never fails.
 pub fn poll_nudge(_call: &Call) -> Res<()> {
     let mut input = Vec::new();
     if io::stdin().take(1 << 20).read_to_end(&mut input).is_ok() {
         if let Ok(home) = factory_home() {
-            if nudges(&home, &input) {
-                let out = json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": POLL_NUDGE}});
+            if let Some(text) = nudges(&home, &input) {
+                let out = json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}});
                 println!("{out}");
             }
         }
@@ -28,25 +29,23 @@ pub fn poll_nudge(_call: &Call) -> Res<()> {
     Ok(())
 }
 
-fn nudges(home: &Path, input: &[u8]) -> bool {
+fn nudges(home: &Path, input: &[u8]) -> Option<&'static str> {
     let Ok(event) = serde_json::from_slice::<Value>(input) else {
-        return false;
+        return None;
     };
-    let Some(session) = event["session_id"].as_str() else {
-        return false;
-    };
+    let session = event["session_id"].as_str()?;
     if session.is_empty()
         || session.len() > 128
         || !session
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     {
-        return false;
+        return None;
     }
     match poll_key(&event) {
-        Some(key) if key == "TaskOutput" => true,
-        Some(key) => seen_before(home, session, &key),
-        None => false,
+        Some(key) if key == "TaskOutput" => Some(TASK_OUTPUT_NUDGE),
+        Some(key) => seen_before(home, session, &key).then_some(POLL_NUDGE),
+        None => None,
     }
 }
 
@@ -91,13 +90,13 @@ mod tests {
     fn poll_nudge_second_read_nudges() {
         let home = temp_dir("poll-nudge-second");
         let path = "/tmp/claude-1000/p/s-demo-1/tasks/b7k2.output";
-        assert!(!nudges(&home, &read("Read", "file_path", path)));
+        assert_eq!(nudges(&home, &read("Read", "file_path", path)), None);
         let state = read_text(&home.join("poll-nudge/s-demo-1.txt")).unwrap();
         assert_eq!(state, "/tasks/b7k2.output\n");
-        assert!(nudges(
-            &home,
-            &read("Bash", "command", &format!("tail {path}"))
-        ));
+        assert_eq!(
+            nudges(&home, &read("Bash", "command", &format!("tail {path}"))),
+            Some(POLL_NUDGE)
+        );
         assert_eq!(
             read_text(&home.join("poll-nudge/s-demo-1.txt")).unwrap(),
             state
@@ -105,10 +104,14 @@ mod tests {
     }
 
     #[test]
-    fn poll_nudge_task_output_always_nudges() {
+    fn poll_nudge_task_output_says_called() {
         let home = temp_dir("poll-nudge-task-output");
         let event = json!({"session_id": "s-demo-1", "tool_name": "TaskOutput", "tool_input": {}});
-        assert!(nudges(&home, event.to_string().as_bytes()));
+        assert_eq!(
+            nudges(&home, event.to_string().as_bytes()),
+            Some(TASK_OUTPUT_NUDGE)
+        );
+        assert!(!TASK_OUTPUT_NUDGE.contains("again"));
         assert!(!home.join("poll-nudge").exists());
     }
 
@@ -116,15 +119,21 @@ mod tests {
     fn poll_nudge_ignores_bad_input() {
         let home = temp_dir("poll-nudge-bad");
         let path = "/tasks/b7k2.output";
-        assert!(!nudges(&home, b"nope"));
+        assert_eq!(nudges(&home, b"nope"), None);
         for session in ["", "../x", "s demo", &"a".repeat(129)] {
             let event = json!({"session_id": session, "tool_name": "Read", "tool_input": {"file_path": path}});
-            assert!(!nudges(&home, event.to_string().as_bytes()));
-            assert!(!nudges(&home, event.to_string().as_bytes()));
+            assert_eq!(nudges(&home, event.to_string().as_bytes()), None);
+            assert_eq!(nudges(&home, event.to_string().as_bytes()), None);
         }
         assert!(!home.join("poll-nudge").exists());
-        assert!(!nudges(&home, &read("Read", "file_path", "/tmp/notes.txt")));
-        assert!(!nudges(&home, &read("Read", "file_path", "/tmp/notes.txt")));
+        assert_eq!(
+            nudges(&home, &read("Read", "file_path", "/tmp/notes.txt")),
+            None
+        );
+        assert_eq!(
+            nudges(&home, &read("Read", "file_path", "/tmp/notes.txt")),
+            None
+        );
     }
 
     #[test]
@@ -132,7 +141,7 @@ mod tests {
         let home = temp_dir("poll-nudge-file").join("not-a-dir");
         fs::write(&home, "").unwrap();
         let event = read("Read", "file_path", "/tasks/b7k2.output");
-        assert!(!nudges(&home, &event));
-        assert!(!nudges(&home, &event));
+        assert_eq!(nudges(&home, &event), None);
+        assert_eq!(nudges(&home, &event), None);
     }
 }
