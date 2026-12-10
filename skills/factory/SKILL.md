@@ -303,11 +303,8 @@ reads the same task output twice.
   rotated at a batch boundary as
   [session rotation](references/execution.md#session-rotation) says.
 - Never start a command with `sleep`. The harness denies it, and each denial costs a
-  turn. Wait for a job file with `watch`, for a review round with `round-wait`, and
-  for a test run or log with the Bash tool's `run_in_background` and its completion
-  notification. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a loop over
-  `gh` or `pr-state`. Run `cargo test --locked` in the background, never
-  `sleep 90; tail test.log`. Read a background task's output once, after its
+  turn. Wait as Waiting says. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
+  loop over `gh` or `pr-state`. Read a background task's output once, after its
   completion notification. Never call `TaskOutput`, tail its output file or loop on
   `date` while it runs.
 - Run any command that loops over several jobs, or blocks on CI or a merge, with the
@@ -324,8 +321,7 @@ reads the same task output twice.
   Never copy a review file or write a reviewer verdict with `board`. `carry`
   keeps an unchanged PASS. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
-  Bash tool's `run_in_background` and its timeout at 7200000 ms, and act on its
-  completion notification. It holds the claim first and every 600 seconds. Never
+  Bash tool's `run_in_background`. It holds the claim first and every 600 seconds. Never
   run it in a shell loop. Never start a second `round-wait` for a round while
   one runs. On `timeout`, rerun it. On `gone`, a Paseo reviewer stopped
   without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
