@@ -63,7 +63,7 @@ const RETRO_ENV_NOISE: &[(&str, &str)] = &[
     ("zsh_no_matches", "no matches found: "),
     ("node_crash", "Node.js v"),
 ];
-static RETRO_POLLS: [(&str, Pattern); 3] = [
+pub(crate) static RETRO_POLLS: [(&str, Pattern); 3] = [
     (
         "until_file",
         Pattern::new(r"\buntil \[ -[fs] ", Flags::NONE),
