@@ -64,7 +64,8 @@ pub(crate) static BACKLOG_SUFFIX: Pattern = Pattern::new(
 );
 const BACKLOG_UNANSWERED: &str =
     "answer every question to approve or deny; pass --answers with one line per question";
-const BACKLOG_USAGE: &str = "usage: backlog add \"<slug>: <feature>\" [--context <file>] | backlog rework <job-id> (feature on stdin) | backlog lesson <slug>/<job-id> --fact-file <file> --why-file <file>";
+const BACKLOG_LIST_USAGE: &str = "usage: backlog list [--project <slug>] [--json]";
+const BACKLOG_USAGE: &str = "usage: backlog list [--project <slug>] [--json] | backlog add \"<slug>: <feature>\" [--context <file>] | backlog rework <job-id> (feature on stdin) | backlog lesson <slug>/<job-id> --fact-file <file> --why-file <file>";
 const CHAT_QUOTE_MAX: usize = 500;
 static CLOSE_REASON: Pattern =
     Pattern::new(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,200}", Flags::NONE);
@@ -722,8 +723,109 @@ fn inbox_in(home: &Path) -> Res<()> {
                    "title": utf16_cut(&text_of(j.get("title")), 200)})
         })
         .collect();
-    let out = json!({"count": inbox_count(&jobs, &text), "jobs": waiting});
+    let backlog: Vec<Value> = backlog_items(home, &text)?
+        .into_iter()
+        .take(500)
+        .map(|b| {
+            json!({"key": b["key"], "project": utf16_cut(&py_str(&b["project"]), 128),
+                   "feature": utf16_cut(&py_str(&b["feature"]), 200), "link": b["link"]})
+        })
+        .collect();
+    let out = json!({"count": inbox_count(&jobs, &text), "jobs": waiting, "backlog": backlog});
     println!("{}", dumps(&out, DEFAULT));
+    Ok(())
+}
+
+/// Each open backlog line with an ASCII slug: its key, link, recommendation, context and questions.
+fn backlog_items(home: &Path, text: &str) -> Res<Vec<Value>> {
+    let mut items = Vec::new();
+    for (line, slug, feature, context) in unchecked_lines(text) {
+        if !slug.is_ascii() {
+            continue;
+        }
+        let recommend = match context.split('\n').next() {
+            Some("Recommend: approve") => json!("approve"),
+            Some("Recommend: deny") => json!("deny"),
+            _ => Value::Null,
+        };
+        let questions: Vec<Value> = backlog_questions(&context)
+            .into_iter()
+            .map(|q| {
+                json!({"header": q.header, "pick": q.pick, "options": q.labels,
+                       "recommended": q.recommended})
+            })
+            .collect();
+        items.push(json!({
+            "key": backlog_key(&line),
+            "project": slug,
+            "feature": feature,
+            "link": backlog_link(home, &line)?,
+            "recommend": recommend,
+            "context": context,
+            "questions": questions,
+        }));
+    }
+    Ok(items)
+}
+
+/// `backlog list`: print the open backlog lines, optionally for one project, as text or JSON.
+fn backlog_list(home: &Path, args: &[String]) -> Res<()> {
+    let (mut project, mut as_json) = (None::<&str>, false);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" if !as_json => {
+                as_json = true;
+                i += 1;
+            }
+            "--project"
+                if project.is_none() && args.get(i + 1).is_some_and(|s| SLUG.is_full(s)) =>
+            {
+                project = Some(&args[i + 1]);
+                i += 2;
+            }
+            _ => return Err(fail(BACKLOG_LIST_USAGE, 2)),
+        }
+    }
+    let r = api(home, "GET", "/api/backlog", None, &[200, 404], &[])?;
+    let text = if r.status == 200 {
+        r.text()?
+    } else {
+        String::new()
+    };
+    let items: Vec<Value> = backlog_items(home, &text)?
+        .into_iter()
+        .filter(|b| project.is_none_or(|p| b["project"] == p))
+        .collect();
+    if as_json {
+        println!("{}", dumps(&json!({"items": items}), DEFAULT));
+        return Ok(());
+    }
+    if items.is_empty() {
+        println!("no open backlog lines");
+        return Ok(());
+    }
+    let blocks: Vec<String> = items
+        .iter()
+        .map(|b| {
+            let mut block = format!(
+                "{} {}: {}\n  {}",
+                py_str(&b["key"]),
+                py_str(&b["project"]),
+                py_str(&b["feature"]),
+                py_str(&b["link"])
+            );
+            for row in py_str(&b["context"]).lines() {
+                block.push('\n');
+                if !row.is_empty() {
+                    block.push_str("  ");
+                    block.push_str(row);
+                }
+            }
+            block
+        })
+        .collect();
+    println!("{}", blocks.join("\n\n"));
     Ok(())
 }
 
@@ -1925,7 +2027,13 @@ fn backlog_questions(context: &str) -> Vec<Question> {
             .iter()
             .map(|f| RECOMMENDED_TAIL.replace_all(f, |_| String::new()))
             .collect();
-        let recs = labels.iter().zip(&firsts).filter(|(l, f)| l != f).count();
+        let recommended: Vec<String> = labels
+            .iter()
+            .zip(&firsts)
+            .filter(|(l, f)| l != f)
+            .map(|(l, _)| l.clone())
+            .collect();
+        let recs = recommended.len();
         let prompt = sect[..at]
             .iter()
             .copied()
@@ -1944,6 +2052,7 @@ fn backlog_questions(context: &str) -> Vec<Question> {
             pick: picks[0]["Pick: ".len()..].to_string(),
             options: Vec::new(),
             labels,
+            recommended,
         });
     }
     questions
@@ -2255,6 +2364,12 @@ pub fn backlog_cmd(call: &Call) -> Res<()> {
 }
 
 fn backlog_cmd_in(home: &Path, args: &[String]) -> Res<()> {
+    if args[0] == "list" {
+        return backlog_list(home, &args[1..]);
+    }
+    if args.len() == 1 {
+        return Err(fail(BACKLOG_USAGE, 2));
+    }
     let (sub, item, rest) = (args[0].as_str(), args[1].as_str(), &args[2..]);
     if sub == "rework" && rest.is_empty() {
         return backlog_rework(home, item);
@@ -4426,6 +4541,7 @@ struct Question {
     pick: String,
     options: Vec<Opt>,
     labels: Vec<String>,
+    recommended: Vec<String>,
 }
 
 /// One answered question: the picked labels and the other text. None is a "no answer" line.
@@ -4516,6 +4632,7 @@ fn needs_questions(text: &str) -> Vec<Question> {
             pick: pick.to_string(),
             options,
             labels,
+            recommended: Vec::new(),
         });
     }
     questions
@@ -6442,6 +6559,28 @@ mod tests {
             backlog_key("- [ ] factory: Café menu on the board"),
             "f3b20e9cae86"
         );
+    }
+
+    #[test]
+    fn backlog_items_carry_keys_and_questions() {
+        let home =
+            crate::shared::http::tests::home_for("backlog-items", "https://factory.example.test");
+        let text = "# Backlog\n- [ ] sample: Cache the sample report\n  Recommend: approve\n\n  Reloads.\n\n  ## Question: Store\n  Where should it live?\n  Pick: one\n  - Memory (recommended): fast\n  - Disk\n- [ ] sample: Trim the export columns\n- [x] sample: Ship it (040-done)\n- [ ] café: Non-ASCII slug line\n";
+        let items = backlog_items(&home, text).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["key"], "fb4924f59a22");
+        assert_eq!(
+            items[0]["link"],
+            "https://factory.example.test/#/backlog/fb4924f59a22"
+        );
+        assert_eq!(items[0]["recommend"], "approve");
+        assert_eq!(
+            items[0]["questions"],
+            json!([{"header": "Store", "pick": "one", "options": ["Memory", "Disk"], "recommended": ["Memory"]}])
+        );
+        assert_eq!(items[1]["recommend"], Value::Null);
+        assert_eq!(items[1]["context"], "");
+        assert_eq!(items[1]["questions"], json!([]));
     }
 
     #[test]

@@ -5,8 +5,8 @@ use std::path::Path;
 
 use crate::commands::{
     audit, bootstrap, build_landed, catch_up, checks, claims, daemon, install, intake, lookup,
-    move_job, ops, pickup, pipeline, prompt, retro, screenshots, setup, start, sync, tracer, wait,
-    worktree,
+    move_job, ops, pickup, pipeline, poll_nudge, prompt, retro, screenshots, setup, start, sync,
+    tracer, wait, worktree,
 };
 use crate::shared::consts::{MAX_RIDERS, SLUG};
 use crate::shared::exit::{fail, Exit, Res};
@@ -31,7 +31,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("claim", claims::claim, 3, 3),
     ("board", claims::board, 2, 2),
     ("next", intake::next_item, 0, 0),
-    ("backlog", intake::backlog_cmd, 2, 9),
+    ("backlog", intake::backlog_cmd, 1, 9),
     ("stop", ops::stop, 1, 1),
     ("push", sync::push, 1, 1),
     ("pull", sync::pull, 1, 1),
@@ -112,6 +112,7 @@ const EXTRA: &[(&str, Handler, usize, usize)] = &[
     ("keep-remote", sync::keep_remote, 2, 2),
     ("job-settings", pickup::job_settings_cmd, 0, 0),
     ("archive-finish", ops::archive_finish, 4, 4),
+    ("poll-nudge", poll_nudge::poll_nudge, 0, 0),
 ];
 
 pub const USAGE: &str = include_str!("usage.txt");

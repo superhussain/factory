@@ -67,7 +67,7 @@
     },
     {
       "name": "backlog",
-      "min_args": 2,
+      "min_args": 1,
       "max_args": 9,
       "stdout": "append summary",
       "exit_codes": [

@@ -211,6 +211,7 @@ On Windows the plugin runs `runtime\factory.exe` from the installed skill.
 ### Needs-you alerts
 
 `factory inbox` also lists the jobs waiting on you, by id, project and title, in board order.
+It lists the open backlog lines too, by key, project, feature and link. Alerts cover jobs only.
 When a job joins that list, Paseo web and desktop show a notification such as
 "Needs you: 042-sample-links". Clicking it opens the Factory screen at that job. The first list
 after Paseo starts raises no alerts, so only jobs that start waiting while Paseo runs notify you.

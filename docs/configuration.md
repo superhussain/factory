@@ -16,6 +16,7 @@ Credentials are covered under [Secrets stay out of configuration](#secrets-stay-
 | Device dispatch routes | `<home>/routes.md` | One device | Device owner, by hand | runtime `read_routes`, `read_review_routes`, `routes` |
 | Device launchers | `<home>/launchers.json` | One device | Device owner, by hand | runtime `read_launchers`, `pickup` |
 | Device job skill settings | `<home>/job-settings.base.json` in, `<home>/job-settings.json` out | One device | Device owner writes the base; pickup writes the output | runtime `refresh_job_settings`, `job-settings` |
+| Device poll-nudge state | `<home>/poll-nudge/<session>.txt` | One device | Runtime writes | runtime `poll-nudge` |
 | Device stall adapter | `<home>/stalls.json` | One device | Device owner, by hand | runtime `read_stalls`, `pickup` |
 | Device Tracer mirror | `<home>/tracer.json` | One device | Device owner, by hand | runtime `read_tracer`, `tracer` |
 | Pipeline pickup | R2 `pipeline/global.json` and `pipeline/projects/<slug>.json` key `pickup` | One hosted instance, overridable per project | Access-authenticated person | `validatePipeline`, `effectivePipeline` |

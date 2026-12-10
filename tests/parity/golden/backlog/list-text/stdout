@@ -1,0 +1,8 @@
+fb4924f59a22 sample: Cache the sample report
+  {api}/#/backlog/fb4924f59a22
+  Recommend: approve
+
+  The sample report reloads on every visit.
+
+8714551ab1cc sample: Trim the export columns
+  {api}/#/backlog/8714551ab1cc

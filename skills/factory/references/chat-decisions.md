@@ -59,6 +59,7 @@ factory needs answer <job-id> --answers <file> --chat-file <file>
 
 ## Backlog answers
 
+- `factory backlog list` prints each open line's key, link and questions.
 - `backlog decide` takes the item's key from its `#/backlog/<key>` link.
 - Approve and deny need `--answers` with one `- <header>: <answer>` line per
   question. The answer is option labels joined by `, `, and may end with
