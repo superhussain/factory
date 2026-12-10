@@ -38,5 +38,5 @@ test("tab, LF and CR are accepted", async () => {
   const body = "# Backlog\r\n- [ ] factory: a\tb\n";
   const result = await put(bucket, body);
   assert.equal(result.status, 200);
-  assert.ok(bucket.objects.has("backlog.md"));
+  assert.equal(bucket.objects.get("backlog.md").bytes.toString(), body);
 });
