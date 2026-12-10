@@ -624,8 +624,14 @@ function rowsFrame(stored, data, etag) {
 
 const needsCondition = () => reply('PUT needs If-Match: "<etag>" or If-None-Match: *', 428);
 
-// Bidi overrides and isolates can make a backlog line display differently from its bytes.
-const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/u;
+// Controls and bidi overrides or isolates the backlog refuses; tab, LF and CR pass.
+// oxlint-disable-next-line no-control-regex -- this pattern exists to reject control characters.
+const BACKLOG_REFUSED = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u;
+
+function backlogRefusedLine(text) {
+  const i = text.search(BACKLOG_REFUSED);
+  return i < 0 ? 0 : text.slice(0, i).split("\n").length;
+}
 
 // Board and backlog writes must name the exact version they replace, or create the
 // file only if it's absent, so no device clobbers another.
@@ -634,8 +640,8 @@ async function casPut(request, env, key, type, principal, ctx) {
   if (!cond) return needsCondition();
   const body = await readBody(request, MAX_BOARD);
   if (body === null) return reply("body over 16 MiB", 413);
-  if (key === "backlog.md" && (validateProjectMarkdown(body) || BIDI_CONTROLS.test(body)))
-    return reply("backlog contains control characters", 400);
+  const line = key === "backlog.md" ? backlogRefusedLine(body) : 0;
+  if (line) return reply(`backlog contains control characters on line ${line}`, 400);
   let data, stored;
   if (key === "board.json") {
     try {
