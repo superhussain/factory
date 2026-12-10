@@ -58,7 +58,8 @@ fn poll_key(event: &Value) -> Option<String> {
         "Read" => event["tool_input"]["file_path"].as_str()?,
         _ => return None,
     };
-    let m = RETRO_POLLS[1].1.search(text)?;
+    let (_, task_output) = RETRO_POLLS.iter().find(|(k, _)| *k == "task_output")?;
+    let m = task_output.search(text)?;
     Some(m[0].to_string())
 }
 
