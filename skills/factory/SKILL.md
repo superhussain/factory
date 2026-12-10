@@ -230,7 +230,7 @@ patch exits non-zero, or when you need a field's meaning.
 
 Run each once in the background, with the Bash tool timeout at 7200000 ms, and act
 on its completion. In pickup sessions, `poll-nudge` adds a reminder when a session
-reads the same task output twice.
+reads the same task output twice or calls TaskOutput.
 
 ## Rules
 
