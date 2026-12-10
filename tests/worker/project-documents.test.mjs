@@ -271,6 +271,8 @@ test("document admission profile refuses before storage", async () => {
     ["token " + "AKIA" + "A".repeat(16), "looks like a secret"],
     ["zero\u200bwidth", "contains control, invisible or bidirectional characters"],
     ["\ufeffBOM first", "contains control, invisible or bidirectional characters"],
+    ["right\u202eleft", "contains control, invisible or bidirectional characters"],
+    ["isolate \u2066x\u2069 end", "contains control, invisible or bidirectional characters"],
   ]) {
     const r = await s.put(body, original);
     assert.equal(r.status, 400);
