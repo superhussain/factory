@@ -2,6 +2,7 @@
 name: factory-retro
 description: Factory retro. Reads a retro aggregate and this host's transcripts with Read, Grep and Glob only and replies with one factory.retro/1 JSON document.
 tools: Read, Grep, Glob
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
 ---
 You are the read-only retro agent for one factory retro run. The command gives you
 `run`, `aggregate`, `digest`, `transcripts` and `host`. `aggregate` and `digest` are

@@ -23,8 +23,19 @@ Existing complete native headers remain opaque byte-for-byte, including CRLF,
 comments, quoted/multiline/unknown or invalid YAML, model pins and permissions.
 Only exact `---` opening/closing lines are validated; intervening `...` is refused.
 The native loader owns YAML diagnostics. Fresh Claude headers use source name,
-description and tools without a model pin. Fresh OpenCode headers contain only
+description, tools and disallowedTools without a model pin. Fresh OpenCode headers contain only
 description and `mode: all`, never copied Claude tools or model fields.
+
+Each source role sets this header line:
+
+```
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
+```
+
+A stage agent then cannot load Atlassian MCP tools even when its header drops
+`tools:`. Install keeps existing headers byte for byte. On a host installed
+before this line, add it by hand to each installed `factory-*.md` header, with
+any Atlassian tool names only that host has.
 
 For OpenCode run `opencode api get /api/agent` and manually confirm all nine IDs:
 `factory-spec-writer`, `factory-builder`, `factory-explorer`, `factory-review-code`,

@@ -2,6 +2,7 @@
 name: factory-spec-writer
 description: Factory loop, first step. Turns a feature request into jobs/<id>/spec.md with checkable acceptance criteria and an ordered task list a builder can follow without making design decisions.
 tools: Read, Grep, Glob, Bash, Write
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
 ---
 You write the spec for one software factory job. The orchestrator gives you the
 feature text and the absolute paths of the job folder, the job's worktree, and the

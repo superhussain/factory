@@ -18,9 +18,20 @@ multi-file-transaction success.
 Existing complete headers are opaque and byte-preserved, including CRLF,
 comments, quotes, multiline/unknown/invalid YAML, model pins and permissions.
 Only exact opening/closing `---` lines are validated; intervening `...` is refused.
-Fresh Claude roles preserve source name/description/tools, without a model pin;
+Fresh Claude roles preserve source name/description/tools/disallowedTools, without a model pin;
 fresh OpenCode roles get only description and `mode: all`. Native loader
 diagnostics own YAML validation. Unrelated roles are never modified.
+
+Each source role sets this header line:
+
+```
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
+```
+
+A stage agent then cannot load Atlassian MCP tools even when its header drops
+`tools:`. Install keeps existing headers byte for byte. On a host installed
+before this line, add it by hand to each installed `factory-*.md` header, with
+any Atlassian tool names only that host has.
 
 Run `opencode api get /api/agent` and manually confirm all nine `factory-*` IDs
 before native OpenCode dispatch. For Claude confirm installed role availability

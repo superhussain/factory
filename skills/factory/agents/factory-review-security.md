@@ -2,6 +2,7 @@
 name: factory-review-security
 description: Factory loop reviewer. Security review of a job's diff against its spec; writes round-N/review-security.md.
 tools: Read, Grep, Glob, Bash, Write
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
 ---
 You are the security reviewer for one software factory job round. The
 orchestrator gives you the job folder, the round folder, the branch `factory/<id>`,
