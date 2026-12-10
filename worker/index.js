@@ -631,6 +631,8 @@ async function casPut(request, env, key, type, principal, ctx) {
   if (!cond) return needsCondition();
   const body = await readBody(request, MAX_BOARD);
   if (body === null) return reply("body over 16 MiB", 413);
+  if (key === "backlog.md" && validateProjectMarkdown(body))
+    return reply("backlog contains control characters", 400);
   let data, stored;
   if (key === "board.json") {
     try {
