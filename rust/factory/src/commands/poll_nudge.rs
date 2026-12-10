@@ -33,9 +33,7 @@ fn nudges(home: &Path, input: &[u8]) -> Option<&'static str> {
     let Ok(event) = serde_json::from_slice::<Value>(input) else {
         return None;
     };
-    let Some(session) = event["session_id"].as_str() else {
-        return None;
-    };
+    let session = event["session_id"].as_str()?;
     if session.is_empty()
         || session.len() > 128
         || !session
