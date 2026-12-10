@@ -93,7 +93,6 @@ Read [feature](references/commands/feature.md) before step 1 of any loop run. It
 ## Where things live
 
 Setup and diagnostics (home precedence, `adopt-home`, `doctor`) are in [init](references/commands/init.md).
-To move a host from the Python factory to the Rust binary, follow `docs/migrating-to-rust.md` in the factory checkout. Its agent checklist runs unattended.
 
 Resolve the paths once per command, from the installed skill (`factory.exe` on
 Windows):
@@ -163,8 +162,6 @@ on its own where it is installed:
   kebab-case words from the feature. Claim one with
   `"$RUNTIME" claim "$FACTORY" <feature-slug> "$SLUG"`. It reserves the id
   on the board, creates `$JOBS/<id>`, and prints the id.
-  The reservation is a stub with no stage. `board` refuses to create or leave
-  any other row without one.
 - `where` exits 4 when nothing matches, and stderr lists the known slugs. Tell the
   user to run `/factory init` in the repo.
 
@@ -302,8 +299,8 @@ rereads a task's output or calls TaskOutput.
   `pr-open` for a person, nothing can move without the user, or the session
   rotated at a batch boundary as
   [session rotation](references/execution.md#session-rotation) says.
-- Never start a command with `sleep`. The harness denies it, and each denial costs a
-  turn. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
+- Never start a command with `sleep`. The harness denies it.
+  Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
   loop over `gh` or `pr-state`. Read a background task's output once, after its
   completion notification. Never call `TaskOutput`, tail its output file or loop on
   `date` while it runs.
@@ -375,8 +372,6 @@ rereads a task's output or calls TaskOutput.
   `Batched ideas` list with one `- <id>: <title>` line per rider.
 - Merging an APPROVE PR: only a PR whose base is `$BASE` merges, through `"$RUNTIME" checks` and then `"$RUNTIME" pr-merge "$SLUG/<id>"`, never a bare `gh pr merge`. Follow [merging](references/execution.md#merging-an-approve-pr) for each exit code, the fresh `pipeline` read before the merge, and stacked PRs.
 - With a stacked rider, follow **Stacked riders** in [feature](references/commands/feature.md) at each build-stage push, at shipping, at merge and at close.
-- Jobs at `pr-open` from before auto-merge stay as they are and never auto-merge.
-  A human merges or closes them.
 - An ESCALATE PR is held. Put a `> [!WARNING]` callout at the top of the description
   listing the approver's sign-off items, set `escalated` to true, and start the board
   note with "escalated:".
@@ -418,7 +413,7 @@ rereads a task's output or calls TaskOutput.
   or redo it, `follow-up-of` for work it surfaced, `sub-job-of` for a slice
   split off a larger feature, and `depends-on` for a job that must wait until
   another merges. Prefer several small jobs to one large one.
-- Never push to `$BASE` or force-push. Merge only APPROVE PRs, as above.
+- Never push to `$BASE` or force-push.
 - Undo a commit on a job branch with `git revert --no-edit <sha>`, and bring one file back with `git restore --source=<sha> -- <path>` and a new commit. Never run `git reset --hard`, and never make a backup branch and then reset. A reset drops work that another round or host may depend on, and `factory audit` flags it as `hard-reset`.
 - At each stage change, send one line with the event and a deep link to the file
   that explains it, as in
@@ -443,13 +438,12 @@ rereads a task's output or calls TaskOutput.
   `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
 - To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each one. A dirty worktree is first saved as a patch under `<home>/backups/<slug>/<id>/` and reset, so it goes without force. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
 - Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as an `sh run` block and continue with other work.
-- Never put real secrets, tokens, or user data in screenshots, logs, or job files,
-  since the Worker serves job markdown and images to anyone past the Access policy.
+- Never put real secrets, tokens, or user data in screenshots, logs, or job files.
 - If an agent fails or writes a malformed file, re-run it once, then move the job
   to `needs-human` with the reason.
 - Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
-- Commands run the factory binary directly, with no interpreter, or `git`, or `gh`. No
-  command needs bash. `$RUNTIME` (`runtime` from `where`) is that binary.
+- Commands run the factory binary directly, with no interpreter, or `git`, or `gh`.
+  `$RUNTIME` (`runtime` from `where`) is that binary.
 - Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec` included) and `needs answer` only
   with person text in files, per [chat decisions](references/chat-decisions.md). They run
   /factory approve-spec only on a person's chat approval, through
