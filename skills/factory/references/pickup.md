@@ -465,11 +465,20 @@ Core needs neither. Any program that accepts these values works.
 
 - Base: write your lean Claude Code settings to `<home>/job-settings.base.json`,
   for example `syncClaudeAiSkills: false` and `disableClaudeAiConnectors: true`.
-  It must be a JSON object; its `skillOverrides`, when present, must be an object.
+  It must be a JSON object; its `skillOverrides`, when present, must be an object,
+  and its `hooks`, when present, an object whose `PostToolUse` is a list.
 - Output: pickup writes `<home>/job-settings.json`, the base with `skillOverrides`
   replaced. Skills the stage notes name map to `"name-only"`, every other known
   skill to `"user-invocable-only"`, and `factory` keeps its full entry.
   A base level stricter than the computed one wins, in the order on, name-only, user-invocable-only, off, and a base factory entry is kept as is.
+- Output: the file also appends one `hooks.PostToolUse` entry after the base's
+  entries, unless an equal one is there, that runs `<runtime> poll-nudge` on
+  `Bash`, `Read` and `TaskOutput` calls. When a session reads the same background
+  task output twice, or calls `TaskOutput`, the hook adds a reminder to wait for the
+  completion notification. It never blocks a call and always exits 0. It records
+  each task output a session read in `<home>/poll-nudge/<session>.txt`.
+  Interactive sessions get it only when you add it to your own settings:
+  `{"hooks": {"PostToolUse": [{"matcher": "Bash|Read|TaskOutput", "hooks": [{"type": "command", "command": "<runtime> poll-nudge", "timeout": 10}]}]}}`
 - Known skills are the folders holding `SKILL.md` under `~/.agents/skills` and
   `~/.claude/skills`, plus the base's `skillOverrides` keys.
 - Token rule: each local project's effective stage notes split on every character
