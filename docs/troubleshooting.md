@@ -61,7 +61,7 @@ hand.
 
 ## Backlog rewrites refused with 400
 
-- `backlog contains control characters on line N` means the stored `backlog.md` already holds a refused character on line N, so every rewrite carries it and fails.
+- `backlog contains control characters on line N` means line N of the backlog being saved holds a refused character. When it is not a line you just added, the stored `backlog.md` already holds it, so every rewrite carries it and fails.
 - Pause every backlog writer: pickup schedules on each host and open dashboards.
 - Download it with `node_modules/.bin/wrangler r2 object get <bucket>/backlog.md --remote --file backlog.md`, and see the character with `sed -n 'Np' backlog.md | cat -v`.
 - Delete the character or the whole line, then upload with `node_modules/.bin/wrangler r2 object put <bucket>/backlog.md --remote --file backlog.md --content-type text/markdown`.
