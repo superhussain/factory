@@ -31,7 +31,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("claim", claims::claim, 3, 3),
     ("board", claims::board, 2, 2),
     ("next", intake::next_item, 0, 0),
-    ("backlog", intake::backlog_cmd, 2, 9),
+    ("backlog", intake::backlog_cmd, 1, 9),
     ("stop", ops::stop, 1, 1),
     ("push", sync::push, 1, 1),
     ("pull", sync::pull, 1, 1),
