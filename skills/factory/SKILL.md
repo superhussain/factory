@@ -303,7 +303,7 @@ reads the same task output twice.
   rotated at a batch boundary as
   [session rotation](references/execution.md#session-rotation) says.
 - Never start a command with `sleep`. The harness denies it, and each denial costs a
-  turn. Wait as Waiting says. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
+  turn. Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
   loop over `gh` or `pr-state`. Read a background task's output once, after its
   completion notification. Never call `TaskOutput`, tail its output file or loop on
   `date` while it runs.
@@ -316,17 +316,14 @@ reads the same task output twice.
   reviewers write `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes
   `VERDICT: SKIPPED` for ux and ui, and the approver writes `APPROVE`,
   `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
-  `round-wait` waits for all four, records each verdict and prints
-  `review-<r>: <verdict> at <n>s` as it lands, so no `rounds` patch is needed.
   Never copy a review file or write a reviewer verdict with `board`. `carry`
   keeps an unchanged PASS. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
-  Bash tool's `run_in_background`. It holds the claim first and every 600 seconds. Never
-  run it in a shell loop. Never start a second `round-wait` for a round while
-  one runs. On `timeout`, rerun it. On `gone`, a Paseo reviewer stopped
+  Bash tool's `run_in_background`, as loop step 4 says. It holds the claim first and
+  every 600 seconds. Never start a second `round-wait` for a round while
+  one runs. On `gone`, a Paseo reviewer stopped
   without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
-  and `agent record`, then rerun `round-wait`. With no background commands, run it
-  in the foreground like the watch above.
+  and `agent record`, then rerun `round-wait`.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
