@@ -114,7 +114,7 @@
       "routes": {
         "GET /api/backlog": [
           200,
-          "# Backlog\n\n- [ ] sample: Cache the sample report\n  Recommend: approve\n\n  The sample report reloads on every visit.\n- [ ] sample: Trim the export columns\n- [x] sample: Ship the old report (040-sample-shipped)\n- [ ] café: Non-ASCII slug line\n- [ ]sample: missing space\n"
+          "# Backlog\n\n- [ ] sample: Cache the sample report\n  Recommend: approve\n\n  The sample report reloads on every visit.\n- [ ] sample: Trim the export columns\n- [x] sample: Ship the old report (040-sample-shipped)\n- [ ] café: Non-ASCII slug line\n- [ ]sample: missing space\n- [ ] other: Synthetic other line\n"
         ]
       },
       "exit": 0
