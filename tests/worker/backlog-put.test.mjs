@@ -1,4 +1,4 @@
-// PUT /api/backlog: a body with a control character is refused and nothing is stored.
+// PUT /api/backlog: a body with a control or bidi override character is refused and nothing is stored.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadProduction, memoryBucket } from "../support/worker.mjs";
@@ -36,6 +36,30 @@ test("a C1 control is refused", async () => {
 test("tab, LF and CR are accepted", async () => {
   const bucket = memoryBucket();
   const body = "# Backlog\r\n- [ ] factory: a\tb\n";
+  const result = await put(bucket, body);
+  assert.equal(result.status, 200);
+  assert.equal(bucket.objects.get("backlog.md").bytes.toString(), body);
+});
+
+test("a bidi override is refused and nothing is stored", async () => {
+  const bucket = memoryBucket();
+  const result = await put(bucket, "# Backlog\n- [ ] factory: Ship \u202egnp.exe\n");
+  assert.deepEqual(result, { status: 400, text: "backlog contains control characters" });
+  assert.ok(!bucket.objects.has("backlog.md"));
+});
+
+test("every bidi override and isolate is refused", async () => {
+  for (const cp of [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]) {
+    const bucket = memoryBucket();
+    const result = await put(bucket, `# Backlog\n- [ ] factory: a ${String.fromCodePoint(cp)} b\n`);
+    assert.deepEqual(result, { status: 400, text: "backlog contains control characters" });
+    assert.ok(!bucket.objects.has("backlog.md"));
+  }
+});
+
+test("right-to-left text and LRM are accepted", async () => {
+  const bucket = memoryBucket();
+  const body = "# Backlog\n- [ ] factory: \u05e9\u05dc\u05d5\u05dd \u200e ok\n";
   const result = await put(bucket, body);
   assert.equal(result.status, 200);
   assert.equal(bucket.objects.get("backlog.md").bytes.toString(), body);
