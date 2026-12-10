@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "backlog/unknown-sub",
-      "argv": ["backlog", "list", "x"],
+      "argv": ["backlog", "show", "x"],
       "home": null,
       "stubs": {}
     },
@@ -92,6 +92,39 @@
       },
       "exit": 2,
       "from": "tests/cli/test_factory.py::BacklogReworkTest.test_bad_input_exits_2"
+    },
+    {
+      "id": "backlog/list-text",
+      "argv": ["--home", "{home}", "backlog", "list"],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n\n- [ ] sample: Cache the sample report\n  Recommend: approve\n\n  The sample report reloads on every visit.\n- [ ] sample: Trim the export columns\n- [x] sample: Ship the old report (040-sample-shipped)\n- [ ] café: Non-ASCII slug line\n- [ ]sample: missing space\n"
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "backlog/list-json-project",
+      "argv": ["--home", "{home}", "backlog", "list", "--json", "--project", "sample"],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n\n- [ ] sample: Cache the sample report\n  Recommend: approve\n\n  The sample report reloads on every visit.\n- [ ] sample: Trim the export columns\n- [x] sample: Ship the old report (040-sample-shipped)\n- [ ] café: Non-ASCII slug line\n- [ ]sample: missing space\n- [ ] other: Synthetic other line\n"
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "backlog/list-bad-flag-exits-2",
+      "argv": ["--home", "{home}", "backlog", "list", "--bogus"],
+      "home": "intake",
+      "stubs": {},
+      "exit": 2
     }
   ]
 }

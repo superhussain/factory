@@ -2,6 +2,7 @@
 //! with `skillOverrides` hiding every skill the stage notes do not name.
 
 use super::*;
+use crate::shared::home::runtime_path;
 use std::collections::BTreeSet;
 
 pub(super) const JOB_SETTINGS: &str = "job-settings.json";
@@ -49,11 +50,13 @@ fn stricter<'a>(computed: &'a str, base: Option<&'a Value>) -> &'a str {
 
 /// (settings, allowed count, hidden count): base with skillOverrides mapping allowed names to
 /// name-only and every other known name to user-invocable-only, unless the base level is stricter.
-/// A base `factory` entry is kept as is, and none is added.
+/// A base `factory` entry is kept as is, and none is added. A `hooks.PostToolUse` entry running
+/// nudge follows the base entries, unless an equal one is already there.
 pub(super) fn build_job_settings(
     base: &Map<String, Value>,
     known: &BTreeSet<String>,
     allowed: &BTreeSet<String>,
+    nudge: &str,
 ) -> (Value, usize, usize) {
     let empty = Map::new();
     let base_overrides = base
@@ -84,6 +87,25 @@ pub(super) fn build_job_settings(
     }
     let mut settings = base.clone();
     settings.insert("skillOverrides".into(), Value::Object(overrides));
+    let entry = json!({
+        "matcher": "Bash|Read|TaskOutput",
+        "hooks": [{"type": "command", "command": nudge, "timeout": 10}]
+    });
+    let mut hooks = base
+        .get("hooks")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut post = hooks
+        .get("PostToolUse")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !post.contains(&entry) {
+        post.push(entry);
+    }
+    hooks.insert("PostToolUse".into(), Value::Array(post));
+    settings.insert("hooks".into(), Value::Object(hooks));
     (Value::Object(settings), shown, hidden)
 }
 
@@ -112,7 +134,7 @@ pub(super) fn refresh_job_settings(
     let malformed = || {
         fail(
             format!(
-                "cannot read {}: it must be a JSON object with an optional skillOverrides object",
+                "cannot read {}: it must be a JSON object with an optional skillOverrides object and an optional hooks object whose PostToolUse is a list",
                 base_path.display()
             ),
             2,
@@ -127,6 +149,11 @@ pub(super) fn refresh_job_settings(
         Some(Value::Object(o)) => known.extend(o.keys().cloned()),
         Some(_) => return Err(malformed()),
     }
+    match base.get("hooks") {
+        None => {}
+        Some(Value::Object(h)) if h.get("PostToolUse").is_none_or(Value::is_array) => {}
+        Some(_) => return Err(malformed()),
+    }
     let mut notes = Vec::new();
     for (slug, _) in paths_of(home)? {
         let Some(Value::Object(stages)) = view_field(home, &slug, "stage_notes")? else {
@@ -139,7 +166,11 @@ pub(super) fn refresh_job_settings(
         }
     }
     let allowed = named_skills(&notes, &known);
-    let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed);
+    let nudge = format!(
+        "{} poll-nudge",
+        shlex_quote(&runtime_path()?.to_string_lossy())
+    );
+    let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed, &nudge);
     let out = home.join(JOB_SETTINGS);
     let new = dumps(&settings, INDENT2) + "\n";
     let written = fs::read(&out).ok().as_deref() != Some(new.as_bytes());
@@ -198,7 +229,7 @@ mod tests {
         let mut base = Map::new();
         base.insert("model".into(), json!("example"));
         base.insert("skillOverrides".into(), json!({"tdd": "name-only"}));
-        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed);
+        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed, "f poll-nudge");
         assert_eq!((shown, hidden), (6, 2));
         assert_eq!(settings["model"], json!("example"));
         let overrides = settings["skillOverrides"].as_object().unwrap();
@@ -219,7 +250,7 @@ mod tests {
             "skillOverrides".into(),
             json!({"alpha-skill": "off", "beta-skill": "on", "tdd": "bogus", "factory": "name-only"}),
         );
-        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed);
+        let (settings, shown, hidden) = build_job_settings(&base, &known, &allowed, "f poll-nudge");
         assert_eq!((shown, hidden), (1, 2));
         assert_eq!(
             settings["skillOverrides"],
@@ -230,6 +261,28 @@ mod tests {
                 "tdd": "name-only"
             })
         );
+    }
+
+    #[test]
+    fn job_settings_adds_poll_nudge_hook() {
+        let kept = json!({"matcher": "Edit", "hooks": [{"type": "command", "command": "fmt"}]});
+        let mut base = Map::new();
+        base.insert(
+            "hooks".into(),
+            json!({"PostToolUse": [kept.clone()], "Stop": [kept.clone()]}),
+        );
+        let (settings, ..) = build_job_settings(&base, &set(&[]), &set(&[]), "'/opt/f' poll-nudge");
+        let entry = json!({
+            "matcher": "Bash|Read|TaskOutput",
+            "hooks": [{"type": "command", "command": "'/opt/f' poll-nudge", "timeout": 10}]
+        });
+        assert_eq!(settings["hooks"]["PostToolUse"], json!([kept, entry]));
+        assert_eq!(settings["hooks"]["Stop"], json!([kept]));
+        let again = settings.as_object().unwrap();
+        let (twice, ..) = build_job_settings(again, &set(&[]), &set(&[]), "'/opt/f' poll-nudge");
+        assert_eq!(twice["hooks"], settings["hooks"]);
+        let (fresh, ..) = build_job_settings(&Map::new(), &set(&[]), &set(&[]), "f poll-nudge");
+        assert_eq!(fresh["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -266,7 +319,12 @@ mod tests {
     #[test]
     fn job_settings_malformed_base_exits_2() {
         let home = temp_dir("job-settings-malformed");
-        for base in ["[1]", r#"{"skillOverrides": 1}"#] {
+        for base in [
+            "[1]",
+            r#"{"skillOverrides": 1}"#,
+            r#"{"hooks": []}"#,
+            r#"{"hooks": {"PostToolUse": {}}}"#,
+        ] {
             fs::write(home.join(JOB_SETTINGS_BASE), base).unwrap();
             let e = refresh_job_settings(&home, &[]).unwrap_err();
             assert_eq!(e.code, 2, "{base}");
@@ -292,6 +350,10 @@ mod tests {
             settings["skillOverrides"],
             json!({"alpha-skill": "user-invocable-only"})
         );
+        let command = settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(command.ends_with(" poll-nudge"), "{command}");
         assert_eq!(
             refresh_job_settings(&home, &roots).unwrap(),
             Some((false, shown, hidden))

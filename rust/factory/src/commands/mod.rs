@@ -20,6 +20,7 @@ pub mod move_job;
 pub mod ops;
 pub mod pickup;
 pub mod pipeline;
+pub mod poll_nudge;
 pub mod prompt;
 pub mod retro;
 pub mod screenshots;

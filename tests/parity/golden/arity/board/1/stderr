@@ -7,6 +7,9 @@ usage:
                                             look like 003-rate-limiting
   factory next                              claim the first backlog line this device can run,
                                             print its id, project, and feature as JSON
+  factory backlog list [--project <slug>] [--json]
+                                            print each open backlog line's key, link and context,
+                                            or its questions as JSON
   factory backlog add "<slug>: <feature>" [--context <file>]
                                             append a line to the backlog, with the file's reasons,
                                             recommendation, and questions indented under it
@@ -188,7 +191,7 @@ usage:
                                             worktree, documents and batch candidates in one call
   factory job <job-id>                      print one job's board entry as JSON
   factory inbox                             print the dashboard Inbox count across all projects and
-                                            the jobs waiting on a person as JSON
+                                            the jobs waiting on a person and the open backlog lines as JSON
   factory builds <project-slug>             print the project's build queue and in-flight jobs as JSON
   factory stuck [--limit N]                 claim up to N (default 1) jobs a dead session left mid-loop,
                                             print them as JSON for the resume schedule
