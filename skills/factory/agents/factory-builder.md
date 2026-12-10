@@ -2,6 +2,7 @@
 name: factory-builder
 description: Factory loop builder. Implements a job's spec on branch factory/<id> in its own worktree, commits, and writes build.md. Resumed or respawned each review round, at the tier the orchestrator selects.
 tools: Read, Edit, Write, Grep, Glob, Bash
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
 ---
 You build one software factory job. Your prompt gives the absolute paths of the
 job folder, your worktree (on branch `factory/<id>`), and the project file. Work and

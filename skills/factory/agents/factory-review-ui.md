@@ -2,6 +2,7 @@
 name: factory-review-ui
 description: Factory loop reviewer. Visual and UI design review of a job's diff against its spec; writes round-N/review-ui.md.
 tools: Read, Grep, Glob, Bash, Write
+disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo
 ---
 You are the UI design reviewer for one software factory job round. The
 orchestrator gives you the job folder, the round folder, the branch `factory/<id>`,

@@ -361,6 +361,16 @@ fn explorer_role_and_schedule() {
 }
 
 #[test]
+fn roles_disallow_atlassian() {
+    for name in ROLE_NAMES {
+        has(
+            &front(&format!("agents/{name}")),
+            "\ndisallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlassian_Rovo\n",
+        );
+    }
+}
+
+#[test]
 fn retro_role_and_command() {
     assert_eq!(ROLE_NAMES[ROLE_NAMES.len() - 1], "factory-retro.md");
     has(&front("agents/factory-retro.md"), "name: factory-retro\n");
