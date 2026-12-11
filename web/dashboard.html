@@ -7267,12 +7267,14 @@ let walkthroughShown = null;
 async function listWalkthroughs(j) {
   try {
     const r = await fetch(jobBase(j).replace('./jobs/', './api/jobs/'), { cache: 'no-store' });
-    return new Set(r.ok ? (await r.json()).filter((n) => n.endsWith('walkthrough.html')) : []);
+    return new Set(r.ok ? (await r.json()).filter((n) => n.endsWith('.html')) : []);
   } catch { return new Set(); }
 }
 
-// spec.md keeps the root walkthrough.html; any other X.md has X.walkthrough.html beside it.
+// X.md prefers X.html beside it, then the older walkthrough name.
 function walkthroughFor(name) {
+  const html = name.replace(/\.md$/, '.html');
+  if (walkthroughs.has(html)) return html;
   return name === 'spec.md' ? 'walkthrough.html' : name.replace(/\.md$/, '.walkthrough.html');
 }
 

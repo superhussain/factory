@@ -2368,6 +2368,10 @@ async function capture(outdir, referencePath) {
     };
     await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
     await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
+    await view("frame-only-1280", 1280, 900, "light", async (page) => {
+      await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
+      await page.waitForSelector("p");
+    });
     await view("round-tabs-1280", 1280, 900, "light", openRoundTabs);
     await view("round-tabs-390", 390, 844, "dark", openRoundTabs);
     // keepViewport, since a full-page capture would lay the board out again and shift the clip.

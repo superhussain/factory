@@ -77,7 +77,7 @@ const CSP =
 
 const PROBE = "origin:null cookie:blocked parent:blocked storage:blocked fetch:blocked";
 
-const FRAME_ONLY = "Open this walkthrough from its job in the dashboard.";
+const FRAME_ONLY = "Open this page from its job in the dashboard.";
 
 const captureDir = process.env.FACTORY_CAPTURE_DIR;
 if (captureDir) await mkdir(captureDir, { recursive: true });
