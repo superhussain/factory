@@ -50,6 +50,7 @@ async function withSpend(viewport, run) {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         if (new URL(request.url()).pathname !== "/api/spend") return request.continue();
+        if (answer.held) return answer.held.push(request);
         return request.respond({
           status: answer.status,
           contentType: "application/json",
@@ -80,7 +81,7 @@ async function withSpend(viewport, run) {
 }
 
 test(
-  "the retros page shows pacing cards and charts, and its empty and failed copy",
+  "the retros page shows pacing cards and charts, and its loading, empty and failed copy",
   { timeout: 120000 },
   async () => {
     await withSpend({ width: 1440, height: 900 }, async ({ page, answer, open }) => {
@@ -185,6 +186,12 @@ test(
           document.getElementById("pacing-cards").children.length,
           document.getElementById("pacing-charts").children.length,
         ]);
+      answer.held = [];
+      await open("Loading");
+      assert.deepEqual(await emptied(), ["Loading pacing…", 0, 0]);
+      await answer.held[0].respond({ status: 500 });
+      answer.held = null;
+
       answer.rows = [];
       await open("No merged");
       assert.deepEqual(await emptied(), ["No merged or closed jobs in the last 8 weeks.", 0, 0]);
