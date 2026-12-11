@@ -14,6 +14,7 @@ use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::SLUG;
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{is_link, read_text};
+use crate::shared::guide::{execution_section, MERGING};
 use crate::shared::http::{api_url, cas, platform_agent, urlopen_detail};
 use crate::shared::proc::{capture, which};
 use crate::shared::project::{project_files, r2_target, sha};
@@ -783,6 +784,7 @@ pub fn checks_cmd(call: &Call) -> Res<()> {
             ))
         }
     };
+    eprint!("{}", execution_section(MERGING));
     let pr = board_pr(&home, &slug, &job_id, false)?;
     merge_hold(&home, &slug, &job_id, &pr)?;
     let ci_none = fm_get(&project_meta(&home, &slug)?, "ci") == Some("none");

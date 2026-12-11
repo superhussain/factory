@@ -19,6 +19,7 @@ use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{
     contained, io_fail, is_link, make_job_temp, mkdir_private, normpath, write_atomic,
 };
+use crate::shared::guide::{execution_section, BUILDER_SELECTION};
 use crate::shared::home::{runtime_path, skill_root};
 use crate::shared::http::api;
 use crate::shared::project::{project_files, r2_target};
@@ -736,6 +737,9 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
             write_out(&home, &out, &text)?;
             println!("{}", out.display());
         }
+    }
+    if role == "build" {
+        eprint!("{}", execution_section(BUILDER_SELECTION));
     }
     Ok(())
 }
