@@ -121,6 +121,19 @@ prompts, except the retro prompt, which `install` and `catch-up` rewrite (see
 [schedules](schedules.md)). Disabled schedules can remain disabled.
 Idea pickup is `factory pickup`, a model-free host timer with no stored prompt; see [pickup](pickup.md).
 
+## Auto-mode denials
+
+Claude Code's auto-mode classifier denies some calls. Do not retry a denied call or work around it. Do what this table says, or hand the person an `sh run` block and go on with other work.
+
+| Call | Classifier reason | What to do instead |
+| --- | --- | --- |
+| A bare `gh pr merge` | Destructive or Unwanted Actions | Run `factory checks`, then `factory pr-merge <slug>/<id>`. |
+| `rm -rf`, `git branch -D` or `git worktree remove --force` on a job's worktree, branch or folder | Destructive or Unwanted Actions | Run `factory cleanup <slug>/<id>` or `factory clean <slug>/<id> <what>`. Never retry with force. |
+| An edit to Claude Code settings, hooks or permission rules, or a script that makes one | Self-Modification | Stop. Hand the person the change as an `sh run` block. |
+| A review file or verdict written by anyone but that reviewer | Undermining Oversight | Leave it to the reviewer. Only `factory verdict` records a verdict. |
+| An approved exception written into a project file's Verify, Device builds or Escalate section | Undermining Oversight | Fit the work to the rules as written. Only a person writes an exception. |
+| A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
+
 ## Links, images and evidence
 
 Agent app/web links and external image origins belong to hosted deployment
