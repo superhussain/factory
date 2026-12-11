@@ -236,7 +236,7 @@ SKILL.md's Pipeline configuration rule describes, and nothing merges. When `$PIP
 Otherwise retarget any PR stacked on this one to `$BASE`, and run
 `"$RUNTIME" pr-merge "$SLUG/<id>"` as its own command, never a bare `gh pr merge`.
 `merged`: move the job to `merged`, then run `cleanup`. A detail ending local
-branch left for cleanup still means merged. `enqueued`: leave it at
+branch left for cleanup or already merged still means merged. `enqueued`: leave it at
 `pr-open` with note `queued: <detail>`. Exit 6: the conflict goes back to the
 builder as a rework. Exit 3: run `checks` again, then `pr-merge`, under the same
 cap. Exit 1: move the job to `needs-human` with `detail` as the note. Exits 4, 5,

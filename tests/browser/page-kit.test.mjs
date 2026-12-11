@@ -1,6 +1,7 @@
 // The page.html shell runs in the decision tab's sandboxed frame at desktop and phone
 // sizes: 14 kit sections, nav links that land, no sideways scroll, no network, no CSP
-// refusals. Escape pressed inside the expanded frame collapses it.
+// refusals. A nav click keeps the Display theme. Escape in a filled filter clears it,
+// and the next Escape inside the expanded frame collapses it.
 // node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -27,6 +28,13 @@ async function kitFrame(page) {
   }
   throw new Error("no live page frame rendered within 30s");
 }
+
+const setTheme = (page, value) =>
+  page.evaluate((v) => {
+    const select = document.getElementById("display-theme");
+    select.value = v;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
 
 test("the page shell renders in a dashboard frame and Escape inside it collapses", async () => {
   await prepareAssets();
@@ -104,14 +112,45 @@ test("the page shell renders in a dashboard frame and Escape inside it collapses
         );
       }
 
-      // 2. Expanded, a click inside the page then Escape collapses it, focus on Expand.
+      // 2. With Display Dark, a nav click lands on its section and keeps the theme.
       await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+      await setTheme(page, "dark");
+      let frame = await kitFrame(page);
+      await frame.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+      await frame.click('.kit-nav a[href="#criteria"]');
+      await frame.waitForFunction(() => location.hash === "#criteria");
+      assert.deepEqual(
+        await frame.evaluate(() => ({
+          hash: location.hash,
+          theme: document.documentElement.dataset.theme,
+        })),
+        { hash: "#criteria", theme: "dark" },
+      );
+      await setTheme(page, "system");
+      await frame.waitForFunction(() => !("theme" in document.documentElement.dataset));
+
+      // 3. Expanded, Escape in a filled filter clears it and the page stays open. The next
+      // Escape collapses it, focus on Expand.
       await page.click("#d-doc .html-page-expand");
       assert.equal(
         await page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded")),
         true,
       );
-      await (await kitFrame(page)).click("h1");
+      frame = await kitFrame(page);
+      await frame.type("#kit-filter", "batch");
+      assert.equal(await frame.$$eval("#criteria tbody tr[hidden]", (rows) => rows.length), 1);
+      await page.keyboard.press("Escape");
+      const filtered = await frame.evaluate(() => ({
+        value: document.getElementById("kit-filter").value,
+        hidden: document.querySelectorAll("#criteria tbody tr[hidden]").length,
+      }));
+      assert.deepEqual(
+        {
+          ...filtered,
+          expanded: await page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded")),
+        },
+        { value: "", hidden: 0, expanded: true },
+      );
       await page.keyboard.press("Escape");
       await page.waitForFunction(
         () => !document.querySelector("#d-doc .html-page").classList.contains("expanded"),

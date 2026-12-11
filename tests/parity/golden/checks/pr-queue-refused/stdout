@@ -1,1 +1,1 @@
-{"pr": 44, "status": "refused", "detail": "gh: Required workflow \"sample-validate\" is not satisfied (HTTP 422)"}
+{"pr": 44, "status": "refused", "detail": "enqueuePullRequest: mutation refused; merge-async: gh: Required workflow \"sample-validate\" is not satisfied (HTTP 422)"}

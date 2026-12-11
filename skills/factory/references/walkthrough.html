@@ -1,468 +1,633 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Walkthrough</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job 2899 spec: the HTML artifact becomes the page</title>
+<script>document.documentElement.classList.add('js')</script>
 <style>
-:root{--font-mono:ui-monospace,SFMono-Regular,Menlo,monospace;--radius:8px;--text-primary:#1a1a1a;--text-secondary:#666;--surface-0:#fff;--surface-1:#f3f3f1;--border:#d8d8d4;--bg-accent:#e6efff;--text-accent:#1f4fbf;--border-accent:#8fb0f0;--bg-success:#e3f4e6;--text-success:#1d6b30;--bg-danger:#fbe6e4;--text-danger:#a3261b;--bg-warning:#fbf1d8;--text-warning:#8a5a00}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--text-primary:#f3f4f6;--text-secondary:#9ca3af;--surface-0:#1f2937;--surface-1:#273244;--border:#374151;--bg-accent:#1e2c48;--text-accent:#9dbcff;--border-accent:#4d6fb0;--bg-success:#17331f;--text-success:#8fd7a0;--bg-danger:#3d1c19;--text-danger:#f2a49b;--bg-warning:#3a2e12;--text-warning:#f0cb73}}
-:root[data-theme=dark]{--text-primary:#f3f4f6;--text-secondary:#9ca3af;--surface-0:#1f2937;--surface-1:#273244;--border:#374151;--bg-accent:#1e2c48;--text-accent:#9dbcff;--border-accent:#4d6fb0;--bg-success:#17331f;--text-success:#8fd7a0;--bg-danger:#3d1c19;--text-danger:#f2a49b;--bg-warning:#3a2e12;--text-warning:#f0cb73}
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text-primary);background:var(--surface-0);max-width:1100px;margin:0 auto;padding:16px}
-button{font:inherit;font-size:14px;color:inherit;background:var(--surface-1);border:1px solid var(--border);border-radius:var(--radius);padding:6px 14px;cursor:pointer}
-button[aria-pressed="true"],button[aria-selected="true"]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
-:focus-visible{outline:2px solid var(--text-accent);outline-offset:2px}
-[hidden]{display:none!important}
-.muted{font-size:12px;color:var(--text-secondary);margin:0}
-#doc-kicker{text-transform:uppercase;letter-spacing:.06em}
-h1{font-size:22px;margin:2px 0 4px}
-#doc-summary{margin:0 0 8px}
-dl{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;font-size:13px}
-dt{color:var(--text-secondary)}dd{margin:0 0 0 6px}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
-#stage-status{font-size:13px;color:var(--text-secondary)}
-.map-wrap{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
-.map-scroll{overflow-x:auto}
-.map-wrap>*{min-width:0}
-.map-wrap.stacked{grid-template-columns:1fr}
-#map{display:block;box-sizing:border-box;width:100%;height:auto;font:16px system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--surface-0);border:1px solid var(--border);border-radius:var(--radius)}
-#map text{fill:var(--text-primary)}
-#map .sub{fill:var(--text-secondary);font-size:12px}
-svg.tl .sub{fill:var(--text-secondary);font-size:11px}
-#map .mono{font-family:var(--font-mono)}
-#map .line{stroke:var(--text-secondary);stroke-width:1.5}
-#map .ok{stroke:var(--text-success);stroke-width:1.5}
-#map .cut{stroke:var(--text-danger);stroke-width:1.5;stroke-dasharray:5 4}
-#map .tip{fill:var(--text-secondary)}
-g.node{cursor:pointer}
-g.node rect{stroke-width:1.5}
-g.node.hl rect{fill:var(--bg-accent);stroke:var(--text-accent);stroke-width:2.5}
-g.node:focus{outline:none}
-g.node:focus-visible rect{stroke:var(--text-accent);stroke-width:3}
-#detail{background:var(--surface-1);border-radius:var(--radius);padding:10px 12px}
-#detail h3{margin:2px 0 6px;font-size:15px}
-#detail ul,#bul{margin:0;padding-left:20px;line-height:1.6}
-#map-caption{font-size:13px;color:var(--text-secondary);margin:6px 0 0}
-#example{margin:16px 0}
-.pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.pills button{width:32px;height:32px;padding:0;font-size:12px}
-.pills button[aria-current="step"]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
-h2{font-size:18px;margin:0 0 10px}
-.step{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
-#bul{font-size:15px}
-#measured{margin:10px 0 0;font-size:13px}
-#show-map{margin-top:10px}
-.controls{display:flex;justify-content:space-between;align-items:center;margin:16px 0 4px}
-#steps{position:relative}
-#steps.panning{overflow:clip}
-#steps .peek{position:absolute;overflow:hidden;box-sizing:border-box}
-#count{font-size:13px;color:var(--text-secondary)}
-@media (max-width:720px){.map-wrap,.step{grid-template-columns:1fr}}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--radius);font-size:13px}
-.card{background:var(--surface-1);border-radius:var(--radius);padding:10px 12px}
-.hg{background:var(--bg-success);color:var(--text-success)}.hb{background:var(--bg-danger);color:var(--text-danger)}.hw{background:var(--bg-warning);color:var(--text-warning)}.ha{background:var(--bg-accent);color:var(--text-accent)}
-code{font-family:var(--font-mono);font-size:12px;background:var(--surface-1);padding:1px 4px;border-radius:4px}
-table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--border);padding:4px 8px;text-align:left}
-svg.v{display:block;width:100%;height:auto;max-height:200px;font:13px system-ui,sans-serif}
-svg.v text{fill:var(--text-primary)}
-svg.v .sub{fill:var(--text-secondary);font-size:11px}
-svg.v .mono{font-family:var(--font-mono);font-size:12px}
-svg.v .box{fill:var(--surface-1);stroke:var(--border)}
-svg.v .ex{fill:var(--bg-accent);stroke:var(--border-accent)}
-svg.v .ok{fill:var(--bg-success);stroke:var(--text-success)}
-svg.v .bad{fill:var(--bg-danger);stroke:var(--text-danger)}
-svg.v .risk{fill:var(--bg-warning);stroke:var(--text-warning)}
-svg.v .line{fill:none;stroke:var(--text-secondary);stroke-width:1.5}
-svg.v .cut{fill:none;stroke:var(--text-danger);stroke-width:1.5;stroke-dasharray:5 4}
-svg.v .tip{fill:var(--text-secondary)}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.pair .card>b{display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px}
-.pair .card{overflow-wrap:anywhere}
-@media (max-width:720px){.pair{grid-template-columns:minmax(0,1fr)}:has(> svg.v){overflow-x:auto;contain:inline-size}svg.v{min-width:600px}}
-.t-box{fill:var(--surface-1);stroke:var(--border);background:var(--surface-1)}
-.t-ex{fill:var(--bg-accent);stroke:var(--border-accent);background:var(--bg-accent);color:var(--text-accent)}
-.t-ok{fill:var(--bg-success);stroke:var(--text-success);background:var(--bg-success);color:var(--text-success)}
-.t-bad{fill:var(--bg-danger);stroke:var(--text-danger);background:var(--bg-danger);color:var(--text-danger)}
-.t-risk{fill:var(--bg-warning);stroke:var(--text-warning);background:var(--bg-warning);color:var(--text-warning)}
-svg.tl{display:block;width:100%;height:auto;font:13px system-ui,-apple-system,"Segoe UI",sans-serif}
-svg.tl text{fill:var(--text-primary)}
-svg.tl .axis{stroke:var(--text-secondary);stroke-width:1.5}
-.heat{display:grid;gap:3px}
-.heat div{height:22px;border:1px solid var(--border);border-radius:3px}
-.cards{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.cards small{display:block;font-size:12px;color:var(--text-secondary)}
-.cards b{display:block;font-size:20px}
+/* kit:tokens - shared CSS tokens, theme blocks and base styles. Edit colors here only. */
+:root{
+  --bg:#f6f7f9;--surface:#fff;--surface2:#eef1f5;--text:#14181f;--text-dim:#4d5766;
+  --border:#d9dee6;--border-bright:#7b8696;--accent:#0b5fb3;--accent-dim:#dcebfa;
+  --ok:#17692c;--ok-bg:#e1f3e5;--warn:#8a5a00;--warn-bg:#fbefd0;--risk:#a62a2a;--risk-bg:#fbe3e3;
+  --grid:rgba(20,40,80,.06);--lift:0 2px 10px rgba(10,30,60,.12);
+  --sans:ui-sans-serif,"Helvetica Neue","Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --r1:4px;--r2:8px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0f141b;--surface:#171e28;--surface2:#1e2733;--text:#e8edf4;--text-dim:#a2adbc;
+  --border:#2b3644;--border-bright:#76859a;--accent:#6db3f2;--accent-dim:#1b3552;
+  --ok:#6fd08a;--ok-bg:#16301f;--warn:#e6b751;--warn-bg:#3a2d10;--risk:#f08585;--risk-bg:#3b1a1a;
+  --grid:rgba(140,180,255,.07);--lift:0 2px 12px rgba(0,0,0,.5)}}
+:root[data-theme=dark]{
+  --bg:#0f141b;--surface:#171e28;--surface2:#1e2733;--text:#e8edf4;--text-dim:#a2adbc;
+  --border:#2b3644;--border-bright:#76859a;--accent:#6db3f2;--accent-dim:#1b3552;
+  --ok:#6fd08a;--ok-bg:#16301f;--warn:#e6b751;--warn-bg:#3a2d10;--risk:#f08585;--risk-bg:#3b1a1a;
+  --grid:rgba(140,180,255,.07);--lift:0 2px 12px rgba(0,0,0,.5)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--sans);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+code,.mono{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+code{background:var(--surface2);padding:1px 5px;border-radius:var(--r1)}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:var(--r1)}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+.tag{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim)}
+h1{font:700 clamp(26px,4.4vw,42px)/1.12 var(--serif);margin:8px 0 14px;max-width:24ch}
+h2{font:700 clamp(21px,3vw,28px)/1.2 var(--serif);margin:0 0 6px}
+h3{font-size:16px;margin:0 0 6px}
+.lede{font-size:18px;max-width:62ch;margin:0 0 18px}
+.lane{font:600 12px var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.dimtext{color:var(--text-dim)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+section.sec{padding:48px 0 8px}
+footer{padding:40px 0 60px;color:var(--text-dim);font-size:14px}
+
+/* kit:chip */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{display:inline-flex;align-items:center;gap:6px;font:600 12px/1.35 var(--mono);padding:3px 9px;border-radius:var(--r1);border:1px solid var(--border-bright);background:var(--surface);max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.chip.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok)}
+.chip.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn)}
+.chip.risk{color:var(--risk);background:var(--risk-bg);border-color:var(--risk)}
+.chip.acc{color:var(--accent);background:var(--accent-dim);border-color:var(--accent)}
+
+/* kit:nav */
+nav.toc{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border);border-top:1px solid var(--border)}
+nav.toc .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:6px;padding-bottom:6px;scrollbar-width:thin}
+nav.toc a{flex:none;text-decoration:none;color:var(--text-dim);padding:6px 12px;border-radius:var(--r1);font-size:14px;font-weight:600;border:1px solid transparent}
+nav.toc a:hover{color:var(--text);background:var(--surface2)}
+nav.toc a[aria-current=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-dim)}
+
+/* kit:summary and kit:kpis */
+.three{border:1px solid var(--border-bright);border-left:6px solid var(--accent);border-radius:var(--r2);background:var(--surface);padding:14px 18px;margin:18px 0}
+.three h2{font-size:18px;margin-bottom:8px}
+.three dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
+.three dt{font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--accent);padding-top:3px}
+.three dd{margin:0;max-width:72ch}
+@media(max-width:560px){.three dl{grid-template-columns:1fr;gap:0}.three dd{margin-bottom:8px}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--surface);margin:20px 0}
+.kpi{padding:12px 16px;border-right:1px solid var(--border)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 26px var(--mono);font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--text-dim)}
+@media(max-width:760px){.kpi{border-right:0;border-bottom:1px solid var(--border)}}
+
+/* kit:figure, svg and controls */
+figure{margin:18px 0;background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:14px}
+figcaption{font-size:14px;color:var(--text-dim);margin-top:10px;max-width:80ch}
+figcaption b{color:var(--text)}
+.scroll{overflow-x:auto;max-width:100%;position:relative}
+svg{display:block}
+svg.wide{max-width:none;height:auto}
+svg text{font-family:var(--mono);font-size:12px;fill:var(--text)}
+svg .dim{fill:var(--text-dim)}
+svg .node rect,svg .node path.sh{fill:var(--surface2);stroke:var(--border-bright);stroke-width:1.5}
+svg .node{cursor:pointer}
+svg .node:hover rect,svg .node:hover path.sh{stroke:var(--accent)}
+svg .node.on rect,svg .node.on path.sh{stroke:var(--accent);stroke-width:3;fill:var(--accent-dim)}
+svg .node.up rect{stroke:var(--warn);stroke-dasharray:5 3;stroke-width:2.2}
+svg .node.down rect{stroke:var(--ok);stroke-width:2.2}
+svg .node.new rect{fill:var(--ok-bg);stroke:var(--ok);stroke-width:2.2}
+svg .node.static{cursor:default}
+svg .node.static rect{fill:var(--surface2)}
+svg .node.chg rect{fill:var(--accent-dim);stroke:var(--accent);stroke-width:2}
+svg .node.none rect{fill:var(--surface);stroke-dasharray:5 3}
+svg .node:focus-visible{outline:none}
+svg .node:focus-visible rect,svg .node:focus-visible path.sh{stroke:var(--accent);stroke-width:4}
+svg .edge{fill:none;stroke:var(--border-bright);stroke-width:1.5}
+svg .edge.key{stroke:var(--accent);stroke-width:2.4}
+svg .edge.dash{stroke-dasharray:6 4}
+svg .edge.faded,svg .node.faded{opacity:.35}
+svg .lbl{font-size:12px;font-weight:600;fill:var(--text-dim)}
+svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06em}
+.panel{background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:14px 16px;margin-top:12px;min-height:92px}
+.panel p{margin:4px 0;max-width:70ch}
+.seg{display:inline-flex;border:1px solid var(--border-bright);border-radius:var(--r2);overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;padding:8px 16px;font-weight:600;min-height:40px}
+.seg button+button{border-left:1px solid var(--border-bright)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.btn{border:1px solid var(--border-bright);background:var(--surface);padding:8px 14px;border-radius:var(--r1);font-weight:600;min-height:40px}
+.btn:hover{border-color:var(--accent)}
+.btn[aria-pressed=true]{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.filters .lab{font:600 12px var(--mono);color:var(--text-dim);margin-right:4px}
+.count{font:600 13px var(--mono);color:var(--text-dim);margin-left:auto}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols>*{min-width:0}
+@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--text-dim);margin:10px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px;border:2px solid var(--border-bright)}
+.legend i.n{background:var(--ok-bg);border-color:var(--ok)}
+.legend i.k{background:var(--accent);border-color:var(--accent)}
+
+/* kit:mock - browser wireframe used by before/after and ui-states */
+.mock{border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--bg);overflow:hidden;font-size:13px;position:relative}
+.mock .tabs{display:flex;gap:2px;padding:6px 8px 0;background:var(--surface2);border-bottom:1px solid var(--border);overflow:hidden}
+.mock .tabs span{padding:5px 10px;border:1px solid var(--border);border-bottom:0;border-radius:var(--r1) var(--r1) 0 0;color:var(--text-dim);white-space:nowrap}
+.mock .tabs span.cur{background:var(--bg);color:var(--text);font-weight:700}
+.mock .body{padding:10px;display:flex;flex-direction:column;gap:8px;min-height:250px;position:relative}
+.mock .bar{display:flex;gap:8px;align-items:center;border:1px solid var(--border-bright);border-radius:var(--r1);padding:5px 8px;background:var(--surface);flex-wrap:wrap}
+.mock .bar .sp{margin-left:auto}
+.mock .pill{border:1px solid var(--border-bright);border-radius:var(--r1);padding:1px 8px;font-weight:600;font-size:12px}
+.mock .pill.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.mock .md{border:1px dashed var(--border-bright);border-radius:var(--r1);padding:8px;color:var(--text-dim)}
+.mock .md i{display:block;height:7px;background:var(--border);border-radius:3px;margin:6px 0}
+.mock .frame{border:2px solid var(--accent);border-radius:var(--r1);background:var(--surface);flex:1;min-height:150px;padding:10px;position:relative}
+.mock .frame.small{min-height:70px;flex:none;border-style:dashed}
+.mock .frame b{font:600 11px var(--mono);color:var(--accent);overflow-wrap:anywhere}
+.mock .frame .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.mock .frame .grid span{height:26px;background:var(--accent-dim);border:1px solid var(--accent);border-radius:3px}
+.mock.exp .frame{position:absolute;inset:6px;z-index:2;min-height:0;box-shadow:var(--lift)}
+.mock.exp .body{min-height:290px}
+
+/* kit:table */
+.tbl{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border-bright);font-size:14.5px}
+.tbl th,.tbl td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+.tbl th{font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text-dim);background:var(--surface2)}
+.tbl td.n{font:700 14px var(--mono);width:44px}
+.tblwrap{overflow-x:auto;border-radius:var(--r2);max-width:100%}
+.tbl tr[hidden]{display:none}
+
+/* kit:checklist */
+.check{list-style:none;margin:0;padding:0;border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--surface)}
+.check li{display:flex;gap:10px;align-items:baseline;padding:7px 12px;border-bottom:1px solid var(--border);font-size:14px}
+.check li:last-child{border-bottom:0}
+.check li b{flex:none;font:700 12px var(--mono);min-width:64px}
+.check li.y b{color:var(--ok)}
+.check li.n b{color:var(--text-dim)}
+.check li span{min-width:0;overflow-wrap:anywhere}
+
+/* kit:matrix */
+.matrix{border-collapse:collapse;table-layout:fixed;width:720px;background:var(--surface);border:1px solid var(--border-bright)}
+.matrix col.l{width:240px}.matrix col.t{width:80px}
+.matrix th,.matrix td{border-bottom:1px solid var(--border);padding:6px 8px;font-size:13px;text-align:center}
+.matrix th{font:600 12px var(--mono);color:var(--text-dim);background:var(--surface2);vertical-align:bottom}
+.matrix th.l,.matrix td.l{text-align:left}
+.matrix td.l{border-right:1px solid var(--border)}
+.matrix tbody th{font:400 13px var(--sans);color:var(--text);text-align:left;background:var(--surface);border-right:1px solid var(--border)}
+.matrix .lab{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.matrix .dot{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--accent);vertical-align:middle}
+.matrix .no{color:var(--border-bright)}
+
+/* kit:bars */
+.bars{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;align-items:center}
+.bars .k{font:600 13px var(--mono)}
+.bars .bar{display:flex;align-items:center;gap:8px;min-width:0}
+.bars .bar i{display:block;height:20px;border-radius:3px;background:var(--text-dim);flex:none}
+.bars .bar i.hi{background:var(--accent)}
+.bars .bar b{font:700 13px var(--mono)}
+
+/* kit:risks */
+.risk-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.risk-grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:12px 14px;min-width:0}
+.card .chip{margin-bottom:8px}
+.card p{margin:4px 0;font-size:14.5px}
+.mini{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0;font:600 12px var(--mono)}
+.mini span{border:1px solid var(--border-bright);padding:2px 7px;border-radius:var(--r1);background:var(--surface2)}
+.mini .ar{border:0;background:none;color:var(--text-dim);padding:0}
+.mini .g{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
+.mini .w{border-color:var(--warn);color:var(--warn);background:var(--warn-bg)}
+.mini .x{border-color:var(--risk);color:var(--risk);background:var(--risk-bg)}
+.note{font-size:14.5px;max-width:72ch;color:var(--text-dim)}
 </style>
-<header>
-<p id="doc-kicker" class="muted"></p>
-<h1 id="doc-title"></h1>
-<p id="doc-summary"></p>
-<dl id="doc-meta"></dl>
-</header>
-<div id="tabs" class="row" role="tablist" aria-label="Walkthrough tabs"></div>
-<section id="map-section" aria-label="System map">
-<div class="row">
-<div id="map-variant" class="row" role="group" aria-label="Map variant" style="margin:0"><button type="button" data-variant="proposed">Proposed</button><button type="button" data-variant="today">Today</button></div>
-<button type="button" id="stage-next">Next stage</button><button type="button" id="stage-reset">Reset</button><span id="stage-status" aria-live="polite"></span>
-</div>
-<div class="map-wrap">
-<div><div class="map-scroll"><svg id="map" role="group"></svg></div><p id="map-caption"></p></div>
-<aside id="detail" aria-live="polite"><p id="detail-variant" class="muted"></p><h3 id="detail-title"></h3><ul id="detail-body"></ul></aside>
-</div>
+</head>
+<body>
+<!-- kit:header -->
+<header class="top" style="padding:40px 0 8px"><div class="wrap">
+  <div class="tag">Factory job 2899 &middot; spec review</div>
+  <h1>A job page&rsquo;s HTML file becomes the page</h1>
+  <p class="lede">When a page has its HTML file, the dashboard tab opens on that file, full height, in today&rsquo;s sandboxed frame. Markdown moves behind a switch.</p>
+  <div class="chips">
+    <span class="chip ok">Status: spec ready</span>
+    <span class="chip acc">Gate: spec approval</span>
+    <span class="chip">Next: build Tasks 1 to 6</span>
+    <span class="chip">Review tier: medium</span>
+    <span class="chip warn">Spec runs about 1,200 words against an 800-word budget</span>
+  </div>
+
+  <!-- kit:summary -->
+  <aside class="three" aria-labelledby="three-h">
+    <h2 id="three-h">In three lines</h2>
+    <dl>
+      <dt>What</dt><dd>A spec tab whose page has an HTML file opens on it, full height, with a Page and Markdown switch and an Expand button.</dd>
+      <dt>Why</dt><dd>The agent&rsquo;s best artifact sits one click away in a small box. The request asks for the opposite.</dd>
+      <dt>What stays</dt><dd>The frame, the CSP and the stored file names. Merged round pages keep today&rsquo;s per-round bar.</dd>
+    </dl>
+  </aside>
+
+  <!-- kit:kpis -->
+  <div class="kpis" role="list" aria-label="Slice at a glance">
+    <div class="kpi" role="listitem"><b>1 of 7</b><span>PRs in the roadmap</span></div>
+    <div class="kpi" role="listitem"><b>1</b><span>product file changed: <code>web/dashboard.html</code></span></div>
+    <div class="kpi" role="listitem"><b>11</b><span>acceptance criteria</span></div>
+    <div class="kpi" role="listitem"><b>6</b><span>build tasks</span></div>
+    <div class="kpi" role="listitem"><b>0</b><span>Worker, CSP, CLI, wire or storage changes</span></div>
+  </div>
+</div></header>
+
+<!-- kit:nav -->
+<nav class="toc" aria-label="Sections"><div class="wrap">
+  <a href="#why">Before and after</a><a href="#flow">Flow</a><a href="#states">UI states</a><a href="#areas">Areas</a><a href="#coverage">Coverage</a><a href="#criteria">Criteria</a><a href="#risks">Risks</a><a href="#roadmap">Roadmap</a>
+</div></nav>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--border-bright)"/></marker>
+        <marker id="ahk" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--accent)"/></marker></defs></svg>
+<main class="wrap">
+
+<section class="sec" id="why">
+  <div class="tag">What changes and why</div>
+  <h2>The best artifact stops hiding behind a small bar</h2>
+  <p class="lede">The request swaps markdown job pages for secure, interactive HTML pages. That spans the dashboard, the Worker allowlist, the Rust CLI, role prompts and goldens, so it splits into seven PRs. This first slice touches the dashboard only.</p>
+  <!-- kit:before-after -->
+  <figure>
+    <div class="cols">
+      <div>
+        <div class="lane">Before: open the spec tab on 130-ground-export</div>
+        <div class="mock" role="img" aria-label="Before: markdown spec, an Interactive walkthrough bar with a Show button, and a small frame that loads only after Show">
+          <div class="tabs"><span class="cur">Spec</span><span>Build</span><span>Reviews</span></div>
+          <div class="body">
+            <div class="md"><b>Markdown spec</b><i></i><i style="width:80%"></i><i style="width:92%"></i><i style="width:60%"></i></div>
+            <div class="bar"><span>Interactive walkthrough</span><span class="pill sp">Show</span></div>
+            <div class="frame small"><b>Frame loads only after Show</b></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="lane">After: the same tab</div>
+        <div class="mock" role="img" aria-label="After: a bar with Page, Markdown and Expand, then the HTML page frame at full height, loaded on open">
+          <div class="tabs"><span class="cur">Spec</span><span>Build</span><span>Reviews</span></div>
+          <div class="body">
+            <div class="bar"><span class="pill on">Page</span><span class="pill">Markdown</span><span class="pill sp">Expand</span></div>
+            <div class="frame"><b>HTML page, full height, loaded on open</b><div class="grid"><span></span><span></span><span></span><span></span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tblwrap" style="margin-top:14px"><table class="tbl" aria-label="Before and after">
+      <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>Open spec tab</td><td>markdown first</td><td>HTML page, full height</td></tr>
+        <tr><td>See markdown</td><td>default</td><td><code>Markdown</code> button</td></tr>
+        <tr><td>Frame loads</td><td>after Show</td><td>on open</td></tr>
+      </tbody>
+    </table></div>
+    <figcaption><b>The agent&rsquo;s HTML artifact is second-class today.</b> The running example is made up. Synthetic job <code>130-ground-export</code> has a spec tab, with <code>walkthrough.html</code> holding the queue-batching fixture <code>tests/fixtures/walkthrough-map.html</code>.</figcaption>
+  </figure>
 </section>
-<p id="example"><span class="chip ha">Made-up example</span> <span id="example-text"></span></p>
-<section id="steps" aria-label="Steps">
-<div class="pills" id="pills"></div>
-<div id="pane">
-<p id="kicker" class="muted"></p>
-<h2 id="title"></h2>
-<div class="step">
-<div id="vis"></div>
-<div><ul id="bul"></ul><p id="measured"><span class="chip hw">Measured</span> <span id="measured-text"></span></p><button type="button" id="show-map">Show in diagram</button></div>
-</div>
-</div>
-<div class="controls"><button type="button" id="prev">Back</button><span id="count"></span><button type="button" id="next">Next</button></div>
+
+<section class="sec" id="flow">
+  <div class="tag">Today vs proposed</div>
+  <h2>One new branch in renderDetail decides the page</h2>
+  <p class="lede">Switch between the two call chains. Select a box to see what it does.</p>
+  <!-- kit:flow -->
+  <figure>
+    <div class="filters" role="group" aria-label="Call chain" style="margin-top:0">
+      <div class="seg">
+        <button type="button" data-flow="today" aria-pressed="false">Today</button>
+        <button type="button" data-flow="new" aria-pressed="true">Proposed</button>
+      </div>
+      <span class="legend"><span><i class="n"></i>new path</span><span><i class="k"></i>key edge</span></span>
+    </div>
+    <div data-flowpane="today">
+      <div class="lane">Today: markdown first, frame after Show</div>
+      <div class="scroll"><svg class="wide" viewBox="0 0 1040 110" width="1040" height="110" role="group" aria-label="Today call chain">
+        <g class="node" tabindex="0" role="button" data-d="Entry point. Every tab render runs through it."><rect x="10" y="30" width="114" height="48" rx="8"/><text x="67" y="59" text-anchor="middle">renderDetail</text></g>
+        <g class="node" tabindex="0" role="button" data-d="Turns the page markdown into HTML."><rect x="176" y="30" width="86" height="48" rx="8"/><text x="219" y="59" text-anchor="middle">pageHtml</text></g>
+        <g class="node" tabindex="0" role="button" data-d="Builds the steppers from the markdown."><rect x="314" y="30" width="122" height="48" rx="8"/><text x="375" y="59" text-anchor="middle">buildSteppers</text></g>
+        <g class="node" tabindex="0" role="button" data-d="listWalkthroughs fills the walkthroughs set with the .html names. walkthroughFor('spec.md') gives walkthrough.html."><rect x="488" y="30" width="165" height="48" rx="8"/><text x="570" y="59" text-anchor="middle">addPageWalkthroughs</text></g>
+        <g class="node" tabindex="0" role="button" data-d="addWalkthrough builds the bar for both single and merged pages."><rect x="705" y="30" width="129" height="48" rx="8"/><text x="769" y="59" text-anchor="middle">addWalkthrough</text></g>
+        <g class="node" tabindex="0" role="button" data-d="The frame loads only after Show, at min(760px, 80vh). The Worker serves it to frame loads only, under HTML_CSP (no network, opaque origin)."><rect x="886" y="30" width="143" height="48" rx="8"/><text x="957" y="59" text-anchor="middle">sandboxed iframe</text></g>
+        <path class="edge" d="M124 54H174" marker-end="url(#ah)"/>
+        <path class="edge" d="M262 54H312" marker-end="url(#ah)"/>
+        <path class="edge" d="M436 54H486" marker-end="url(#ah)"/>
+        <path class="edge" d="M653 54H703" marker-end="url(#ah)"/>
+        <path class="edge dash" d="M834 54H884" marker-end="url(#ah)"/>
+        <text class="lbl" x="843" y="46">Show</text>
+      </svg></div>
+    </div>
+    <div data-flowpane="new">
+      <div class="lane">Proposed: the page decides first</div>
+      <div class="scroll"><svg class="wide" viewBox="0 0 880 300" width="880" height="300" role="group" aria-label="Proposed call chain">
+        <g class="node" tabindex="0" role="button" data-d="Same entry point, with one new branch and a key guard."><rect x="10" y="126" width="114" height="48" rx="8"/><text x="67" y="155" text-anchor="middle">renderDetail</text></g>
+        <g class="node" tabindex="0" role="button" data-d="htmlPageFor(f) returns walkthroughFor(f.name) when f.parts is unset, f.name is not needs.md, audit.md or idea.md, and the walkthroughs set holds the file. Otherwise it returns null."><path class="sh" d="M250 110L335 150L250 190L165 150Z"/><text x="250" y="154" text-anchor="middle">htmlPageFor(f)</text></g>
+        <g class="node" tabindex="0" role="button" data-d="No HTML file, or a merged page, or needs.md, audit.md, idea.md: the markdown renders as it does today."><rect x="480" y="26" width="150" height="48" rx="8"/><text x="555" y="55" text-anchor="middle">markdown as today</text></g>
+        <g class="node new" tabindex="0" role="button" data-d="pageView is 'html'. addHtmlPage builds the section in Page mode: the full-height frame loads on open."><rect x="480" y="126" width="186" height="48" rx="8"/><text x="573" y="155" text-anchor="middle">addHtmlPage: Page mode</text></g>
+        <g class="node new" tabindex="0" role="button" data-d="pageView is 'md'. addHtmlPage builds the bar, then the markdown renders under it with the stepper."><rect x="480" y="226" width="179" height="48" rx="8"/><text x="569" y="255" text-anchor="middle">addHtmlPage: bar + md</text></g>
+        <g class="node" tabindex="0" role="button" data-d="Frame already carries this data-key: skip the doc rebuild so the frame keeps its state. Applies in Page mode when a board update re-runs renderDetail."><rect x="750" y="122" width="112" height="56" rx="8"/><text x="806" y="148" text-anchor="middle">key guard</text><text x="806" y="165" text-anchor="middle" class="dim">frame kept</text></g>
+        <path class="edge" d="M124 150H163" marker-end="url(#ah)"/>
+        <path class="edge dash" d="M335 150H365V50H478" marker-end="url(#ah)"/><text class="lbl" x="376" y="42">null</text>
+        <path class="edge key" d="M335 150H478" marker-end="url(#ahk)"/><text class="lbl" x="376" y="142">file, html</text>
+        <path class="edge key" d="M365 150V250H478" marker-end="url(#ahk)"/><text class="lbl" x="376" y="242">file, md</text>
+        <path class="edge dash" d="M666 150H748" marker-end="url(#ah)"/><text class="lbl" x="676" y="142">re-render</text>
+      </svg></div>
+    </div>
+    <div class="panel" id="flow-panel" aria-live="polite"><p class="dimtext">Select a box in either chain. Proposed: <code>htmlPageFor(f)</code> returns the file name, or <code>null</code> for needs.md, audit.md, idea.md, merged pages and pages without HTML.</p></div>
+    <figcaption><b>The decision comes before any markdown work.</b> A page without an HTML file takes the first branch and renders exactly as it does today.</figcaption>
+  </figure>
 </section>
+
+<section class="sec" id="states">
+  <div class="tag">New UI states</div>
+  <h2>Page, Markdown and Expand are three switches on one section</h2>
+  <p class="lede">Pick a state. The mock follows the spec, and the checklist lists which elements exist in that state.</p>
+  <!-- kit:ui-states -->
+  <figure>
+    <div class="filters" role="group" aria-label="UI state" style="margin-top:0">
+      <div class="seg">
+        <button type="button" data-st="page" aria-pressed="true">Page</button>
+        <button type="button" data-st="md" aria-pressed="false">Markdown</button>
+        <button type="button" data-st="exp" aria-pressed="false">Expand</button>
+      </div>
+      <span class="count" aria-live="polite" id="st-name"></span>
+    </div>
+
+    <div class="cols" data-statepane="page">
+      <div>
+        <div class="lane">State: Page</div>
+        <div class="mock" role="img" aria-label="Page state: bar with Page pressed, then the frame">
+          <div class="tabs"><span class="cur">Spec</span><span>Build</span><span>Reviews</span></div>
+          <div class="body">
+            <div class="bar"><span class="pill on">Page</span><span class="pill">Markdown</span><span class="pill sp">Expand</span></div>
+            <div class="frame"><b>iframe.html-page-frame, sandbox=allow-scripts</b><div class="grid"><span></span><span></span><span></span><span></span></div></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="lane">Elements in <code>#d-doc</code></div>
+        <ul class="check">
+          <li class="y"><b>present</b><span><code>section.html-page</code></span></li>
+          <li class="y"><b>present</b><span>Page and Markdown buttons, <code>aria-pressed</code> on Page</span></li>
+          <li class="y"><b>present</b><span>Expand button</span></li>
+          <li class="y"><b>present</b><span><code>div.html-page-view</code></span></li>
+          <li class="y"><b>present</b><span><code>iframe.html-page-frame</code></span></li>
+          <li class="n"><b>absent</b><span>markdown and stepper</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cols" data-statepane="md" style="margin-top:18px">
+      <div>
+        <div class="lane">State: Markdown</div>
+        <div class="mock" role="img" aria-label="Markdown state: bar with Markdown pressed, then markdown and stepper, no frame">
+          <div class="tabs"><span class="cur">Spec</span><span>Build</span><span>Reviews</span></div>
+          <div class="body">
+            <div class="bar"><span class="pill">Page</span><span class="pill on">Markdown</span></div>
+            <div class="md"><b>Markdown spec</b><i></i><i style="width:84%"></i><i style="width:70%"></i></div>
+            <div class="md"><b>Stepper</b> (html-stepper under the bar)<i></i><i style="width:50%"></i></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="lane">Elements in <code>#d-doc</code></div>
+        <ul class="check">
+          <li class="y"><b>present</b><span><code>section.html-page</code></span></li>
+          <li class="y"><b>present</b><span>Page and Markdown buttons, <code>aria-pressed</code> on Markdown</span></li>
+          <li class="n"><b>absent</b><span>Expand button</span></li>
+          <li class="n"><b>absent</b><span><code>div.html-page-view</code></span></li>
+          <li class="n"><b>absent</b><span><code>iframe.html-page-frame</code></span></li>
+          <li class="y"><b>present</b><span>markdown and stepper</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cols" data-statepane="exp" style="margin-top:18px">
+      <div>
+        <div class="lane">State: Expand</div>
+        <div class="mock exp" role="img" aria-label="Expand state: the frame fills the viewport less 12px a side, button reads Collapse">
+          <div class="tabs"><span class="cur">Spec</span><span>Build</span><span>Reviews</span></div>
+          <div class="body">
+            <div class="bar"><span class="pill on">Page</span><span class="pill">Markdown</span><span class="pill sp">Collapse</span></div>
+            <div class="frame"><b>fills the viewport less 12px a side</b><div class="grid"><span></span><span></span><span></span><span></span></div></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="lane">Elements in <code>#d-doc</code></div>
+        <ul class="check">
+          <li class="y"><b>present</b><span><code>section.html-page</code></span></li>
+          <li class="y"><b>present</b><span>Page and Markdown buttons, <code>aria-pressed</code> on Page</span></li>
+          <li class="y"><b>present</b><span>button reads Collapse, aria <code>Collapse page</code></span></li>
+          <li class="y"><b>present</b><span><code>div.html-page-view</code>, expanded</span></li>
+          <li class="y"><b>present</b><span><code>iframe.html-page-frame</code></span></li>
+          <li class="n"><b>absent</b><span>markdown and stepper</span></li>
+        </ul>
+        <p class="note">Escape collapses it, and focus returns to Expand.</p>
+      </div>
+    </div>
+    <figcaption><b>Markdown mode keeps the bar and drops the frame.</b> A swipe peek (<code>live</code> false) draws the bar and an empty view, with no frame at all.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="areas">
+  <div class="tag">Affected areas</div>
+  <h2>Three of seven areas change; the product code is one file</h2>
+  <!-- kit:lanes -->
+  <figure>
+    <div class="scroll"><svg class="wide" viewBox="0 0 760 340" width="760" height="340" role="img" aria-label="Affected areas by lane. Changed: Dashboard and assets, Verification, Documentation. No change: Runtime, Agent bundle, Hosted Worker, Deployment tooling.">
+      <text class="hdr" x="10" y="20">AREA</text><text class="hdr" x="230" y="20">CHANGE</text>
+      <g class="node static chg"><rect x="10" y="32" width="200" height="40" rx="6"/><text x="22" y="56">Dashboard / assets</text></g>
+      <g class="node static chg"><rect x="230" y="32" width="480" height="40" rx="6"/><text x="242" y="56">web/dashboard.html page view</text></g>
+      <g class="node static chg"><rect x="10" y="82" width="200" height="40" rx="6"/><text x="22" y="106">Verification</text></g>
+      <g class="node static chg"><rect x="230" y="82" width="480" height="40" rx="6"/><text x="242" y="106">html-page.test.mjs, 4 tests, 2 capture views</text></g>
+      <g class="node static chg"><rect x="10" y="132" width="200" height="40" rx="6"/><text x="22" y="156">Documentation</text></g>
+      <g class="node static chg"><rect x="230" y="132" width="480" height="40" rx="6"/><text x="242" y="156">dashboard-tour.md, development.md table</text></g>
+      <path class="edge key" d="M720 52H736V102H712" marker-end="url(#ahk)"/>
+      <path class="edge key" d="M736 102V152H712" marker-end="url(#ahk)"/>
+      <line x1="10" y1="188" x2="750" y2="188" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 4"/>
+      <text class="hdr" x="10" y="210">NO CHANGE</text>
+      <g class="node static none"><rect x="10" y="222" width="200" height="34" rx="6"/><text x="22" y="244">Runtime (Rust CLI)</text></g>
+      <g class="node static none"><rect x="230" y="222" width="200" height="34" rx="6"/><text x="242" y="244">Agent bundle</text></g>
+      <g class="node static none"><rect x="10" y="266" width="200" height="34" rx="6"/><text x="22" y="288">Hosted Worker</text></g>
+      <g class="node static none"><rect x="230" y="266" width="200" height="34" rx="6"/><text x="242" y="288">Deployment tooling</text></g>
+      <text class="lbl" x="450" y="244">none</text><text class="lbl" x="450" y="288">none</text>
+    </svg></div>
+    <div class="legend"><span><i class="k"></i>changed</span><span><i></i>no change</span></div>
+    <figcaption><b>Edits land in one product file.</b> The blue arrows show the tests and docs following the dashboard change. Runtime, bundle, Worker and deployment stay as they are.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="coverage">
+  <div class="tag">Coverage</div>
+  <h2>Six tasks cover all eleven criteria</h2>
+  <p class="lede">A dot means the task serves the criterion. Every row has at least one dot. Hover a label for its full text.</p>
+  <!-- kit:matrix -->
+  <figure>
+    <div class="scroll"><table class="matrix" aria-label="Criteria by task coverage">
+      <colgroup><col class="l"><col class="t"><col class="t"><col class="t"><col class="t"><col class="t"><col class="t"></colgroup>
+      <thead><tr><th class="l" scope="col">Criterion</th><th scope="col" title="Task 1: Page view">1 Page view</th><th scope="col" title="Task 2: New test">2 New test</th><th scope="col" title="Task 3: Update old tests">3 Old tests</th><th scope="col" title="Task 4: Capture views">4 Capture</th><th scope="col" title="Task 5: Tour copy">5 Tour</th><th scope="col" title="Task 6: Evidence">6 Evidence</th></tr></thead>
+      <tbody>
+        <tr><th class="l" scope="row"><span class="lab" title="1. The spec tab with walkthrough.html opens in Page mode">1. The spec tab with walkthrough.html opens in Page mode</span></th><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="2. Markdown shows the markdown and stepper; Page brings the frame back">2. Markdown shows the markdown and stepper; Page brings the frame back</span></th><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="3. Expand fills the viewport; Escape collapses and returns focus">3. Expand fills the viewport; Escape collapses and returns focus</span></th><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="4. A re-render in Page mode keeps the same frame element">4. A re-render in Page mode keeps the same frame element</span></th><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="5. Pages without HTML are untouched; merged round pages keep their bar">5. Pages without HTML are untouched; merged round pages keep their bar</span></th><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="6. Security still holds: sandbox probe, CSP, frame-only 403, no external requests">6. Security still holds: sandbox probe, CSP, frame-only 403, no external requests</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="7. Updated tests pass">7. Updated tests pass</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="8. The new test is in the browser case list">8. The new test is in the browser case list</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="9. The tour names the switch">9. The tour names the switch</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="10. Visual evidence, before and after">10. Visual evidence, before and after</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td></tr>
+        <tr><th class="l" scope="row"><span class="lab" title="11. Assets, format and lint pass">11. Assets, format and lint pass</span></th><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="no" aria-hidden="true">&ndash;</span><span class="sr">not covered</span></td><td><span class="dot" aria-hidden="true"></span><span class="sr">covered</span></td></tr>
+      </tbody>
+    </table></div>
+    <div class="legend"><span>Tasks: 1 Page view, 2 New test, 3 Update old tests, 4 Capture views, 5 Tour copy, 6 Evidence</span></div>
+  </figure>
+</section>
+
+<section class="sec" id="criteria">
+  <div class="tag">Acceptance criteria</div>
+  <h2>Eleven criteria, each tied to one command</h2>
+  <p class="lede">Filter by how a criterion is checked. Run <code>mise exec -- node tests/browser/provision.mjs</code> once before the browser checks.</p>
+  <!-- kit:criteria -->
+  <div class="filters" role="group" aria-label="Filter criteria by check">
+    <span class="lab">Check</span>
+    <button class="btn" type="button" data-cf="all" aria-pressed="true">All</button>
+    <button class="btn" type="button" data-cf="new" aria-pressed="false">New test</button>
+    <button class="btn" type="button" data-cf="old" aria-pressed="false">Existing tests</button>
+    <button class="btn" type="button" data-cf="grep" aria-pressed="false">grep</button>
+    <button class="btn" type="button" data-cf="cap" aria-pressed="false">Capture</button>
+    <button class="btn" type="button" data-cf="lint" aria-pressed="false">Assets and lint</button>
+    <span class="count" id="cf-count" aria-live="polite">11 of 11 criteria</span>
+  </div>
+  <div class="tblwrap"><table class="tbl" id="crit">
+    <thead><tr><th>#</th><th>Criterion</th><th>Check</th></tr></thead>
+    <tbody>
+    <tr data-k="new"><td class="n">1</td><td>The spec tab with <code>walkthrough.html</code> opens in Page mode: one <code>.html-page-frame</code> with <code>sandbox="allow-scripts"</code>, no <code>.html-stepper</code> and no markdown <code>h1</code> in <code>#d-doc</code></td><td><code>node --test tests/browser/html-page.test.mjs</code></td></tr>
+    <tr data-k="new"><td class="n">2</td><td><code>Markdown</code> shows the markdown and stepper under the bar with <code>aria-pressed="true"</code>. <code>Page</code> brings the frame back.</td><td>same</td></tr>
+    <tr data-k="new"><td class="n">3</td><td><code>Expand</code> fills the viewport less 12px a side. Escape collapses it, and focus returns to <code>Expand</code>.</td><td>same</td></tr>
+    <tr data-k="new"><td class="n">4</td><td><code>renderDetail()</code> in Page mode keeps the same frame element</td><td>same</td></tr>
+    <tr data-k="new"><td class="n">5</td><td>A page without HTML renders markdown with no <code>.html-page</code>. A merged round page with HTML keeps its &ldquo;Interactive walkthrough&rdquo; bar.</td><td>same</td></tr>
+    <tr data-k="old"><td class="n">6</td><td>Sandbox probe, CSP header, frame-only 403 and zero external requests still hold</td><td><code>node --test tests/browser/html-stepper.test.mjs</code></td></tr>
+    <tr data-k="old"><td class="n">7</td><td>Updated tests pass</td><td><code>node --test tests/browser/walkthrough-map.test.mjs tests/browser/stepper-swipe.test.mjs tests/browser/paseo-embed.test.mjs</code></td></tr>
+    <tr data-k="grep"><td class="n">8</td><td>The new test is in the browser case list</td><td><code>grep -n "html-page.test.mjs" tests/fixtures/browser-cases.json</code></td></tr>
+    <tr data-k="grep"><td class="n">9</td><td>The tour names the switch</td><td><code>grep -n "Page and Markdown" docs/dashboard-tour.md</code></td></tr>
+    <tr data-k="cap"><td class="n">10</td><td>Visual evidence: <code>html-page-spec-1280</code> (1280x900, light) and <code>html-page-spec-390</code> (390x844, dark, touch), full viewport, synthetic job <code>130-ground-export</code> spec tab. Before and after PNGs sit beside build.md.</td><td><code>FACTORY_CAPTURE_VIEWS=html-page-spec-1280,html-page-spec-390 node tests/browser/run.mjs --capture .context/cap --reference-html &lt;abs path to main's web/dashboard.html&gt;</code></td></tr>
+    <tr data-k="lint"><td class="n">11</td><td>Assets, format and lint pass</td><td><code>mise exec -- pnpm run test:assets &amp;&amp; mise exec -- pnpm run format:check &amp;&amp; mise exec -- pnpm run lint</code></td></tr>
+    </tbody></table></div>
+  <!-- kit:bar-chart -->
+  <figure>
+    <div class="lane">Where the checks land</div>
+    <div class="bars" role="img" aria-label="Criteria count per check: new test 5, existing tests 2, grep 2, capture 1, assets and lint 1">
+      <span class="k">new test</span><span class="bar"><i class="hi" style="width:calc(5*18%)"></i><b>5</b></span>
+      <span class="k">existing tests</span><span class="bar"><i style="width:calc(2*18%)"></i><b>2</b></span>
+      <span class="k">grep</span><span class="bar"><i style="width:calc(2*18%)"></i><b>2</b></span>
+      <span class="k">capture</span><span class="bar"><i style="width:18%"></i><b>1</b></span>
+      <span class="k">assets and lint</span><span class="bar"><i style="width:18%"></i><b>1</b></span>
+    </div>
+    <figcaption><b>Five of eleven criteria rest on one new test file.</b> Counts come from the Check column above.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="risks">
+  <div class="tag">Risks</div>
+  <h2>Test churn is the main risk; security does not move</h2>
+  <!-- kit:risks -->
+  <div class="risk-grid">
+    <div class="card"><span class="chip warn">Test churn</span><p>Four browser tests change selectors. The security asserts must move intact, and review checks that.</p></div>
+    <div class="card"><span class="chip warn">Swipe</span><p>A swipe inside a full-height frame no longer flips tabs. Tabs and keys still work.</p></div>
+    <div class="card"><span class="chip risk">Stale content</span><p>The key guard keeps an open frame when the HTML file changes on the server. Switching tabs reloads it.</p></div>
+    <div class="card"><span class="chip ok">Security</span><p>The sandbox, CSP, network and auth stay the same. No new route.</p></div>
+  </div>
+  <p class="note">The skill survey for Sub-job 2 sits in <code>spec-evidence.md</code>. No &ldquo;html anything&rdquo; skill is on this host.</p>
+</section>
+
+<section class="sec" id="roadmap">
+  <div class="tag">Roadmap</div>
+  <h2>Seven PRs; three of them wait on the rename</h2>
+  <p class="lede">This slice (dashboard only) is the first PR. Sub-jobs 1 to 6 follow. Select a sub-job to see what it needs (dashed amber) and what it unlocks (solid green).</p>
+  <!-- kit:roadmap -->
+  <figure>
+    <div class="scroll"><svg class="wide" id="svg-road" viewBox="0 0 1020 330" width="1020" height="330" role="group" aria-label="Sub-job dependency graph">
+      <g class="node static none" data-id="s0"><rect x="30" y="250" width="190" height="60" rx="8"/><text x="42" y="276">This slice</text><text x="42" y="294" class="dim">dashboard only</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s1" data-up="" data-dn="s2 s4 s5" data-t="Sub-job 1: rename" data-d="Rename HTML artifacts to page names: accept spec.html, build.html, decision.html and round-N/review-&lt;kind&gt;.html in the Worker JOB_FILE/JOB_REL, the Rust path regex in shared/consts.rs, conflict naming in sync.rs and the wait.rs watch list. The dashboard prefers the new name and still reads walkthrough.html names. The frame-only 403 reads &quot;Open this page from its job in the dashboard.&quot;"><rect x="30" y="130" width="190" height="60" rx="8"/><text x="42" y="156">1 rename</text><text x="42" y="174" class="dim">page names</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s2" data-up="s1" data-dn="s3" data-t="Sub-job 2: format" data-d="Standard HTML page format: add references/pages.md and a references/page.html shell to the factory skill. The shell has a header with a status chip, a 120-word summary, section nav and a #theme= hash. Components: stepper, map, filterable table, collapsible evidence, diff, before/after, check list, state-machine prototype panel. Required sections per page (spec, build, review, grounding, decision) and the security floor (no network, escaped code, synthetic data, 1 MiB). It folds in the skill survey from job 2899."><rect x="290" y="30" width="190" height="60" rx="8"/><text x="302" y="56">2 format</text><text x="302" y="74" class="dim">pages.md, page.html</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s3" data-up="s2" data-dn="s6" data-t="Sub-job 3: prompts" data-d="Role prompts write HTML pages: every role writes its &lt;page&gt;.html each run. Markdown keeps the first-line records (verdict, Tier:, CLOSED:) and the summary. Update skills/factory/agents/*.md, SKILL.md and the parity prompt goldens."><rect x="550" y="30" width="190" height="60" rx="8"/><text x="562" y="56">3 prompts</text><text x="562" y="74" class="dim">roles write HTML</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s4" data-up="s1" data-dn="s6" data-t="Sub-job 4: rounds" data-d="Round pages show HTML: merged review and grounding tabs show a round's HTML page as the page, with one button per round that has one, newest first."><rect x="290" y="130" width="190" height="60" rx="8"/><text x="302" y="156">4 rounds</text><text x="302" y="174" class="dim">merged tabs show HTML</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s5" data-up="s1" data-dn="" data-t="Sub-job 5: images" data-d="HTML pages show the job's images: let a page frame display PNG, JPEG, GIF and WebP files from its own job folder without opening network access to anything else."><rect x="290" y="230" width="190" height="60" rx="8"/><text x="302" y="256">5 images</text><text x="302" y="274" class="dim">PNG, JPEG, GIF, WebP</text></g>
+      <g class="node" tabindex="0" role="button" data-id="s6" data-up="s3 s4" data-dn="" data-t="Sub-job 6: source view" data-d="Markdown becomes the source view: once every role writes HTML, the dashboard labels markdown &quot;Source&quot; and pages drop prose that duplicates the HTML. Pipeline parsers keep reading the first-line records."><rect x="810" y="130" width="190" height="60" rx="8"/><text x="822" y="156">6 source view</text><text x="822" y="174" class="dim">markdown = Source</text></g>
+      <g id="road-edges">
+        <path class="edge" data-f="s1" data-to="s2" d="M220 160H255V60H288" marker-end="url(#ah)"/>
+        <path class="edge" data-f="s1" data-to="s4" d="M220 160H288" marker-end="url(#ah)"/>
+        <path class="edge" data-f="s1" data-to="s5" d="M220 160H255V260H288" marker-end="url(#ah)"/>
+        <path class="edge" data-f="s2" data-to="s3" d="M480 60H548" marker-end="url(#ah)"/>
+        <path class="edge" data-f="s3" data-to="s6" d="M740 60H776V145H808" marker-end="url(#ah)"/>
+        <path class="edge" data-f="s4" data-to="s6" d="M480 160H760V175H808" marker-end="url(#ah)"/>
+      </g>
+      <text class="lbl" x="30" y="24">depends on, left to right</text>
+    </svg></div>
+    <div class="panel" id="road-panel" aria-live="polite"><p class="dimtext">Select a sub-job. The table below lists every dependency.</p></div>
+    <figcaption><b>Sub-job 6 waits on two branches.</b> It needs 3 (via 2) and 4. Sub-jobs 4 and 5 depend only on 1, so they can run in parallel with 2.</figcaption>
+  </figure>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>#</th><th>Sub-job</th><th>Depends on</th></tr></thead><tbody>
+    <tr><td class="n">1</td><td>Rename HTML artifacts to page names</td><td>none listed</td></tr>
+    <tr><td class="n">2</td><td>Standard HTML page format</td><td>1</td></tr>
+    <tr><td class="n">3</td><td>Role prompts write HTML pages</td><td>2</td></tr>
+    <tr><td class="n">4</td><td>Round pages show HTML</td><td>1</td></tr>
+    <tr><td class="n">5</td><td>HTML pages show the job&rsquo;s images</td><td>1</td></tr>
+    <tr><td class="n">6</td><td>Markdown becomes the source view</td><td>3, 4</td></tr>
+  </tbody></table></div>
+</section>
+
+</main>
+<footer><div class="wrap">Source: job 2899 <code>spec.md</code> and <code>spec-evidence.md</code>. Every fact on this page comes from those two files.</div></footer>
+
 <script>
-// DATA START
-const DOC = {
-  kicker: 'Factory job 000-example',
-  title: 'Walkthrough title',
-  summary: 'One sentence: what changes and why.',
-  meta: [['Status', 'Spec ready'], ['Job', '000-example']],
-  example: 'Ticket T1 from kiosk K1.',
-};
-const MAP = {
-  w: 420, h: 120,
-  caption: { proposed: 'One sentence on the proposed system.', today: 'One sentence on the system today.' },
-  nodes: [
-    { id: 'kiosk', x: 20, y: 30, w: 150, h: 56, label: 'Kiosk', sub: 'POST /tickets', tone: 'ex', detail: ['What it does.', 'What changes.'] },
-    { id: 'api', x: 250, y: 30, w: 150, h: 56, label: 'Ticket API', sub: 'validates', detail: ['What it does.', 'What changes.'] },
-  ],
-  edges: [{ from: 'kiosk', to: 'api', label: 'ticket' }],
-  stages: [{ label: 'Take the ticket', nodes: ['kiosk', 'api'] }],
-};
-const TABS = [{ id: 'overview', name: 'Overview', steps: [
-  { t: 'Replace this step', v: { kind: 'table', head: ['Part', 'Status'], rows: [['Ticket API', { s: 'ok', tone: 'ok' }]] }, b: ['Bullet HTML.'], nodes: ['api'] },
-] }];
-// DATA END
+(function(){
+var root=document.documentElement;
 const applyTheme = () => {
-  const t = new URLSearchParams(location.hash.slice(1)).get('theme');
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('theme')) return;
+  const t = p.get('theme');
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 };
 applyTheme();
 addEventListener('hashchange', applyTheme);
-const $ = (id) => document.getElementById(id);
-const NS = $('map').namespaceURI;
-const svg = (tag, attrs, text) => {
-  const e = document.createElementNS(NS, tag);
-  for (const k in attrs) e.setAttribute(k, attrs[k]);
-  if (text != null) e.textContent = text;
-  return e;
-};
-const html = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-};
-const both = (x) => x.in || ['today', 'proposed'];
-const NAME = { proposed: 'Proposed', today: 'Today' };
+function $(s,c){return (c||document).querySelector(s)}
+function $$(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))}
+function press(btns,on){btns.forEach(function(b){b.setAttribute('aria-pressed',b===on?'true':'false')})}
 
-$('doc-kicker').textContent = DOC.kicker;
-$('doc-title').textContent = DOC.title;
-$('doc-summary').textContent = DOC.summary;
-for (const [k, v] of DOC.meta) $('doc-meta').append(html('dt', '', k), html('dd', '', v));
-$('example-text').textContent = DOC.example;
+/* nav highlight */
+var links=$$('nav.toc a');
+function spy(){var cur=null;links.forEach(function(a){var s=$(a.getAttribute('href'));if(s&&s.getBoundingClientRect().top<120)cur=a});links.forEach(function(a){a.removeAttribute('aria-current')});if(cur)cur.setAttribute('aria-current','true')}
+addEventListener('scroll',spy,{passive:true});spy();
 
-let variant = 'proposed', stage = -1;
-const nodeEls = {};
-function setDetail(title, items) {
-  $('detail-variant').textContent = NAME[variant];
-  $('detail-title').textContent = title;
-  $('detail-body').replaceChildren(...items.map((t) => html('li', '', t)));
-}
-function highlight(ids) {
-  for (const id in nodeEls) nodeEls[id].classList.toggle('hl', ids.includes(id));
-}
-function setVariant(v) {
-  variant = v;
-  for (const b of $('map-variant').children) b.setAttribute('aria-pressed', String(b.dataset.variant === v));
-  $('map').setAttribute('aria-label', 'System map, ' + NAME[v]);
-  for (const e of $('map').querySelectorAll('[data-in]')) e.style.display = e.dataset.in.split(' ').includes(v) ? '' : 'none';
-  $('map-caption').textContent = MAP.caption[v];
-  stage = -1;
-  $('stage-status').textContent = '';
-  highlight([]);
-  setDetail('Click a box', ['Each box says what its part does.']);
-}
+/* panel for node details */
+function show(panel,title,text,extra){panel.textContent='';var h=document.createElement('h3');h.textContent=title;var p=document.createElement('p');p.textContent=text;panel.appendChild(h);panel.appendChild(p);if(extra){var q=document.createElement('p');q.className='dimtext';q.textContent=extra;panel.appendChild(q)}}
+function wire(nodes,fn){nodes.forEach(function(n){function go(){nodes.forEach(function(x){x.classList.remove('on')});n.classList.add('on');fn(n,nodes)}
+  n.addEventListener('click',go);n.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})})}
 
-if (MAP) {
-  const map = $('map');
-  map.setAttribute('viewBox', '0 0 ' + MAP.w + ' ' + MAP.h);
-  map.style.minWidth = Math.min(MAP.w, 600) + 'px';
-  // The detail panel moves under the map when the map's column would draw it below MAP.w.
-  const wrap = document.querySelector('.map-wrap');
-  new ResizeObserver(() => wrap.classList.toggle('stacked', ((wrap.clientWidth - 12) * 2) / 3 < MAP.w)).observe(wrap);
-  const byId = Object.fromEntries(MAP.nodes.map((n) => [n.id, n]));
-  // A point on the line between the two centers, where it crosses n's border.
-  const clip = (n, dx, dy) => Math.min(n.w / 2 / Math.abs(dx || 1e-9), n.h / 2 / Math.abs(dy || 1e-9));
-  for (const e of MAP.edges) {
-    const a = byId[e.from], b = byId[e.to];
-    const ax = a.x + a.w / 2, ay = a.y + a.h / 2, dx = b.x + b.w / 2 - ax, dy = b.y + b.h / 2 - ay;
-    const s = clip(a, dx, dy), t = 1 - clip(b, dx, dy), len = Math.hypot(dx, dy);
-    const x2 = ax + dx * t, y2 = ay + dy * t, ux = dx / len, uy = dy / len;
-    const g = svg('g', { 'data-in': both(e).join(' ') });
-    g.append(svg('line', { class: e.tone || 'line', x1: ax + dx * s, y1: ay + dy * s, x2: x2 - ux * 6, y2: y2 - uy * 6 }));
-    g.append(svg('path', { class: 'tip', d: 'M' + x2 + ',' + y2 + 'L' + (x2 - ux * 8 - uy * 4) + ',' + (y2 - uy * 8 + ux * 4) + 'L' + (x2 - ux * 8 + uy * 4) + ',' + (y2 - uy * 8 - ux * 4) + 'z' }));
-    if (e.label) g.append(svg('text', { class: 'sub', x: ax + dx / 2, y: ay + dy / 2 - 6, 'text-anchor': 'middle' }, e.label));
-    map.append(g);
-  }
-  for (const n of MAP.nodes) {
-    const g = svg('g', { class: 'node', 'data-id': n.id, 'data-in': both(n).join(' '), tabindex: 0, role: 'button', 'aria-label': n.label + ', show details' });
-    g.append(svg('rect', { class: 't-' + (n.tone || 'box'), x: n.x, y: n.y, width: n.w, height: n.h, rx: 8 }));
-    g.append(svg('text', { x: n.x + 12, y: n.y + 22 }, n.label));
-    if (n.sub) g.append(svg('text', { class: 'sub mono', x: n.x + 12, y: n.y + 40 }, n.sub));
-    const open = () => setDetail(n.label, n.detail || []);
-    g.addEventListener('click', open);
-    g.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
-    });
-    nodeEls[n.id] = g;
-    map.append(g);
-  }
-  for (const b of $('map-variant').children) b.addEventListener('click', () => setVariant(b.dataset.variant));
-  $('stage-next').addEventListener('click', () => {
-    const k = (stage + 1) % MAP.stages.length;
-    setVariant('proposed');
-    stage = k;
-    highlight(MAP.stages[k].nodes);
-    $('stage-status').textContent = 'Stage ' + (k + 1) + ' of ' + MAP.stages.length + ': ' + MAP.stages[k].label;
-  });
-  $('stage-reset').addEventListener('click', () => {
-    stage = -1;
-    highlight([]);
-    $('stage-status').textContent = '';
-  });
-  setVariant('proposed');
-} else {
-  $('map-section').remove();
-}
+/* flow toggle */
+var fb=$$('[data-flow]');
+function flow(v){press(fb,fb.filter(function(b){return b.dataset.flow===v})[0]);$$('[data-flowpane]').forEach(function(p){p.hidden=p.dataset.flowpane!==v})}
+fb.forEach(function(b){b.addEventListener('click',function(){flow(b.dataset.flow)})});flow('new');
+wire($$('[data-flowpane] .node'),function(n){show($('#flow-panel'),n.querySelector('text').textContent,n.dataset.d)});
 
-const X = (v, d) => 20 + ((v - d.from) / (d.to - d.from)) * 600;
-const KINDS = {
-  html: (d) => {
-    const box = html('div');
-    box.innerHTML = d.html;
-    return box;
-  },
-  timeline: (d) => {
-    const H = 50 + 28 * d.spans.length;
-    const s = svg('svg', { class: 'tl', viewBox: '0 0 640 ' + H, role: 'img', 'aria-label': d.spans.map((p) => p.label).join(', ') });
-    s.append(svg('line', { class: 'axis', x1: 20, y1: 24, x2: 620, y2: 24 }));
-    s.append(svg('text', { class: 'sub', x: 20, y: 14 }, d.from + ' ' + d.unit));
-    s.append(svg('text', { class: 'sub', x: 620, y: 14, 'text-anchor': 'end' }, d.to + ' ' + d.unit));
-    d.spans.forEach((p, k) => {
-      const x1 = X(p.from, d), x2 = X(p.to, d), y = 46 + 28 * k;
-      s.append(svg('rect', { class: 't-' + (p.tone || 'box'), x: x1, y, width: Math.max(x2 - x1, 2), height: 18, rx: 4 }));
-      const inside = x2 > 440;
-      s.append(svg('text', { x: inside ? x2 - 6 : x2 + 6, y: y + 13, 'text-anchor': inside ? 'end' : 'start' }, p.label));
-    });
-    for (const m of d.marks || []) {
-      s.append(svg('line', { class: 'axis', x1: X(m.at, d), y1: 18, x2: X(m.at, d), y2: 30 }));
-      s.append(svg('text', { class: 'sub', x: X(m.at, d) + 4, y: 40 }, m.label));
-    }
-    return s;
-  },
-  heat: (d) => {
-    const box = html('div');
-    const grid = html('div', 'heat');
-    grid.style.gridTemplateColumns = 'repeat(' + d.cols + ',minmax(0,1fr))';
-    grid.setAttribute('role', 'img');
-    grid.setAttribute('aria-label', d.label);
-    for (const c of d.cells) grid.append(html('div', c ? 't-ex' : 't-box'));
-    const legend = html('p', 'muted');
-    legend.append(html('span', 'chip t-box', d.legend[0]), ' ', html('span', 'chip t-ex', d.legend[1]));
-    legend.style.marginTop = '8px';
-    box.append(grid, legend);
-    return box;
-  },
-  cards: (d) => {
-    const row = html('div', 'cards');
-    d.cards.forEach((c, k) => {
-      if (k) {
-        const arrow = html('span', '', '→');
-        arrow.setAttribute('aria-hidden', 'true');
-        row.append(arrow);
-      }
-      const card = html('div', 'card');
-      card.append(html('small', '', c.n + ' · ' + c.label), html('b', '', c.value));
-      if (c.was != null) card.append(html('small', '', 'was ' + c.was));
-      row.append(card);
-    });
-    return row;
-  },
-  table: (d) => {
-    const t = html('table');
-    const head = html('tr');
-    for (const h of d.head) head.append(html('th', '', h));
-    t.append(html('thead'), html('tbody'));
-    t.tHead.append(head);
-    for (const r of d.rows) {
-      const tr = html('tr');
-      for (const c of r) tr.append(typeof c === 'string' ? html('td', '', c) : html('td', 't-' + c.tone, c.s));
-      t.tBodies[0].append(tr);
-    }
-    return t;
-  },
-};
+/* ui states */
+var sb=$$('[data-st]'),names={page:'Page mode',md:'Markdown mode',exp:'Expanded'};
+function st(v){press(sb,sb.filter(function(b){return b.dataset.st===v})[0]);$$('[data-statepane]').forEach(function(p){p.hidden=p.dataset.statepane!==v});$('#st-name').textContent=names[v]}
+sb.forEach(function(b){b.addEventListener('click',function(){st(b.dataset.st)})});st('page');
+addEventListener('keydown',function(e){if(e.key==='Escape'&&sb.some(function(b){return b.dataset.st==='exp'&&b.getAttribute('aria-pressed')==='true'})){st('page');$('[data-st=page]').focus()}});
 
-let tab = 0, i = 0;
-const steps = () => TABS[tab].steps;
-$('tabs').hidden = TABS.length === 1;
-TABS.forEach((t, k) => {
-  const b = html('button', '', t.name);
-  b.type = 'button';
-  b.setAttribute('role', 'tab');
-  b.addEventListener('click', () => { tab = k; i = 0; buildPills(); render(); });
-  $('tabs').append(b);
-});
-function buildPills() {
-  $('pills').replaceChildren(...steps().map((s, k) => {
-    const b = html('button', '', String(k + 1));
-    b.type = 'button';
-    b.title = s.t;
-    b.setAttribute('aria-label', 'Step ' + (k + 1) + ': ' + s.t);
-    b.addEventListener('click', () => { i = k; render(); });
-    return b;
-  }));
-}
-function render() {
-  const s = steps()[i], n = steps().length;
-  [...$('tabs').children].forEach((b, k) => b.setAttribute('aria-selected', String(k === tab)));
-  [...$('pills').children].forEach((b, k) => k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
-  $('kicker').textContent = 'Step ' + (i + 1) + ' of ' + n;
-  $('title').textContent = s.t;
-  $('vis').replaceChildren(KINDS[s.v.kind](s.v));
-  $('bul').innerHTML = s.b.map((x) => '<li>' + x + '</li>').join('');
-  $('measured').hidden = !s.measured;
-  $('measured-text').textContent = s.measured || '';
-  $('show-map').hidden = !MAP || !s.nodes?.length;
-  $('count').textContent = i + 1 + ' / ' + n;
-}
-$('show-map').addEventListener('click', () => {
-  const s = steps()[i];
-  setVariant(s.variant || 'proposed');
-  highlight(s.nodes);
-  $('map').scrollIntoView({ block: 'nearest' });
-  nodeEls[s.nodes[0]].focus();
-});
-const go = (d) => { i = (i + steps().length + d) % steps().length; render(); };
-$('prev').addEventListener('click', () => go(-1));
-$('next').addEventListener('click', () => go(1));
-document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input,textarea,select,[contenteditable],g.node')) return;
-  if (e.key === 'ArrowLeft') go(-1);
-  if (e.key === 'ArrowRight') go(1);
-});
+/* criteria filter */
+var cb=$$('[data-cf]');
+function cf(v){press(cb,cb.filter(function(b){return b.dataset.cf===v})[0]);var c=0;$$('#crit tbody tr').forEach(function(r){var s=v==='all'||r.dataset.k===v;r.hidden=!s;if(s)c++});$('#cf-count').textContent=c+' of 11 criteria'}
+cb.forEach(function(b){b.addEventListener('click',function(){cf(b.dataset.cf)})});
+
+/* roadmap select */
+wire($$('#svg-road .node[data-id]:not(.static)'),function(n,nodes){
+  var up=n.dataset.up.split(' ').filter(Boolean),dn=n.dataset.dn.split(' ').filter(Boolean),id=n.dataset.id;
+  nodes.forEach(function(x){x.classList.remove('up','down');if(up.indexOf(x.dataset.id)>-1)x.classList.add('up');if(dn.indexOf(x.dataset.id)>-1)x.classList.add('down')});
+  $$('#road-edges path').forEach(function(e){var rel=e.dataset.f===id||e.dataset.to===id;e.classList.toggle('key',rel);e.classList.toggle('faded',!rel)});
+  function f(a){return a.length?a.map(function(s){return s.slice(1)}).join(', '):'none listed'}
+  show($('#road-panel'),n.dataset.t,n.dataset.d,'Depends on: '+f(up)+'. Unlocks: '+f(dn)+'.')});
+})();
 // Escape asks the dashboard to collapse this page. It checks the message came from this frame.
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && parent !== window) parent.postMessage({ type: 'factory-page-close', v: 1 }, '*'); });
-// A sideways swipe on the steps pans to the next or previous step, like the dashboard stepper. Sideways scrollers keep their touches.
-{
-  const stepsEl = $('steps');
-  const controls = stepsEl.querySelector('.controls');
-  const SWIPE_MS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
-  const SWIPE_EASE = 'cubic-bezier(.2, .8, .2, 1)';
-  const sideways = (el) => {
-    for (; el && el !== stepsEl; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)) return true;
-    }
-    return false;
-  };
-  let x0 = 0, y0 = 0, x = 0, swiping = null, pan = null, settling = false;
-  // The neighbour step, rendered into a copy of the pane and pinned over it at its own height so it can slide in beside it.
-  const peekAt = (d) => {
-    if (pan && pan.d === d) return;
-    if (pan) pan.peek.remove();
-    stepsEl.style.minHeight = '';
-    const pane = $('pane'), keep = i, n = steps().length, k = (i + d + n) % n;
-    i = k;
-    render();
-    const peek = pane.cloneNode(true);
-    i = keep;
-    render();
-    for (const e of [peek, ...peek.querySelectorAll('#kicker,#title,#vis,#bul,#measured,#measured-text,#show-map')]) e.removeAttribute('id');
-    peek.className = 'peek';
-    peek.inert = true;
-    peek.setAttribute('aria-hidden', 'true');
-    peek.style.top = pane.offsetTop + 'px';
-    peek.style.left = pane.offsetLeft + 'px';
-    peek.style.width = pane.offsetWidth + 'px';
-    stepsEl.classList.add('panning');
-    stepsEl.append(peek);
-    // The steps grow by however much taller the peek is, and Back and Next move down by the same amount.
-    const extra = Math.max(0, peek.offsetHeight - pane.offsetHeight);
-    stepsEl.style.minHeight = stepsEl.offsetHeight + extra + 'px';
-    controls.style.transition = 'none';
-    controls.style.transform = 'translateY(' + extra + 'px)';
-    pan = { d, k, tab, i: keep, peek };
-  };
-  const move = (off) => {
-    const pane = $('pane'), w = stepsEl.clientWidth;
-    pane.style.transition = pan.peek.style.transition = 'none';
-    pane.style.transform = 'translateX(' + off + 'px)';
-    pan.peek.style.transform = 'translateX(' + (off + pan.d * w) + 'px)';
-  };
-  const settle = (commit) => {
-    const p = pan;
-    pan = null;
-    if (!p) return;
-    settling = true;
-    const pane = $('pane'), w = stepsEl.clientWidth, end = commit ? -p.d * w : 0;
-    const transition = 'transform ' + SWIPE_MS + 'ms ' + SWIPE_EASE;
-    pane.style.transition = p.peek.style.transition = transition;
-    pane.style.transform = 'translateX(' + end + 'px)';
-    p.peek.style.transform = 'translateX(' + (end + p.d * w) + 'px)';
-    if (!commit) { controls.style.transition = transition; controls.style.transform = 'translateY(0)'; }
-    setTimeout(() => {
-      p.peek.remove();
-      // Chrome writes inline style changes to the attribute lazily; read it first, or removing it leaves style="".
-      if (pane.hasAttribute('style')) pane.removeAttribute('style');
-      if (controls.hasAttribute('style')) controls.removeAttribute('style');
-      if (stepsEl.hasAttribute('style')) stepsEl.removeAttribute('style');
-      stepsEl.classList.remove('panning');
-      if (commit && tab === p.tab && i === p.i) {
-        i = p.k;
-        render();
-      }
-      settling = false;
-    }, SWIPE_MS);
-  };
-  stepsEl.addEventListener('touchstart', (e) => {
-    if (pan) settle(false);
-    swiping = !settling && e.touches.length === 1 && !e.target.closest('input,textarea,select,[contenteditable]') && !sideways(e.target) ? false : null;
-    x0 = x = e.touches[0].clientX;
-    y0 = e.touches[0].clientY;
-  }, { passive: true });
-  stepsEl.addEventListener('touchmove', (e) => {
-    if (swiping === null) return;
-    if (e.touches.length > 1) { settle(false); swiping = null; return; }
-    x = e.touches[0].clientX;
-    if (!swiping) {
-      if (Math.abs(e.touches[0].clientY - y0) >= 12) swiping = null;
-      else if (Math.abs(x - x0) >= 24) swiping = true;
-    }
-    if (!swiping) return;
-    if (e.cancelable) e.preventDefault();
-    const dx = x - x0;
-    peekAt(dx < 0 ? 1 : -1);
-    move(dx - Math.sign(dx) * 24);
-  }, { passive: false });
-  stepsEl.addEventListener('touchend', () => {
-    if (swiping) settle(Math.abs(x - x0) >= 64);
-    swiping = null;
-  }, { passive: true });
-  stepsEl.addEventListener('touchcancel', () => { settle(false); swiping = null; }, { passive: true });
-}
-buildPills();
-render();
 </script>
+</body>
+</html>
