@@ -107,7 +107,7 @@ test(
         };
 
         const shown = await open("Last 8 weeks");
-        assert.equal(shown.previous, "audit-flags");
+        assert.equal(shown.previous, "pacing");
         assert.equal(shown.next, "retros-runs-heading");
         assert.equal(shown.heading, "Cost per merged PR");
         assert.equal(shown.status, LOADED);
