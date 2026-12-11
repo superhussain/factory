@@ -1,6 +1,6 @@
 // A job's walkthrough.html is the spec page, and build.walkthrough.html the build page. Each
 // loads on open in a sandboxed frame with an opaque origin and no network. A review round's
-// walkthrough keeps its bar and loads only on Show. "### Step N. Title" runs also become steppers, and an arrow from a link in a step
+// HTML opens as the tab's page, with a Round N button and Markdown. "### Step N. Title" runs also become steppers, and an arrow from a link in a step
 // hands focus to the new pill. node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -81,15 +81,6 @@ const FRAME_ONLY = "Open this page from its job in the dashboard.";
 
 const captureDir = process.env.FACTORY_CAPTURE_DIR;
 if (captureDir) await mkdir(captureDir, { recursive: true });
-
-const toggleState = () => {
-  const b = document.querySelector("#d-doc .html-stepper-bar button:last-child");
-  return {
-    text: b.textContent,
-    label: b.getAttribute("aria-label"),
-    expanded: b.getAttribute("aria-expanded"),
-  };
-};
 
 // Chrome can swap the walkthrough frame right after it attaches, so a handle from
 // waitForFrame may go stale. Poll for a live frame whose probe has finished instead.
@@ -274,95 +265,59 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
         await page.screenshot({ path: join(captureDir, "build-tab.png") });
       }
 
-      // 5. A round page keeps its bar: one bar after the round heading, collapsed with no
-      // frame, holding the name and Show, and no link.
+      // 5. A round page opens on its HTML: Round 1 and Markdown buttons, no bar, no heading.
       await page.click('.tab[data-name="review-ui.md"]');
-      await page.waitForSelector("#d-doc .html-stepper");
-      const bar = await page.evaluate(() => ({
-        bars: document.querySelectorAll("#d-doc .html-stepper").length,
-        afterHead:
-          document.querySelector("#d-doc .html-stepper").previousElementSibling ===
-          document.querySelector("#d-doc .round-head"),
-        name: document.querySelector("#d-doc .html-stepper-name").textContent,
-        frames: document.querySelectorAll("#d-doc iframe").length,
-        children: [...document.querySelector("#d-doc .html-stepper-bar").children].map(
-          (c) => c.tagName,
-        ),
-        links: document.querySelectorAll("#d-doc .html-stepper-bar a").length,
-      }));
-      assert.deepEqual(bar, {
-        bars: 1,
-        afterHead: true,
-        name: "Interactive walkthrough",
-        frames: 0,
-        children: ["SPAN", "BUTTON"],
-        links: 0,
-      });
-      assert.deepEqual(await page.evaluate(toggleState), {
-        text: "Show",
-        label: "Show walkthrough",
-        expanded: "false",
-      });
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
+      assert.deepEqual(
+        await page.evaluate(() => ({
+          pages: document.querySelectorAll("#d-doc .html-page").length,
+          steppers: document.querySelectorAll("#d-doc .html-stepper").length,
+          heads: document.querySelectorAll("#d-doc .round-head").length,
+          buttons: [...document.querySelectorAll("#d-doc .html-page-modes .btn")].map(
+            (b) => b.textContent + ":" + b.getAttribute("aria-pressed"),
+          ),
+        })),
+        { pages: 1, steppers: 0, heads: 0, buttons: ["Round 1:true", "Markdown:false"] },
+      );
 
-      // 6. Show frames review-ui.walkthrough.html sandboxed.
-      await page.click("#d-doc .html-stepper-bar button:last-child");
-      await page.waitForSelector("#d-doc .html-stepper-frame.loaded");
+      // 6. The round frame is review-ui.walkthrough.html, sandboxed.
       assert.deepEqual(
         await page.evaluate(() => {
-          const frame = document.querySelector("#d-doc .html-stepper-frame");
+          const frame = document.querySelector("#d-doc .html-page-frame");
           return {
             round: frame.src.split("#")[0].endsWith("/review-ui.walkthrough.html"),
             sandbox: frame.getAttribute("sandbox"),
+            title: frame.title,
           };
         }),
-        { round: true, sandbox: "allow-scripts" },
-      );
-      assert.deepEqual(await page.evaluate(toggleState), {
-        text: "Hide",
-        label: "Hide walkthrough",
-        expanded: "true",
-      });
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelector("#d-doc .html-stepper-bar").children].map((c) => c.tagName),
-        ),
-        ["SPAN", "BUTTON", "BUTTON"],
-      );
-      assert.equal(
-        await page.evaluate(
-          () => document.querySelector("#d-doc .html-stepper-view").getBoundingClientRect().height,
-        ),
-        720,
+        { round: true, sandbox: "allow-scripts", title: "HTML page: ui, round 1" },
       );
 
       // 6b. Expand fills the viewport less 12px a side without reloading the frame, and
       // Escape collapses it while the drawer stays open.
       await page.evaluate(() => {
-        window.expandFrame = document.querySelector("#d-doc .html-stepper-frame");
+        window.expandFrame = document.querySelector("#d-doc .html-page-frame");
       });
-      await page.click("#d-doc .html-stepper-bar button:first-of-type");
+      await page.click("#d-doc .html-page-expand");
       assert.deepEqual(
         await page.evaluate(() => {
-          const box = document.querySelector("#d-doc .html-stepper");
-          const expand = document.querySelector("#d-doc .html-stepper-bar button");
-          const frame = document.querySelector("#d-doc .html-stepper-frame");
+          const box = document.querySelector("#d-doc .html-page");
+          const expand = document.querySelector("#d-doc .html-page-expand");
           const r = box.getBoundingClientRect();
           return {
             expanded: box.classList.contains("expanded"),
             rect: [r.x, r.y, r.width, r.height],
             text: expand.textContent,
             label: expand.getAttribute("aria-label"),
-            pressed: expand.getAttribute("aria-pressed"),
             focused: document.activeElement === expand,
-            sameFrame: frame === window.expandFrame,
+            sameFrame: document.querySelector("#d-doc .html-page-frame") === window.expandFrame,
           };
         }),
         {
           expanded: true,
           rect: [12, 12, 1416, 876],
           text: "Collapse",
-          label: "Collapse walkthrough",
-          pressed: null,
+          label: "Collapse page",
           focused: true,
           sameFrame: true,
         },
@@ -371,33 +326,32 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       await page.keyboard.press("Escape");
       assert.deepEqual(
         await page.evaluate(() => {
-          const expand = document.querySelector("#d-doc .html-stepper-bar button");
+          const expand = document.querySelector("#d-doc .html-page-expand");
           return {
-            expanded: document.querySelector("#d-doc .html-stepper").classList.contains("expanded"),
+            expanded: document.querySelector("#d-doc .html-page").classList.contains("expanded"),
             drawer: !document.getElementById("detail").hidden,
             text: expand.textContent,
             label: expand.getAttribute("aria-label"),
-            pressed: expand.getAttribute("aria-pressed"),
             focused: document.activeElement === expand,
-            sameFrame: document.querySelector("#d-doc .html-stepper-frame") === window.expandFrame,
+            sameFrame: document.querySelector("#d-doc .html-page-frame") === window.expandFrame,
           };
         }),
         {
           expanded: false,
           drawer: true,
           text: "Expand",
-          label: "Expand walkthrough",
-          pressed: null,
+          label: "Expand page",
           focused: true,
           sameFrame: true,
         },
       );
 
-      // 7. Hide drops the frame.
-      await page.click("#d-doc .html-stepper-bar button:last-child");
+      // 7. Markdown drops the frame and shows the round heading. Round 1 brings it back.
+      await page.click("#d-doc .html-page-modes .btn:nth-child(2)");
+      await page.waitForSelector("#d-doc .round-head");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#d-doc iframe").length), 0);
-      assert.equal((await page.evaluate(toggleState)).text, "Show");
-      assert.equal((await page.evaluate(toggleState)).label, "Show walkthrough");
+      await page.click("#d-doc .html-page-modes .btn:nth-child(1)");
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
 
       // 8. The spec's Markdown mode shows the stepper, and ArrowRight from the link in
       // step 1 moves focus to pill 2, which shows a focus ring.
@@ -480,19 +434,22 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       assert.equal(await tab.evaluate(() => location.hash), "#001-walkthrough/spec");
       if (captureDir) await tab.screenshot({ path: join(captureDir, "link-opens-job.png") });
 
-      // 12. At 390px the bar stays on one row.
+      // 12. At 390px the bar buttons stay inside the page box.
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
       await page.evaluate(() => {
         location.hash = "001-walkthrough/review-ui";
       });
-      await page.waitForSelector("#d-doc .html-stepper");
-      const centers = await page.evaluate(() =>
-        ["#d-doc .html-stepper-name", "#d-doc .html-stepper-bar button"].map((q) => {
-          const r = document.querySelector(q).getBoundingClientRect();
-          return r.top + r.height / 2;
+      await page.waitForSelector("#d-doc .html-page-frame");
+      assert.equal(
+        await page.evaluate(() => {
+          const box = document.querySelector("#d-doc .html-page").getBoundingClientRect();
+          return [...document.querySelectorAll(".html-page-bar .btn")].every((b) => {
+            const r = b.getBoundingClientRect();
+            return r.left >= box.left && r.right <= box.right;
+          });
         }),
+        true,
       );
-      assert.ok(Math.abs(centers[0] - centers[1]) <= 2, JSON.stringify(centers));
 
       // 13. Offline and error free, on the dashboard and the tab.
       assert.deepEqual(errors, []);
