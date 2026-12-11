@@ -25,7 +25,7 @@ pub(super) fn own_claim_tag(home: &Path, j: &Value, device: &str, agent: &str) -
 }
 
 /// The newest `at` of the job's agents rows with one of roles, "" when none.
-pub(super) fn newest_row_at<'a>(j: &'a Value, roles: &[&str]) -> &'a str {
+fn newest_row_at<'a>(j: &'a Value, roles: &[&str]) -> &'a str {
     j["agents"]
         .as_array()
         .into_iter()
