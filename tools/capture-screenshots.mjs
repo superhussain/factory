@@ -5,7 +5,8 @@
 // `node tools/capture-screenshots.mjs` to rewrite docs/screenshots/{board,idea-entry,
 // project-settings,inbox,notifications,retros-red-flags,retros-red-flags-phone,retros-spend,
 // retros-spend-phone,retros-findings,retros-findings-phone,settings-notifications,settings-display,
-// settings-hosts,settings-pipeline,board-phone,board-needs-you-phone,idea-attachment}.png.
+// settings-hosts,settings-pipeline,board-phone,board-needs-you-phone,idea-attachment,board-dark,
+// retros-cost,retros-cost-phone,board-phone-empty}.png.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { prepareAssets } from "./assets.mjs";
@@ -403,6 +404,9 @@ async function capture() {
     }
 
     await view("board", async () => {});
+    await view("board-dark", async (page) => {
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+    });
     await view("idea-entry", async (page) => {
       await page.waitForSelector("#new-idea:not([hidden])");
       await page.click("#new-idea");
@@ -479,6 +483,21 @@ async function capture() {
         viewport,
       );
     for (const [name, viewport] of [
+      ["retros-cost", undefined],
+      ["retros-cost-phone", { width: 390, height: 844 }],
+    ])
+      await view(
+        name,
+        async (page) => {
+          await go(page, "#/retros");
+          await page.waitForSelector("#spend-tables table");
+          await page.evaluate(() =>
+            document.getElementById("spend").scrollIntoView({ block: "start" }),
+          );
+        },
+        viewport,
+      );
+    for (const [name, viewport] of [
       ["retros-findings", undefined],
       ["retros-findings-phone", { width: 390, height: 844 }],
     ])
@@ -523,6 +542,17 @@ async function capture() {
           document
             .querySelector('.column-toggle[data-stage="needs-you"]')
             .scrollIntoView({ block: "start" }),
+        );
+      },
+      { width: 390, height: 844 },
+    );
+    await view(
+      "board-phone-empty",
+      async (page) => {
+        await page.click('.column-toggle[data-stage="review"]');
+        await page.waitForSelector("#column-cards-review:not([hidden])");
+        await page.evaluate(() =>
+          document.querySelector(".col.review").scrollIntoView({ block: "start" }),
         );
       },
       { width: 390, height: 844 },
