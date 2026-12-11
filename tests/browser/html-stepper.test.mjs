@@ -70,9 +70,10 @@ const MAP_HTML = await readFile(
   "utf8",
 );
 
-const CSP =
+const cspFor = (origin) =>
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-  "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
+  `style-src 'unsafe-inline'; img-src data: ${origin}/jobs/sample/001-walkthrough/; ` +
+  "base-uri 'none'; form-action 'none'; " +
   "frame-ancestors 'self' https://paseo.example.test paseo://app";
 
 const PROBE = "origin:null cookie:blocked parent:blocked storage:blocked fetch:blocked";
@@ -233,7 +234,7 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       );
       const served = walkResponses.find((r) => r.request().resourceType() === "document");
       assert.ok(served, "walkthrough.html document response recorded");
-      assert.equal(served.headers()["content-security-policy"], CSP);
+      assert.equal(served.headers()["content-security-policy"], cspFor(origin));
       assert.equal(served.headers()["content-type"], "text/html; charset=utf-8");
 
       // 3. The page's own script runs: Next moves to its step 2.

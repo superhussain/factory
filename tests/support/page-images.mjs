@@ -1,0 +1,14 @@
+import { png } from "./png.mjs";
+
+// Synthetic 8x8 solid images, one per type a job folder holds.
+const JPEG =
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAI/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8ANzIHp//Z";
+const GIF = "R0lGODlhCAAIAPAAABp/NwAAACH5BAAAAAAALAAAAAAIAAgAAAIHhI+py+1dAAA7";
+const WEBP = "UklGRhwAAABXRUJQVlA4TBAAAAAvB8ABAAfQw/5G/wMR0f8A";
+
+export const PAGE_IMAGES = [
+  ["after-board.png", png(8, 8, [207, 34, 46]), "image/png"],
+  ["after-board.jpg", Buffer.from(JPEG, "base64"), "image/jpeg"],
+  ["after-board.gif", Buffer.from(GIF, "base64"), "image/gif"],
+  ["after-board.webp", Buffer.from(WEBP, "base64"), "image/webp"],
+];

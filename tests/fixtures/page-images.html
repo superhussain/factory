@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page images</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:16px;color:#1a1a1a;background:#fff}
+h1{font-size:20px;margin:0 0 12px}
+figure{display:inline-block;margin:0 12px 12px 0;font-size:13px}
+img{display:block;width:120px;height:72px;border:1px solid #888;image-rendering:pixelated}
+#img-probe{font:12px ui-monospace,monospace}
+</style>
+<h1>Synthetic page images</h1>
+<figure><img id="png" src="after-board.png" alt="PNG from this job"><figcaption>after-board.png</figcaption></figure>
+<figure><img id="jpeg" src="after-board.jpg" alt="JPEG from this job"><figcaption>after-board.jpg</figcaption></figure>
+<figure><img id="gif" src="after-board.gif" alt="GIF from this job"><figcaption>after-board.gif</figcaption></figure>
+<figure><img id="webp" src="after-board.webp" alt="WebP from this job"><figcaption>after-board.webp</figcaption></figure>
+<figure><img id="other" src="/jobs/sample/002-other/after-board.png" alt="Another job's image"><figcaption>another job</figcaption></figure>
+<figure><img id="outside" src="https://images.example.test/after-board.png" alt="An outside image"><figcaption>outside host</figcaption></figure>
+<p id="img-probe"></p>
+<script>
+const ids = ['png', 'jpeg', 'gif', 'webp', 'other', 'outside'];
+const settle = (img) => img.complete ? Promise.resolve() : new Promise((done) => { img.onload = img.onerror = done; });
+Promise.all(ids.map((id) => {
+  const img = document.getElementById(id);
+  return settle(img).then(() => id + ':' + (img.naturalWidth > 0 ? 'loaded' : 'blocked'));
+})).then(async (parts) => {
+  let probe = 'fetch:blocked';
+  try { await fetch('after-board.png'); probe = 'fetch:open'; } catch {}
+  document.getElementById('img-probe').textContent = parts.concat(probe).join(' ');
+});
+</script>
