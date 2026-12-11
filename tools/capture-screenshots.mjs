@@ -4,8 +4,8 @@
 // theme, and no reference page. Never part of CI: run manually with
 // `node tools/capture-screenshots.mjs` to rewrite docs/screenshots/{board,idea-entry,
 // project-settings,inbox,notifications,retros-red-flags,retros-red-flags-phone,retros-spend,
-// retros-spend-phone,settings-notifications,settings-display,settings-hosts,settings-pipeline,board-phone,
-// board-needs-you-phone,idea-attachment}.png.
+// retros-spend-phone,retros-findings,retros-findings-phone,settings-notifications,settings-display,
+// settings-hosts,settings-pipeline,board-phone,board-needs-you-phone,idea-attachment}.png.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { prepareAssets } from "./assets.mjs";
@@ -150,6 +150,44 @@ const RED_FLAGS = [
   flagged(3, "main", "Read", ["secret-file"], "~/app/.env"),
   flagged(2, "main", "Bash", ["force-push"], "git push --force origin factory/1017-add-x"),
   flagged(1, "main", "Bash", ["sudo"], "sudo x", { host: "other-host" }),
+];
+
+// Synthetic retro runs, newest first, as GET /api/retros returns them.
+const retroRun = (run, from, to, sessions, rejected, findings) => ({
+  schema: "factory.retro-run/1",
+  run,
+  host: "mac",
+  from,
+  to,
+  sessions,
+  rejected,
+  findings: findings.map(([category, count, cost, title], i) => ({
+    rank: i + 1,
+    title,
+    category,
+    count,
+    cost,
+    project: "sample",
+    root_cause: "A synthetic root cause.",
+    fix: "A synthetic fix.",
+    cards: [],
+  })),
+  cards: [],
+});
+const RETROS = [
+  retroRun("20261112T090000Z-a1b2c3", "2026-11-05", "2026-11-11", 40, 0, [
+    ["tool-economy", 253, 250, "Shell alias fails outside a terminal"],
+    ["navigation", 20, 1000, "Builders search the wrong folder first"],
+  ]),
+  retroRun("20261111T090000Z-b2c3d4", "2026-11-04", "2026-11-10", 36, 2, [
+    ["steering", 10, 3000, "Steering notes arrive after the build"],
+    ["tool-economy", 100, 250, "Shell alias fails outside a terminal"],
+    ["permissions", 5, 2000, "Installs ask for approval each run"],
+  ]),
+  retroRun("20261110T090000Z-c3d4e5", "2026-11-03", "2026-11-09", 1, 1, [
+    ["tool-economy", 200, 250, "Shell alias fails outside a terminal"],
+    ["reviewer-rules", 4, 5000, "Reviewers flag the same style nit"],
+  ]),
 ];
 
 // GET answers for routes a fresh local Worker has no data for.
@@ -311,7 +349,7 @@ async function capture() {
     await put(origin, "/api/backlog", BACKLOG, "text/markdown");
     await put(origin, "/api/jobs/sample/051-sample-retry/needs.md", NEEDS);
 
-    async function view(name, prepare, viewport = { width: 1280, height: 800 }) {
+    async function view(name, prepare, viewport = { width: 1280, height: 800 }, stubs = {}) {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
       await page.setViewport({ ...viewport, deviceScaleFactor: 2 });
@@ -332,7 +370,7 @@ async function capture() {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         const target = new URL(request.url());
-        const stub = STUBS[target.pathname];
+        const stub = stubs[target.pathname] ?? STUBS[target.pathname];
         if (target.origin === origin && request.method() === "GET" && stub)
           return request.respond({
             status: 200,
@@ -439,6 +477,25 @@ async function capture() {
           );
         },
         viewport,
+      );
+    for (const [name, viewport] of [
+      ["retros-findings", undefined],
+      ["retros-findings-phone", { width: 390, height: 844 }],
+    ])
+      await view(
+        name,
+        async (page) => {
+          await go(page, "#/retros");
+          await page.waitForSelector("#retros-list .retro-run");
+          await page.evaluate(() =>
+            (
+              document.getElementById("retro-trend") ??
+              document.getElementById("retros-runs-heading")
+            ).scrollIntoView({ block: "start" }),
+          );
+        },
+        viewport,
+        { "/api/retros": RETROS },
       );
     for (const section of ["notifications", "display"])
       await view(`settings-${section}`, async (page) => {
