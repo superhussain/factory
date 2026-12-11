@@ -103,6 +103,10 @@ test(
               ),
             })),
             bold: section.querySelectorAll("b").length,
+            bars: [...section.querySelectorAll("#spend-tables > .spend-expected-bar")].map((b) => [
+              b.getAttribute("aria-hidden"),
+              b.firstElementChild.style.width,
+            ]),
           }));
         };
 
@@ -134,6 +138,15 @@ test(
             rows: [["2026-11-16", "0", "140,800", "none merged", "none judged"]],
           },
         ]);
+        assert.deepEqual(shown.bars, [["true", "80%"]]);
+
+        answer = {
+          status: 200,
+          rows: ROWS,
+          expected: [{ project: "sample", weekly_tokens: 1000000, tokens: 1300000, percent: 130 }],
+        };
+        const over = await open("Last 8 weeks");
+        assert.deepEqual(over.bars, [["true", "100%"]]);
 
         answer = { status: 200, rows: ROWS, expected: [] };
         const unbudgeted = await open("Last 8 weeks");

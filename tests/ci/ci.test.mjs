@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
@@ -27,6 +27,13 @@ test("the eight shards are disjoint, non-empty and cover every case", () => {
   const nodeTests = shards.flatMap((shard) => shard.nodeTests);
   assert.deepEqual(suites.sort(), fixture.suites.map((suite) => suite.file).sort());
   assert.deepEqual(nodeTests.sort(), [...fixture.nodeTests].sort());
+});
+
+test("every browser test file is registered", () => {
+  const files = readdirSync(new URL("../browser/", import.meta.url)).filter((name) =>
+    name.endsWith(".test.mjs"),
+  );
+  for (const name of files) assert.ok(fixture.nodeTests.includes(`tests/browser/${name}`), name);
 });
 
 test("an unset or empty shard runs everything", () => {

@@ -79,7 +79,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .filter { font: inherit; font-size: 12px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   .filter[hidden] { display: none; }
   .btn { font: inherit; font-size: 12px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-  .btn, .close, .card, .tab, .settings-nav a { transition: border-color .15s, background-color .15s, box-shadow .15s, color .15s; }
+  .btn, .close, .card, .tab, .settings-nav a, .settings-nav button { transition: border-color .15s, background-color .15s, box-shadow .15s, color .15s; }
   .btn:focus-visible { border-color: var(--accent); outline: none; }
   /* Touch taps leave :hover set, so hover styles apply only to hover-capable pointers. */
   @media (hover: hover) { .btn:hover { border-color: var(--accent); } }
@@ -218,8 +218,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   body[data-view="retros"] #board, body[data-view="retros"]:not([data-retros-split]) #detail,
   body[data-view="inbox"] #board,
   body[data-view="notifications"] #board { display: none; }
-  #retros-page { max-width: 1040px; }
-  .retros-runs-heading { font-size: 15px; margin: 24px 0 12px; }
+  #retros-page { max-width: 1240px; }
   .pacing-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
   .pacing-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
   .pacing-card p { margin: 0; }
@@ -229,9 +228,11 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-pace.is-above { background: var(--pass-bg); color: var(--pass-fg); }
   .pacing-pace.is-below { background: var(--changes-bg); color: var(--changes-fg); }
   .pacing-pace.is-at { background: var(--accent-soft); color: var(--accent); }
-  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
+  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; container: pacing-charts / inline-size; }
+  @container pacing-charts (656px <= width < 992px) { .pacing-chart:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .pacing-chart-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
   .pacing-svg { display: block; width: 100%; height: 150px; overflow: visible; }
   .pacing-bar { fill: var(--accent); opacity: .45; }
   .pacing-bar.is-current { opacity: 1; }
@@ -240,13 +241,18 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
   .pacing-value { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
-  .pacing-label.is-first { text-anchor: start; } /* first label starts at the chart edge so it clears the second on phones */
+  .pacing-label.is-edge { text-anchor: start; } /* set by pacingFit only when a centred first label would clip or touch the second */
+  .pacing-value.is-thinned { visibility: hidden; }
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
-  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
-  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-more { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .retro-trend-more[hidden] { display: none; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
+  .settings-page .retro-trend-run:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
   .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
   .retro-trend-seg { display: block; flex: none; }
@@ -260,8 +266,10 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-cat-tool-economy { background: var(--host-fg); }
   .retro-cat-information-access { background: var(--ref-fg); }
   .retro-cat-permissions { background: var(--alert); }
-  #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
+  .spend-expected { margin-bottom: 4px; }
+  .spend-expected-bar { height: 6px; max-width: 320px; margin: 0 0 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .spend-expected-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
   @container spend (max-width: 640px) {
     #spend thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -288,6 +296,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     #audit-flags thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     #audit-flags .reference-table, #audit-flags tbody, #audit-flags tr, #audit-flags .reference-table td { display: block; }
     #audit-flags tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    #audit-flags tbody tr { padding-left: 6px; }
     #audit-flags .reference-table td { position: relative; padding-left: 8em; min-width: 0; white-space: normal; border-bottom: 0; }
     #audit-flags td::before { position: absolute; left: 0; width: 7.5em; color: var(--muted); font-size: 12px; }
     #audit-flags td:nth-child(1)::before { content: 'Time (UTC)'; }
@@ -306,6 +315,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   #inbox-list { list-style: none; margin: 0; padding: 0; }
   .inbox-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .inbox-kind { font-size: 11px; font-weight: 600; }
+  .inbox-kind .inbox-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
@@ -346,6 +356,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     body[data-settings-split] .settings-layout { grid-template-columns: 1fr; gap: 12px; }
     body[data-settings-split] .settings-section:has(> .settings-main) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     body[data-settings-split] .settings-nav { flex-direction: row; overflow-x: auto; }
+    body[data-retros-split] .retros-layout { grid-template-columns: 1fr; gap: 12px; }
+    body[data-retros-split] .retros-nav { position: static; flex-direction: row; overflow-x: auto; }
   }
   #retros-list { display: grid; gap: 20px; }
   .settings-section.retro-run { padding: 20px 20px 12px; }
@@ -421,8 +433,29 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .settings-head h2 { font-size: 16px; margin: 0; }
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
   .settings-nav { display: flex; flex-direction: column; gap: 2px; }
-  .settings-nav a { padding: 6px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 13px; }
+  .settings-nav a, .settings-nav button { padding: 6px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 13px; }
   .settings-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .settings-nav button { font: inherit; font-size: 13px; text-align: left; background: none; border: 0; cursor: pointer; }
+  @media (hover: hover) { .settings-nav button:hover { background: var(--accent-soft); } }
+  .retros-sections { display: grid; gap: 20px; min-width: 0; }
+  .retros-fold { scroll-margin-top: 16px; min-width: 0; }
+  .retros-nav { position: sticky; top: 16px; }
+  .retros-nav button { white-space: nowrap; }
+  .retros-fold-head { display: flex; align-items: center; gap: 8px; }
+  .retros-fold-head h3 { margin: 0; font-size: 15px; }
+  .retros-fold-body { margin-top: 12px; }
+  .retros-fold-toggle { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; padding: 4px 8px 4px 6px; font: inherit; font-weight: 700; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .retros-fold-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+  .retros-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  @media (hover: hover) { .retros-fold-toggle:hover { background: var(--accent-soft); } }
+  @media (pointer: coarse) { .retros-fold-toggle, .retros-nav button { min-height: 44px; } }
+  @media (prefers-reduced-motion: reduce) { .retros-fold-toggle svg { transition: none; } }
+  .chip.audit-flags-open { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); }
+  .chip.audit-sev { font-size: 11px; font-weight: 600; }
+  .audit-sev.is-high { background: var(--alert-bg); color: var(--alert); }
+  .audit-sev.is-untriaged { background: var(--changes-bg); color: var(--changes-fg); }
+  #audit-flags tr.is-high { box-shadow: inset 3px 0 0 var(--alert); }
+  @container audit-flags (min-width: 641px) { #audit-flags th:first-child, #audit-flags td:first-child { padding-left: 6px; } }
   .settings-section:has(> .settings-main) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 24px; align-items: start; min-width: 0; }
   .settings-aside:has(> #project-list[hidden]) { display: none; }
   .settings-aside > :first-child { margin-top: 0; }
@@ -448,6 +481,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .hosts-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
   .host-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; container-type: inline-size; }
   .host-card h4 { display: inline; margin: 0 8px 0 0; }
+  .host-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--muted); }
+  .host-dot.is-online { background: var(--ok); }
   .host-id { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .host-badge { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .host-seen, .host-card p { font-size: 12px; color: var(--muted); margin: 6px 0; }
@@ -504,6 +539,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     .settings-layout { grid-template-columns: 1fr; gap: 12px; }
     .settings-section:has(> .settings-main) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .settings-nav { flex-direction: row; overflow-x: auto; }
+    .retros-nav { position: static; }
     .settings-section .actions { flex-direction: column; }
   }
   #edit-idea-dlg { max-height: calc(100dvh - 32px); overflow-y: auto; }
@@ -1417,8 +1453,43 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <a class="btn icon" id="retros-back" href="#" aria-label="Back to board" title="Back to board (H)" aria-keyshortcuts="h"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13 8H3M7 4 3 8l4 4"/></svg></a>
     <h2 id="retros-page-heading" tabindex="-1">Retros</h2>
   </div>
-  <section class="settings-section" id="audit-flags" aria-labelledby="audit-flags-heading">
-    <h3 id="audit-flags-heading" tabindex="-1">Red flags</h3>
+<div class="settings-layout retros-layout">
+  <nav class="settings-nav retros-nav" id="retros-nav" aria-label="Retros sections">
+    <button type="button" data-section="pacing">Pacing</button>
+    <button type="button" data-section="spend">Cost per merged PR</button>
+    <button type="button" data-section="retro-trend">Findings over time</button>
+    <button type="button" data-section="retro-runs">Retro runs</button>
+    <button type="button" data-section="audit-flags">Red flags</button>
+  </nav>
+  <div class="retros-sections">
+<section class="settings-section retros-fold" id="pacing" aria-labelledby="pacing-heading">
+  <div class="retros-fold-head"><h3 id="pacing-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="pacing-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Pacing</button></h3></div>
+  <div class="retros-fold-body" id="pacing-body">
+<p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="spend" aria-labelledby="spend-heading">
+  <div class="retros-fold-head"><h3 id="spend-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="spend-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Cost per merged PR</button></h3></div>
+  <div class="retros-fold-body" id="spend-body">
+<p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="retro-trend" aria-labelledby="retro-trend-heading">
+  <div class="retros-fold-head"><h3 id="retro-trend-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="retro-trend-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Findings over time</button></h3></div>
+  <div class="retros-fold-body" id="retro-trend-body">
+<p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div>
+  </div>
+</section>
+<section class="retros-fold" id="retro-runs" aria-labelledby="retros-runs-heading">
+  <div class="retros-fold-head"><h3 id="retros-runs-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="retro-runs-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Retro runs</button></h3></div>
+  <div class="retros-fold-body" id="retro-runs-body">
+<p class="muted" id="retros-status" role="status"></p>
+<div id="retros-list"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="audit-flags" aria-labelledby="audit-flags-heading">
+  <div class="retros-fold-head"><h3 id="audit-flags-heading" tabindex="-1"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="audit-flags-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Red flags</button></h3><span class="chip audit-flags-open" id="audit-flags-open-count" hidden></span></div>
+  <div class="retros-fold-body" id="audit-flags-body">
     <p class="muted" id="audit-flags-status" role="status"></p>
     <p><label><input type="checkbox" id="audit-flags-show-acked"> Show acknowledged</label></p>
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
@@ -1433,13 +1504,10 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
       <span id="audit-flags-page" aria-live="polite"></span>
       <button class="btn" type="button" id="audit-flags-next">Older</button>
     </div>
-  </section>
-  <section class="settings-section" id="pacing" aria-labelledby="pacing-heading"><h3 id="pacing-heading">Pacing</h3><p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div></section>
-  <section class="settings-section" id="spend" aria-labelledby="spend-heading"><h3 id="spend-heading">Cost per merged PR</h3><p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div></section>
-  <section class="settings-section" id="retro-trend" aria-labelledby="retro-trend-heading"><h3 id="retro-trend-heading">Findings over time</h3><p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div></section>
-  <h3 class="retros-runs-heading" id="retros-runs-heading">Retro runs</h3>
-  <p class="muted" id="retros-status" role="status"></p>
-  <div id="retros-list"></div>
+  </div>
+</section>
+  </div>
+</div>
 </div>
 <div class="settings-page" id="inbox-page" role="region" aria-labelledby="inbox-page-heading" hidden>
   <div class="settings-head">
@@ -2609,7 +2677,7 @@ function stageSteps(stage) {
   const at = NEEDS_STEPS.indexOf(stage);
   if (at < 0) return '<span class="chip">' + esc(stage) + '</span>';
   const dots = NEEDS_STEPS.map((_, i) => '<i class="' + (i < at ? 'done' : i === at ? 'here' : 'todo') + '"></i>').join('');
-  return '<span class="chip stage-steps" title="' + esc('Paused at ' + stage + ', step ' + (at + 1) + ' of ' + NEEDS_STEPS.length) + '">' +
+  return '<span class="chip stage-steps">' +
     '<span class="steps" aria-hidden="true">' + dots + '</span>' + esc(stage) +
     '<span class="sr-only">, step ' + (at + 1) + ' of ' + NEEDS_STEPS.length + '</span></span>';
 }
@@ -3708,7 +3776,7 @@ function renderRoute() {
   if (inboxOpen) renderInboxPage();
   if (notificationsOpen && !notificationsWas) { notificationsHtml = ''; $('notifications-page-heading').focus(); }
   renderNotifications();
-  if (retrosOpen && !retrosWas) { retrosOpener = null; retrosScrolled = ''; retrosHtml = ''; $('retros-page-heading').focus(); loadRetros(); loadAuditFlags(); loadSpend(); }
+  if (retrosOpen && !retrosWas) { applyRetrosFolds(); retrosOpener = null; retrosScrolled = ''; retrosHtml = ''; $('retros-page-heading').focus(); loadRetros(); loadAuditFlags(); loadSpend(); }
   else if (retrosOpen) renderRetrosPage();
   if (!retrosOpen) retrosScrolled = '';
   syncRetrosLink();
@@ -3760,6 +3828,34 @@ function retrosSplit() {
   return drawerReturn !== null && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null ? retrosRoute(drawerReturn) : null;
 }
 function retrosShown() { return retrosRoute() ?? retrosSplit(); }
+const RETROS_FOLDED_KEY = 'factory-retros-folded';
+function retrosFolded() {
+  try { const ids = JSON.parse(store.get(RETROS_FOLDED_KEY)); return new Set(Array.isArray(ids) ? ids : []); } catch { return new Set(); }
+}
+function setRetrosFold(id, open) {
+  $(id).querySelector('.retros-fold-toggle').setAttribute('aria-expanded', String(open));
+  $(id + '-body').hidden = !open;
+  const folded = retrosFolded();
+  if (open) folded.delete(id); else folded.add(id);
+  if (folded.size) store.set(RETROS_FOLDED_KEY, JSON.stringify([...folded])); else store.remove(RETROS_FOLDED_KEY);
+}
+function applyRetrosFolds() {
+  const folded = retrosFolded();
+  for (const section of $('retros-page').querySelectorAll('.retros-fold')) {
+    section.querySelector('.retros-fold-toggle').setAttribute('aria-expanded', String(!folded.has(section.id)));
+    $(section.id + '-body').hidden = folded.has(section.id);
+  }
+}
+function jumpRetrosSection(id) {
+  if ($(id + '-body').hidden) setRetrosFold(id, true);
+  $(id).scrollIntoView({ block: 'start' });
+  $(id).querySelector('.retros-fold-toggle').focus({ preventScroll: true });
+}
+$('retros-page').addEventListener('click', (e) => {
+  const toggle = e.target.closest('.retros-fold-toggle'), jump = e.target.closest('#retros-nav button');
+  if (toggle) setRetrosFold(toggle.closest('.retros-fold').id, toggle.getAttribute('aria-expanded') !== 'true');
+  else if (jump) jumpRetrosSection(jump.dataset.section);
+});
 
 // Jumper rows for retro runs and findings that hold every query token, in API order; finding rows stop at 20.
 function retroPickerRows(tokens) {
@@ -3907,6 +4003,8 @@ function renderAuditFlags() {
     : plural(open.length, ' flagged call', ' flagged calls') + ' across ' + plural(jobCount, ' job', ' jobs')
       + ', newest first. Each host redacted its targets before upload.' + note;
   $('audit-flags-wrap').hidden = !rows.length;
+  $('audit-flags-open-count').hidden = auditFlags === null || !open.length;
+  $('audit-flags-open-count').textContent = open.length + ' open';
   // A redraw puts focus back on the same row and control, so a background reload never drops it.
   // When the row moved to another page, the table turns to that page. When it is gone, focus goes to the table.
   const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
@@ -3952,14 +4050,19 @@ function renderAuditFlags() {
     const code = document.createElement('code');
     code.textContent = row.target;
     cell('').append(code);
-    const severity = cell(row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged');
+    const severity = cell('');
+    const chip = document.createElement('span');
+    chip.className = 'chip audit-sev is-' + (row.severity === 'high' ? 'high' : row.severity === 'low' ? 'low' : 'untriaged');
+    chip.textContent = row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged';
+    severity.append(chip);
     if (row.auto === 'denied') {
       const auto = document.createElement('span');
       auto.className = 'muted';
       auto.textContent = 'Auto-acknowledged: denied';
       severity.append(document.createElement('br'), auto);
     }
-    if (row.ack) tr.className = 'acked';
+    if (row.severity === 'high') tr.classList.add('is-high');
+    if (row.ack) tr.classList.add('acked');
     const actions = document.createElement('div'), summary = row.flags.join(', ') + ' call in ' + row.job;
     const ack = document.createElement('button');
     ack.type = 'button';
@@ -4117,7 +4220,12 @@ function renderSpend() {
     if (!expected) return [cell('h4', slug), wrap];
     const line = cell('p', 'This week: ' + num(expected.tokens) + ' of ' + num(expected.weekly_tokens) + ' expected tokens (' + expected.percent + '%).');
     line.className = 'muted spend-expected';
-    return [cell('h4', slug), line, wrap];
+    const bar = document.createElement('div'), fill = document.createElement('span');
+    bar.className = 'spend-expected-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    fill.style.width = Math.min(100, Math.max(0, expected.percent)) + '%';
+    bar.append(fill);
+    return [cell('h4', slug), line, bar, wrap];
   }));
   renderPacing();
 }
@@ -4161,11 +4269,13 @@ function svgEl(tag, attrs) {
 
 // x in percent of the chart width, from 320 design units, so text keeps its CSS size at any width.
 const pacingX = (u) => (u / 3.2).toFixed(3) + '%';
+// "Nov 16" from "2026-11-16", the one date format in the Pacing section.
+const pacingWeekDate = (week) => new Date(week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 // "Oct 5" for the first week and each new month, else the day number.
 function pacingWeekLabel(weeks, i) {
   const date = new Date(weeks[i].week + 'T00:00:00Z');
   return i === 0 || weeks[i].week.slice(5, 7) !== weeks[i - 1].week.slice(5, 7)
-    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    ? pacingWeekDate(weeks[i].week)
     : String(date.getUTCDate());
 }
 // 400000 reads 400k, 1250000 reads 1.3M.
@@ -4185,8 +4295,8 @@ function pacingBarChart(weeks) {
     const slot = 8 + i * 38, height = w.merged / max * 104;
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : slot + 19), y: 138 });
-    title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
+    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(slot + 19), 'data-x': pacingX(slot + 19), y: 138 });
+    title.textContent = 'Week of ' + pacingWeekDate(w.week) + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
     bar.append(title);
@@ -4206,7 +4316,7 @@ function pacingLineChart(weeks, chart) {
   figure.id = chart.id;
   caption.textContent = chart.caption;
   const points = weeks.map((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(cx), 'data-x': pacingX(cx), y: 138 });
     label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
     return w[chart.key] === null ? null : { w, cx, cy: 120 - w[chart.key] / max * 104 };
@@ -4223,9 +4333,35 @@ function pacingLineChart(weeks, chart) {
     point.append(title);
     svg.append(point, value);
   }
-  figure.append(caption, svg);
+  const latest = weeks[7], note = document.createElement('p');
+  note.className = 'pacing-chart-note';
+  note.textContent = latest[chart.key] === null ? 'Week of ' + pacingWeekDate(latest.week) + ': ' + chart.none : chart.title(latest);
+  figure.append(caption, svg, note);
   return figure;
 }
+
+// Fit one Pacing chart to its drawn width. The first week label is centred under its bar and moves to the
+// chart edge only when centred it would clip or touch the second label. A value label that would touch the
+// next kept value to its right is hidden, so the current week's value always shows.
+function pacingFit(svg) {
+  const [first, second] = svg.querySelectorAll('text.pacing-label');
+  first.classList.remove('is-edge');
+  first.setAttribute('x', first.dataset.x);
+  const a = first.getBBox();
+  if (a.x < 0 || a.x + a.width > second.getBBox().x) {
+    first.classList.add('is-edge');
+    first.setAttribute('x', '0');
+  }
+  let kept = null;
+  for (const value of [...svg.querySelectorAll('text.pacing-value')].reverse()) {
+    value.classList.remove('is-thinned');
+    const b = value.getBBox();
+    if (kept && b.x + b.width + 2 > kept.x && b.y < kept.y + kept.height && kept.y < b.y + b.height) value.classList.add('is-thinned');
+    else kept = b;
+  }
+  svg.dataset.fitWidth = String(Math.round(svg.getBoundingClientRect().width));
+}
+let pacingObserver;
 
 function renderPacing() {
   const rows = spend ?? [];
@@ -4258,16 +4394,19 @@ function renderPacing() {
     return div;
   };
   $('pacing-cards').replaceChildren(
-    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + new Date(now.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })),
+    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + pacingWeekDate(now.week)),
     card('Weekly average', average.toFixed(1), 'Merged PRs, previous 7 weeks'),
     card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
     card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
   );
   const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, short: pacingShort, none: 'none merged',
-    title: (w) => 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR' };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': ' + num(w.perPr) + ' tokens per merged PR' };
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
-    title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
+  pacingObserver ??= new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
+  pacingObserver.disconnect();
+  for (const svg of $('pacing-charts').querySelectorAll('svg.pacing-svg')) pacingObserver.observe(svg);
 }
 
 const RETRO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -4331,9 +4470,11 @@ function renderRetroTrend() {
     li.append(swatch, category);
     return li;
   }));
+  const dayOf = (run) => retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
+  bars.style.minWidth = (runs.length * 26 - 2) + 'px';
   bars.setAttribute('aria-label', 'Retro runs, oldest first');
   bars.append(...runs.map((run, i) => {
     const { total, tokens } = totals[i], li = document.createElement('li');
@@ -4359,12 +4500,20 @@ function renderRetroTrend() {
     if (edge) {
       const day = el('span', 'retro-trend-day ' + edge);
       day.setAttribute('aria-hidden', 'true');
-      day.textContent = retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
+      day.textContent = dayOf(run);
       li.append(day);
     }
     return li;
   }));
-  chart.replaceChildren(legend, bars);
+  const scroll = el('div', 'retro-trend-scroll');
+  scroll.append(bars);
+  const more = el('p', 'retro-trend-more');
+  more.textContent = 'Scroll left for older runs, back to ' + dayOf(runs[0]) + '.';
+  const cue = () => { more.hidden = scroll.scrollLeft < 1; };
+  scroll.addEventListener('scroll', cue);
+  chart.replaceChildren(legend, more, scroll);
+  scroll.scrollLeft = scroll.scrollWidth;
+  cue();
   retroTrendDrawn = drawn;
 }
 
@@ -4429,6 +4578,7 @@ function renderRetrosPage() {
   const target = route.run && (route.rank ? 'retro-' + route.run + '-' + route.rank : 'retro-run-' + route.run);
   if (target && target !== retrosScrolled && document.getElementById(target)) {
     retrosScrolled = target;
+    if ($('retro-runs-body').hidden) setRetrosFold('retro-runs', true);
     document.getElementById(target).scrollIntoView({ block: 'center' });
     // A trend bar sits far above its run, so focus follows the scroll.
     if (document.activeElement?.classList.contains('retro-trend-run')) $('retro-h-' + route.run).focus({ preventScroll: true });
@@ -4502,6 +4652,16 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
+// Kind icons for four Inbox kinds, drawn on a 16 unit grid in the chip's text color.
+const INBOX_ICON_PATHS = {
+  ask: '<circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.5 1.8c-.5.2-.7.6-.7 1.1v.3M8 11.5v.01"/>',
+  pr: '<path d="M8 13V3M4 7l4-4 4 4"/>',
+  human: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/>',
+  backlog: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+};
+const inboxIcon = (kind) => INBOX_ICON_PATHS[kind]
+  ? '<svg class="inbox-icon" data-kind="' + kind + '" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' + INBOX_ICON_PATHS[kind] + '</svg>'
+  : '';
 const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', flag: 'Red flag', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
@@ -4692,7 +4852,7 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
+      '<div><span class="chip inbox-kind">' + inboxIcon(kind) + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
       '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
@@ -5925,6 +6085,7 @@ function hostCard(h) {
   };
   const li = make('li', {className:'host-card'});
   li.dataset.id = h.id;
+  if (h.state !== 'retired') li.append(make('span', {className:'host-dot ' + (h.status && !h.offline ? 'is-online' : 'is-offline'), ariaHidden:'true'}));
   li.append(make('h4', {textContent:h.label}), make('code', {className:'host-id', textContent:h.id}), make('span', {className:'host-badge', textContent:HOST_STATES[h.state] ?? h.state}));
   if (h.max_inflight === 0 && h.state !== 'retired') li.append(make('span', {className:'host-badge', textContent:'Paused'}));
   if (h.state !== 'retired')
@@ -6227,7 +6388,7 @@ function renderBoard() {
       ' column" aria-expanded="' + !collapsed[i] + '" aria-controls="column-cards-' + s + '"><span>' + label + '</span><span>' + count +
       '</span><span aria-hidden="true">' + (collapsed[i] ? '+' : '−') + '</span></button>' + (collapsed[i] ? '' : more) +
       '</h2><div class="cards" id="column-cards-' + s + '"' + (collapsed[i] ? ' hidden' : '') + '>' +
-      (list.length ? list.map((j, k) => s === 'backlog' ? backlogCard(j, k === 0) : card(j, s === 'needs-you')).join('') : '<div class="empty">none</div>') +
+      (list.length ? list.map((j, k) => s === 'backlog' ? backlogCard(j, k === 0) : card(j, s === 'needs-you')).join('') : '<div class="empty">Nothing here</div>') +
       (TERMINAL.includes(s) ? archiveSection(s) : '') + '</div></section>';
   }).join('');
   if (focusRaw !== undefined) focusBacklogControl(focusRaw);

@@ -126,7 +126,7 @@ test(
         days: [...section.querySelectorAll(".retro-trend-day")].map((span) => span.textContent),
       }));
       assert.equal(shown.previous, "spend");
-      assert.equal(shown.next, "retros-runs-heading");
+      assert.equal(shown.next, "retro-runs");
       assert.equal(shown.heading, "Findings over time");
       assert.equal(shown.status, LOADED);
       assert.deepEqual(shown.legend, CATEGORIES);
@@ -170,6 +170,7 @@ test(
         ],
       );
       assert.deepEqual(shown.days, ["Nov 10", "Nov 12"]);
+      assert.equal(await page.$eval("#retro-trend .retro-trend-more", (p) => p.hidden), true);
 
       await page.focus("#retro-trend li:nth-child(2) a.retro-trend-run");
       await page.keyboard.press("Enter");
@@ -204,7 +205,7 @@ test(
 );
 
 test(
-  "findings over time fits 30 runs on a phone without sideways scroll",
+  "findings over time keeps 30 runs at least 24px wide on a phone and opens on the newest",
   { timeout: 120000 },
   async () => {
     await withRetros({ width: 390, height: 844 }, async ({ page, answer, open }) => {
@@ -215,11 +216,49 @@ test(
         ]);
       });
       await open("Estimated tokens");
-      const fits = await page.$eval("#retro-trend", (section) => ({
-        fits: section.scrollWidth <= section.clientWidth,
-        bars: section.querySelectorAll("a.retro-trend-run").length,
-      }));
-      assert.deepEqual(fits, { fits: true, bars: 30 });
+      const shown = await page.$eval("#retro-trend", (section) => {
+        const widths = [...section.querySelectorAll("a.retro-trend-run")].map(
+          (a) => a.getBoundingClientRect().width,
+        );
+        const scroller = section.querySelector(".retro-trend-scroll");
+        const box = scroller.getBoundingClientRect();
+        const last = section
+          .querySelector("li:last-child a.retro-trend-run")
+          .getBoundingClientRect();
+        return {
+          fits: section.scrollWidth <= section.clientWidth,
+          bars: widths.length,
+          narrowest: Math.min(...widths),
+          scrolls: scroller.scrollWidth > scroller.clientWidth,
+          newestInView: last.left >= box.left && last.right <= box.right,
+        };
+      });
+      assert.equal(shown.fits, true);
+      assert.equal(shown.bars, 30);
+      assert.ok(shown.narrowest >= 24, `narrowest bar ${shown.narrowest}px`);
+      assert.equal(shown.scrolls, true);
+      assert.equal(shown.newestInView, true);
+      assert.deepEqual(
+        await page.$eval("#retro-trend .retro-trend-more", (p) => [p.hidden, p.textContent]),
+        [false, "Scroll left for older runs, back to Nov 1."],
+      );
+      await page.$eval("#retro-trend .retro-trend-scroll", (scroller) => {
+        scroller.scrollLeft = 0;
+      });
+      await page.waitForFunction(
+        () => document.querySelector("#retro-trend .retro-trend-more").hidden,
+      );
+
+      await page.focus("#retro-trend li:last-child a.retro-trend-run");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("Tab");
+      await page.keyboard.up("Shift");
+      await page.keyboard.press("Tab");
+      const ring = await page.evaluate(() => {
+        const bar = document.activeElement;
+        return [bar.matches(".retro-trend-run:focus-visible"), getComputedStyle(bar).outlineOffset];
+      });
+      assert.deepEqual(ring, [true, "-2px"]);
     });
   },
 );

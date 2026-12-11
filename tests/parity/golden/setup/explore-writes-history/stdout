@@ -1,0 +1,8 @@
+{
+  "project": "sample",
+  "run": "{run}",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "checkout": "{home}/explore/sample/{run}",
+  "history": "{home}/explore/sample/{run}.history.json",
+  "out": "{home}/explore/sample/{run}.json"
+}
