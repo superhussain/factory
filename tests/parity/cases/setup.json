@@ -811,8 +811,13 @@
                 "stage": "closed",
                 "title": "sample: Cache board reads",
                 "updated": "2026-11-30T10:00:00Z",
-                "origin": {"by": "explorer", "project": "sample", "kind": "cleanup", "gate": "human"},
-                "decision": {"verdict": "CLOSED", "decider": "person"}
+                "origin": {
+                  "by": "explorer",
+                  "project": "sample",
+                  "kind": "cleanup",
+                  "gate": "human"
+                },
+                "decision": { "verdict": "CLOSED", "decider": "person" }
               },
               {
                 "id": "2803-retry-flaky-fetch",
@@ -834,8 +839,11 @@
             }
           }
         ],
-        "GET /api/board/archive?page=1": [200, {"jobs": [], "page": 1, "pages": 1}],
-        "GET /api/project-documents/sample/notes.md": [200, "# Notes\n- Keep pickup board reads fresh.\n"],
+        "GET /api/board/archive?page=1": [200, { "jobs": [], "page": 1, "pages": 1 }],
+        "GET /api/project-documents/sample/notes.md": [
+          200,
+          "# Notes\n- Keep pickup board reads fresh.\n"
+        ],
         "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: main\n---\n# Sample\n"]
       },
       "exit": 5
@@ -868,8 +876,13 @@
                 "stage": "closed",
                 "title": "sample: Cache board reads",
                 "updated": "2026-11-30T10:00:00Z",
-                "origin": {"by": "explorer", "project": "sample", "kind": "cleanup", "gate": "human"},
-                "decision": {"verdict": "CLOSED", "decider": "person"}
+                "origin": {
+                  "by": "explorer",
+                  "project": "sample",
+                  "kind": "cleanup",
+                  "gate": "human"
+                },
+                "decision": { "verdict": "CLOSED", "decider": "person" }
               },
               {
                 "id": "2803-retry-flaky-fetch",
@@ -892,7 +905,10 @@
           }
         ],
         "GET /api/board/archive?page=1": [500, "boom"],
-        "GET /api/project-documents/sample/notes.md": [200, "# Notes\n- Keep pickup board reads fresh.\n"],
+        "GET /api/project-documents/sample/notes.md": [
+          200,
+          "# Notes\n- Keep pickup board reads fresh.\n"
+        ],
         "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: main\n---\n# Sample\n"]
       },
       "exit": 5
