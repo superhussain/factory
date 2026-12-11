@@ -169,6 +169,7 @@ const STUBS = {
         judged: 2,
         reverted: 1,
         reworked: 0,
+        cycle_minutes: [365, 5635],
       },
       {
         project: "sample",
@@ -179,6 +180,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [],
       },
       {
         project: "sample",
@@ -189,6 +191,7 @@ const STUBS = {
         judged: 3,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [120, 300, 360, 3000],
       },
       {
         project: "sample",
@@ -199,6 +202,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [360, 600],
       },
       {
         project: "sample",
@@ -209,6 +213,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [180, 420, 1500],
       },
       {
         project: "sample",
@@ -219,6 +224,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [],
       },
       {
         project: "sample",
@@ -229,6 +235,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [240, 480],
       },
       {
         project: "sample",
@@ -239,6 +246,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [300],
       },
     ],
     week: "2026-11-16",

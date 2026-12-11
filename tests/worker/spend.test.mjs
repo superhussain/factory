@@ -16,6 +16,7 @@ const JOBS = [
     id: "1017-add-x",
     project: "sample",
     stage: "merged",
+    started: "2026-11-18T05:00:00Z",
     done: "2026-11-18T10:00:00Z",
     pr: PR + "17",
     tokens: tokens({ input: 1200, output: 48000, cache_write: 210000, cache_read: 3400000 }),
@@ -25,6 +26,7 @@ const JOBS = [
     id: "1018-add-y",
     project: "sample",
     stage: "merged",
+    started: "2026-11-15T12:05:00Z",
     done: "2026-11-19T10:00:00Z",
     pr: PR + "18",
     tokens: tokens({ input: 100000, output: 300000 }),
@@ -34,6 +36,7 @@ const JOBS = [
     id: "1019-add-z",
     project: "sample",
     stage: "closed",
+    started: "2026-11-20T09:00:00Z",
     done: "2026-11-20T10:00:00Z",
     tokens: {
       mac: { models: { "model-a": { output: 40800 } } },
@@ -44,6 +47,7 @@ const JOBS = [
     id: "1020-rider-x",
     project: "sample",
     stage: "merged",
+    started: "2026-11-18T04:00:00Z",
     done: "2026-11-18T10:05:00Z",
     pr: PR + "17",
   },
@@ -51,6 +55,7 @@ const JOBS = [
     id: "1012-fix-a",
     project: "sample",
     stage: "merged",
+    started: "2026-11-09T21:00:00Z",
     done: "2026-11-10T09:00:00Z",
     pr: PR + "12",
     tokens: tokens({ output: 300000 }),
@@ -81,6 +86,7 @@ const WEEK_16 = {
   judged: 2,
   reverted: 1,
   reworked: 0,
+  cycle_minutes: [365, 5635],
 };
 const WEEK_09 = {
   project: "sample",
@@ -91,6 +97,7 @@ const WEEK_09 = {
   judged: 0,
   reverted: 0,
   reworked: 0,
+  cycle_minutes: [720],
 };
 
 test("jobTokens counts input, output and cache write and reads malformed counts as 0", () => {
@@ -122,6 +129,7 @@ test("spendRows keeps a job done on the first Monday of the window", () => {
       judged: 0,
       reverted: 0,
       reworked: 0,
+      cycle_minutes: [],
     },
   ]);
 });
@@ -139,6 +147,23 @@ test("spendRows sorts by project, then newest week, and a closed-only week has n
       ["zeta", "2026-11-16", 0, null],
     ],
   );
+});
+
+test("spendRows lists cycle minutes only for merged PRs with a valid start", () => {
+  const job = (n, started) => ({
+    id: `10${n}-cycle`,
+    project: "sample",
+    stage: "merged",
+    started,
+    done: "2026-11-18T10:00:00Z",
+    pr: PR + n,
+  });
+  const rows = spendRows(
+    [job("30", "not a time"), job("31", "2026-11-18T11:00:00Z"), job("32", "2026-11-18T09:30:00Z")],
+    NOW,
+  );
+  assert.equal(rows[0].merged_prs, 3);
+  assert.deepEqual(rows[0].cycle_minutes, [30]);
 });
 
 function setup({ board, archive, projects = {} }) {

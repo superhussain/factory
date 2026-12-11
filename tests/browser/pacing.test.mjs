@@ -5,7 +5,7 @@ import test from "node:test";
 import { prepareAssets } from "../../tools/assets.mjs";
 import { withBrowserFixture } from "../support/browser-server.mjs";
 
-const row = (week, merged, tokens, judged = 0, reverted = 0) => ({
+const row = (week, merged, tokens, judged = 0, reverted = 0, cycle = []) => ({
   project: "sample",
   week,
   merged_prs: merged,
@@ -14,16 +14,17 @@ const row = (week, merged, tokens, judged = 0, reverted = 0) => ({
   judged,
   reverted,
   reworked: 0,
+  cycle_minutes: cycle,
 });
 const ROWS = [
-  row("2026-11-16", 2, 800000, 2, 1),
+  row("2026-11-16", 2, 800000, 2, 1, [365, 5635]),
   row("2026-11-09", 1, 300000),
-  row("2026-11-02", 4, 1200000, 3, 0),
-  row("2026-10-26", 2, 640000),
-  row("2026-10-19", 3, 1050000),
+  row("2026-11-02", 4, 1200000, 3, 0, [120, 300, 360, 3000]),
+  row("2026-10-26", 2, 640000, 0, 0, [360, 600]),
+  row("2026-10-19", 3, 1050000, 0, 0, [180, 420, 1500]),
   row("2026-10-12", 0, 120000),
-  row("2026-10-05", 2, 700000),
-  row("2026-09-28", 1, 350000),
+  row("2026-10-05", 2, 700000, 0, 0, [240, 480]),
+  row("2026-09-28", 1, 350000, 0, 0, [300]),
 ];
 const WEEKS = [
   "2026-09-28",
@@ -171,6 +172,40 @@ test(
         "Week of 2026-11-16: 400,000 tokens per merged PR",
       ]);
       assert.equal(cost.moves, 2);
+
+      const cycle = await page.$eval("#pacing-cycle-chart", (figure) => ({
+        caption: figure.querySelector("figcaption").textContent,
+        label: figure.querySelector("svg").getAttribute("aria-label"),
+        points: [...figure.querySelectorAll("circle.pacing-point")].map((c) => [
+          c.dataset.week,
+          c.querySelector("title").textContent,
+        ]),
+        moves: figure.querySelector("path.pacing-line").getAttribute("d").match(/M/g).length,
+      }));
+      assert.equal(cycle.caption, "Median cycle time");
+      assert.equal(
+        cycle.label,
+        "Median cycle time per week, last 8 weeks: 5.0 h, 6.0 h, none recorded, 7.0 h, 8.0 h, 5.5 h, none recorded, 2.1 d",
+      );
+      assert.equal(cycle.points.length, 6);
+      assert.deepEqual(cycle.points.at(-1), [
+        "2026-11-16",
+        "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs",
+      ]);
+      assert.equal(cycle.moves, 3);
+      assert.deepEqual(
+        await page.$$eval("#pacing-charts > *", (charts) => charts.map((c) => c.id)),
+        ["pacing-merged-chart", "pacing-cost-chart", "pacing-cycle-chart"],
+      );
+
+      answer.rows = ROWS.map(({ cycle_minutes: _cycle, ...rest }) => rest);
+      await open("All projects");
+      const unrecorded = await page.$eval("#pacing-cycle-chart", (figure) => ({
+        points: figure.querySelectorAll("circle.pacing-point").length,
+        label: figure.querySelector("svg").getAttribute("aria-label"),
+      }));
+      assert.equal(unrecorded.points, 0);
+      assert.equal(unrecorded.label.match(/none recorded/g).length, 8);
 
       answer.rows = [ROWS[0], ROWS[1]];
       await open("All projects");
