@@ -6745,7 +6745,7 @@ async function saveAnswers(j, f, answersFile, answers) {
     return { saved: false, message: 'Could not confirm the save. Your answers are kept. Check the answers tab before you submit again.' };
   }
   let boardError;
-  if (j.stage !== 'needs-human' && String(j.needs ?? '').includes('#' + id + '/needs')) {
+  if (String(j.needs ?? '').includes('#' + id + '/needs')) {
     try { await casBoard((b) => clearNeeds(b, id, isoNow())); } catch (e) { boardError = e; }
   }
   return { saved: true, boardError };
@@ -9019,10 +9019,10 @@ function assignProject(board, id, project, now, registeredProjects) {
   return null;
 }
 
-// Clears an answered needs.md ask. A needs-human job keeps it until the human recovers it.
+// Clears an answered needs.md ask at any stage, so pickup wakes the job.
 function clearNeeds(board, id, now) {
   const j = board.jobs.find((x) => x.id === id);
-  if (!j || j.stage === 'needs-human' || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
+  if (!j || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
   delete j.needs;
   j.updated = board.updated = now;
   return 'cleared';

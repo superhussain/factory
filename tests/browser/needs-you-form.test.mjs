@@ -51,6 +51,7 @@ const JOBS = [
   job("006-build", "build", { needs: "answer the questions at #006-build/needs" }),
   job("007-other", "build", { needs: "approve spec.md" }),
   job("008-fail", "build", { needs: "answer the questions at #008-fail/needs" }),
+  job("009-human", "needs-human", { needs: "answer the questions at #009-human/needs" }),
 ];
 const wait = { polling: 50 };
 
@@ -110,7 +111,7 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await putFile(origin, "003-steps", "needs.md", STEPS);
     await putFile(origin, "004-done", "needs.md", NEEDS);
     await putFile(origin, "005-conflict", "needs.md", NEEDS);
-    for (const id of ["006-build", "007-other", "008-fail"])
+    for (const id of ["006-build", "007-other", "008-fail", "009-human"])
       await putFile(origin, id, "needs.md", NEEDS);
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
@@ -215,11 +216,15 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       assert.equal(await page.evaluate(() => document.activeElement.id), "ask-submit");
     });
 
-    await t.test("needs-human keeps needs", async () => {
-      const j = await boardJob(origin, "001-needs");
+    await t.test("needs-human clears needs", async () => {
+      await fillAndSubmit("009-human/needs");
+      await page.waitForFunction(
+        () => /Saved to answers\.md at /.test(document.getElementById("d-doc").textContent),
+        wait,
+      );
+      const j = await boardJob(origin, "009-human");
       assert.equal(j.stage, "needs-human");
-      assert.equal(j.needs, "answer the questions");
-      assert.equal(j.updated, "2026-01-01T00:00:00Z");
+      assert.equal("needs" in j, false);
     });
 
     await t.test("submit clears needs", async () => {
