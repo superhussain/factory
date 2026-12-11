@@ -1,6 +1,6 @@
 use super::*;
 
-/// A pass that launches at most one session per run: deny notes or resolve.
+/// A pass that launches at most one session per run: deny notes, resolve or answers.
 pub(super) struct OneLaunch<'a> {
     pub(super) noun: &'a str,
     /// The command's own name in the one-per-run line: deny-notes or resolve.
@@ -11,6 +11,8 @@ pub(super) struct OneLaunch<'a> {
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
     pub(super) command: &'a dyn Fn(&Value) -> String,
     pub(super) claim: &'a dyn Fn(&str) -> Res<Option<String>>,
+    /// The agents row role of a new session, or None to record no row.
+    pub(super) launch_role: Option<&'a str>,
 }
 
 pub(super) fn one_launch_pass(
@@ -68,6 +70,11 @@ pub(super) fn one_launch_pass(
                 route.name,
                 in_workspace_tail(&wks)
             );
+            if let Some(role) = pass.launch_role {
+                let mut row = delivered(launch_row(&given, &argv, tag), &wks);
+                row["role"] = role.into();
+                record_launch(io, home, id, row);
+            }
         } else {
             let mut release = || release_pickup_claim(home, id, device, tag);
             launch_failed(
@@ -279,6 +286,7 @@ pub(super) fn deny_notes_pass(
             skip: &skip,
             command: &|_| "deny-notes".into(),
             claim: &claim,
+            launch_role: None,
         },
     )
 }
@@ -353,6 +361,63 @@ pub(super) fn resolve_pass(
             skip: &skip,
             command: &command,
             claim: &claim,
+            launch_role: None,
+        },
+    )
+}
+
+/// True when a needs-human job's local answers.md answers its local needs.md later than its newest
+/// answers row.
+pub(super) fn answers_wake_due(home: &Path, j: &Value) -> bool {
+    get_str(j, "stage") == Some("needs-human")
+        && safe_id(j).is_some()
+        && !dated(j, "resolve")
+        && answered_stamp(home, j).is_some_and(|s| s.as_str() > newest_row_at(j, &["answers"]))
+}
+
+/// Launch at most one /factory recover session for a needs-human job whose needs.md was answered.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn answers_wake_pass(
+    io: &mut Io,
+    home: &Path,
+    data: &mut Value,
+    device: &str,
+    minutes: u32,
+    paths: &[(String, String)],
+    settings: &mut Cache,
+    dry: bool,
+) -> Res<()> {
+    let jobs: Vec<Value> = jobs_of(data)
+        .iter()
+        .filter(|j| answers_wake_due(home, j))
+        .cloned()
+        .collect();
+    let skip = |io: &mut Io, j: &Value, settings: &mut Cache| {
+        one_launch_skip(
+            io, home, j, "answers", device, minutes, paths, settings, dry, true, None,
+        )
+    };
+    let claim = |id: &str| {
+        claim_for(home, id, device, minutes, paths, &|j| {
+            answers_wake_due(home, j)
+        })
+    };
+    one_launch_pass(
+        io,
+        home,
+        device,
+        paths,
+        settings,
+        dry,
+        OneLaunch {
+            noun: "answers",
+            command_name: "answers",
+            role: "answers",
+            jobs,
+            skip: &skip,
+            command: &|_| "recover".into(),
+            claim: &claim,
+            launch_role: Some("answers"),
         },
     )
 }

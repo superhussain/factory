@@ -14747,7 +14747,11 @@ mod answers_wake_test {
         let cases = [
             ("sha mismatch", "0123456789ab".to_string(), json!({})),
             ("newer answers row", current(), seen),
-            ("needs set", current(), json!({"needs": "Pick again in needs.md."})),
+            (
+                "needs set",
+                current(),
+                json!({"needs": "Pick again in needs.md."}),
+            ),
             (
                 "resolve set",
                 current(),
@@ -14761,7 +14765,10 @@ mod answers_wake_test {
             answered(&fx, &needs_sha);
             let (code, out, _) = fx.pickup(&[]);
             assert_eq!(code, 0, "{case}");
-            assert!(!out.contains("answers"), "{case}: {out}");
+            assert!(
+                !out.contains("sent answers") && !out.contains("launched answers"),
+                "{case}: {out}"
+            );
             assert!(
                 !fx.launched()
                     .iter()
@@ -14770,7 +14777,8 @@ mod answers_wake_test {
             );
             let rows = fx.job(ID)["agents"].as_array().cloned().unwrap_or_default();
             assert!(
-                rows.iter().all(|r| r["at"] == "2026-12-11T16:05:00Z" || r["role"] != "answers"),
+                rows.iter()
+                    .all(|r| r["at"] == "2026-12-11T16:05:00Z" || r["role"] != "answers"),
                 "{case}"
             );
         }
