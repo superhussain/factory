@@ -4257,7 +4257,7 @@ function pacingFit(svg) {
   }
   svg.dataset.fitWidth = String(Math.round(svg.getBoundingClientRect().width));
 }
-const pacingObserver = new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
+let pacingObserver;
 
 function renderPacing() {
   const rows = spend ?? [];
@@ -4300,6 +4300,7 @@ function renderPacing() {
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
     title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
+  pacingObserver ??= new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
   pacingObserver.disconnect();
   for (const svg of $('pacing-charts').querySelectorAll('svg.pacing-svg')) pacingObserver.observe(svg);
 }
