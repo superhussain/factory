@@ -4973,6 +4973,47 @@ mod tests {
     }
 
     #[test]
+    fn digest_env_noise_ignores_pattern_strings() {
+        let scan = scan_of(
+            &projects("noise"),
+            &[
+                assistant(
+                    "a1",
+                    &[
+                        ("Read", json!({"file_path": "retro.rs"})),
+                        bash("grep -n 'found: ' retro.rs"),
+                        bash("ls x*; foo; node x.js"),
+                    ],
+                ),
+                result(
+                    "a1",
+                    r#"    ("command_not_found", "command not found: "),
+    ("node_crash", "Node.js v"),"#,
+                    false,
+                    0,
+                ),
+                result(
+                    "a1",
+                    r#"62:    ("zsh_no_matches", "no matches found: "),
+61:    ("command_not_found", "command not found: "),"#,
+                    false,
+                    1,
+                ),
+                result(
+                    "a1",
+                    "/var/lib/gems/2.7.0/gems/colorls-1.4.3/lib/colorls/core.rb:31:in `initialize': undefined method `winsize' for nil:NilClass (NoMethodError)\n(eval):1: command not found: foo\nzsh:1: no matches found: x*\nNode.js v24.14.0",
+                    true,
+                    2,
+                ),
+            ],
+        );
+        assert_eq!(
+            scan["env_noise"],
+            json!({"winsize_crash": 1, "command_not_found": 1, "zsh_no_matches": 1, "node_crash": 1})
+        );
+    }
+
+    #[test]
     fn digest_error_patterns_normalized() {
         let mut entries = Vec::new();
         for n in 0..20 {
