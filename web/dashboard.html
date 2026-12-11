@@ -285,7 +285,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   @container audit-flags (max-width: 640px) {
     #audit-flags thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     #audit-flags .reference-table, #audit-flags tbody, #audit-flags tr, #audit-flags .reference-table td { display: block; }
-    #audit-flags tr { border-bottom: 1px solid var(--line); padding: 8px 0 8px 6px; }
+    #audit-flags tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    #audit-flags tbody tr { padding-left: 6px; }
     #audit-flags .reference-table td { position: relative; padding-left: 8em; min-width: 0; white-space: normal; border-bottom: 0; }
     #audit-flags td::before { position: absolute; left: 0; width: 7.5em; color: var(--muted); font-size: 12px; }
     #audit-flags td:nth-child(1)::before { content: 'Time (UTC)'; }
