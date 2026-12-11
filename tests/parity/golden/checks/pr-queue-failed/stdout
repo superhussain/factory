@@ -1,1 +1,1 @@
-{"pr": 44, "status": "failed", "detail": "{\"status\": \"failed\", \"message\": \"queue rejected the head\"}"}
+{"pr": 44, "status": "failed", "detail": "enqueuePullRequest: mutation refused; merge-async: {\"status\": \"failed\", \"message\": \"queue rejected the head\"}"}

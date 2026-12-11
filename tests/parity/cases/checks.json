@@ -8231,6 +8231,21 @@
           {
             "argv": [
               "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "refused",
+            "code": 1
+          },
+          {
+            "argv": [
+              "api",
               "-X",
               "PUT",
               "repos/example/sample/pulls/44/merge-async",
@@ -8289,6 +8304,21 @@
               "headRefOid,baseRefName,id"
             ],
             "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "{\"data\": {\"enqueuePullRequest\": null}}",
             "stderr": "",
             "code": 0
           },
@@ -8389,6 +8419,21 @@
           {
             "argv": [
               "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "not json",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
               "-X",
               "PUT",
               "repos/example/sample/pulls/44/merge-async",
@@ -8468,6 +8513,21 @@
           {
             "argv": [
               "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
+          },
+          {
+            "argv": [
+              "api",
               "-X",
               "PUT",
               "repos/example/sample/pulls/44/merge-async",
@@ -8528,6 +8588,21 @@
             "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
             "stderr": "",
             "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
           },
           {
             "argv": [
@@ -8863,6 +8938,21 @@
           {
             "argv": [
               "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
+          },
+          {
+            "argv": [
+              "api",
               "-X",
               "PUT",
               "repos/example/sample/pulls/44/merge-async",
@@ -8903,7 +8993,7 @@
           }
         ]
       },
-      "exit": 5
+      "exit": 1
     },
     {
       "id": "checks/pr-queue-nested-id",
@@ -8923,6 +9013,21 @@
             "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
             "stderr": "",
             "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
           },
           {
             "argv": [
@@ -8982,7 +9087,7 @@
           }
         ]
       },
-      "exit": 5
+      "exit": 1
     },
     {
       "id": "checks/pr-queue-poll-list",
@@ -9002,6 +9107,21 @@
             "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
             "stderr": "",
             "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
           },
           {
             "argv": [
@@ -9081,6 +9201,21 @@
             "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
             "stderr": "",
             "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "mutation refused\n",
+            "code": 1
           },
           {
             "argv": [

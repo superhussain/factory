@@ -48,6 +48,7 @@ const PR_ENQUEUE_MUTATION: &str = "query=mutation($id:ID!,$sha:GitObjectID!){enq
 const PR_QUEUE_USAGE: &str = "usage: pr-queue <project-slug>/<job-id>";
 const PR_QUEUE_INTERVAL: f64 = 10.0;
 const PR_QUEUE_TIMEOUT: f64 = 120.0;
+const PR_ENQUEUE_RETRY: f64 = 15.0;
 const PR_MERGE_QUERY: &str = "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}";
 const PR_MERGE_INTERVAL: f64 = 5.0;
 const PR_MERGE_SETTLE: f64 = 30.0;
@@ -1520,8 +1521,71 @@ fn unchecked_detail(number: &str, head: &str, checked: Option<&str>) -> String {
     }
 }
 
-/// Queue the PR with the enqueuePullRequest mutation, else through merge-async, and print one JSON line once
-/// GitHub says enqueued or failed. With expect, a head other than expect exits 3 before any mutation.
+/// One enqueuePullRequest call: Ok holds `position N` (or nothing), Err why the call did not queue the PR.
+fn enqueue_once(h: &mut dyn Host, id: &str, sha_arg: &str) -> Result<String, String> {
+    let Some(GhOut {
+        code,
+        stdout,
+        stderr,
+    }) = h.gh(&[
+        "api",
+        "graphql",
+        "-f",
+        PR_ENQUEUE_MUTATION,
+        "-f",
+        id,
+        "-f",
+        sha_arg,
+    ])
+    else {
+        return Err("gh is not installed".into());
+    };
+    let reply = loads(&stdout).ok();
+    let entry = reply
+        .as_ref()
+        .and_then(|v| {
+            v.get("data")?
+                .get("enqueuePullRequest")?
+                .get("mergeQueueEntry")
+        })
+        .filter(|e| e.is_object());
+    if let (GhCode::Exit(0), Some(entry)) = (&code, entry) {
+        return Ok(entry
+            .get("position")
+            .filter(|p| !p.is_null())
+            .map_or(String::new(), |p| format!("position {}", py_str(p))));
+    }
+    let messages: Vec<&str> = reply
+        .as_ref()
+        .and_then(|v| v.get("errors")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.get("message")?.as_str())
+        .collect();
+    let why = if !messages.is_empty() {
+        messages.join("; ")
+    } else if !stderr.trim().is_empty() {
+        stderr.trim().to_string()
+    } else {
+        match code {
+            GhCode::Timeout => "gh api graphql timed out after 60 seconds".into(),
+            GhCode::Exit(0) => "no mergeQueueEntry in the reply".into(),
+            GhCode::Exit(n) => format!("gh api graphql exited {n}"),
+        }
+    };
+    Err(printable_line(&why, 240))
+}
+
+/// The detail of a queue failure: what the mutation said, then what merge-async said.
+fn queue_detail(mutation: &str, merge_async: &str) -> String {
+    printable_line(
+        &format!("enqueuePullRequest: {mutation}; merge-async: {merge_async}"),
+        500,
+    )
+}
+
+/// Queue the PR with the enqueuePullRequest mutation, retried once after 15 seconds, else through merge-async,
+/// and print one JSON line once GitHub says enqueued or failed. With expect, a head other than expect exits 3 before any mutation.
 fn pr_queue_run(
     h: &mut dyn Host,
     pr: &str,
@@ -1568,34 +1632,16 @@ fn pr_queue_run(
         format!("id={}", py_str(view.get("id").unwrap_or(&Value::Null))),
         format!("sha={sha}"),
     );
-    if let Some(GhOut {
-        code: GhCode::Exit(0),
-        stdout,
-        ..
-    }) = h.gh(&[
-        "api",
-        "graphql",
-        "-f",
-        PR_ENQUEUE_MUTATION,
-        "-f",
-        &id,
-        "-f",
-        &sha_arg,
-    ]) {
-        let entry = loads(&stdout).ok().and_then(|v| {
-            v.get("data")?
-                .get("enqueuePullRequest")?
-                .get("mergeQueueEntry")
-                .cloned()
-        });
-        if let Some(entry) = entry.filter(Value::is_object) {
-            let detail = entry
-                .get("position")
-                .filter(|p| !p.is_null())
-                .map_or(String::new(), |p| format!("position {}", py_str(p)));
-            return done(out, "enqueued", detail, 0);
+    let mutation = match enqueue_once(h, &id, &sha_arg) {
+        Ok(detail) => return done(out, "enqueued", detail, 0),
+        Err(_) => {
+            h.sleep(PR_ENQUEUE_RETRY);
+            match enqueue_once(h, &id, &sha_arg) {
+                Ok(detail) => return done(out, "enqueued", detail, 0),
+                Err(why) => why,
+            }
         }
-    }
+    };
 
     let result = h.gh(&[
         "api",
@@ -1619,7 +1665,7 @@ fn pr_queue_run(
         return done(
             out,
             "refused",
-            printable_line(if stderr.is_empty() { &stdout } else { &stderr }, 500),
+            queue_detail(&mutation, if stderr.is_empty() { &stdout } else { &stderr }),
             1,
         );
     }
@@ -1632,7 +1678,12 @@ fn pr_queue_run(
         _ => None,
     };
     let Some(uuid) = uuid else {
-        return Err(fail("gh api merge-async printed no request id", 5));
+        return done(
+            out,
+            "refused",
+            queue_detail(&mutation, "printed no request id"),
+            1,
+        );
     };
     let poll = format!("{path}/{uuid}");
     let start = h.monotonic();
@@ -1648,10 +1699,20 @@ fn pr_queue_run(
             return done(out, &status, String::new(), 0);
         }
         if status == "failed" {
-            return done(out, &status, printable_line(&dumps(&data, DEFAULT), 500), 1);
+            return done(
+                out,
+                &status,
+                queue_detail(&mutation, &dumps(&data, DEFAULT)),
+                1,
+            );
         }
         if h.monotonic() - start >= PR_QUEUE_TIMEOUT {
-            return done(out, &status, printable_line(&dumps(&data, DEFAULT), 500), 3);
+            return done(
+                out,
+                &status,
+                queue_detail(&mutation, &dumps(&data, DEFAULT)),
+                3,
+            );
         }
         h.sleep(PR_QUEUE_INTERVAL);
     }
@@ -3560,12 +3621,16 @@ mod tests {
     const UUID: &str = "0190a1b2-0000-4000-8000-0000000000aa";
     const MERGE_ASYNC: &str = "repos/example/sample/pulls/44/merge-async";
 
-    fn queue_fake(graphql: Option<GhOut>, put: Option<GhOut>, polls: Vec<Option<GhOut>>) -> Fake {
+    fn queue_fake(
+        graphql: Vec<Option<GhOut>>,
+        put: Option<GhOut>,
+        polls: Vec<Option<GhOut>>,
+    ) -> Fake {
         let view = json!({"headRefOid": SHA, "baseRefName": "main", "id": "PR_node44"}).to_string();
         let poll = format!("{MERGE_ASYNC}/{UUID}");
         Fake::default()
             .on(&["pr", "view"], vec![ok(&view)])
-            .on(&["api", "graphql"], vec![graphql])
+            .on(&["api", "graphql"], graphql)
             .on(&["api", "-X", "PUT"], vec![put])
             .on(&["api", &poll], polls)
     }
@@ -3592,7 +3657,7 @@ mod tests {
     #[test]
     fn queue_enqueued_after_pending_poll() {
         let mut fake = queue_fake(
-            reply(1, "", "mutation refused\n"),
+            vec![reply(1, "", "mutation refused\n")],
             pending_put(),
             vec![queue_status("pending"), queue_status("ENQUEUED")],
         );
@@ -3609,21 +3674,23 @@ mod tests {
             fake.calls[0],
             ["pr", "view", SPR, "--json", "headRefOid,baseRefName,id"]
         );
+        for i in [1, 2] {
+            assert_eq!(
+                fake.calls[i],
+                [
+                    "api",
+                    "graphql",
+                    "-f",
+                    PR_ENQUEUE_MUTATION,
+                    "-f",
+                    "id=PR_node44",
+                    "-f",
+                    &sha
+                ]
+            );
+        }
         assert_eq!(
-            fake.calls[1],
-            [
-                "api",
-                "graphql",
-                "-f",
-                PR_ENQUEUE_MUTATION,
-                "-f",
-                "id=PR_node44",
-                "-f",
-                &sha
-            ]
-        );
-        assert_eq!(
-            fake.calls[2],
+            fake.calls[3],
             [
                 "api",
                 "-X",
@@ -3637,21 +3704,21 @@ mod tests {
         );
         let poll = format!("{MERGE_ASYNC}/{UUID}");
         assert_eq!(
-            fake.calls[3..],
+            fake.calls[4..],
             [["api", poll.as_str()], ["api", poll.as_str()]]
         );
-        assert_eq!(fake.now, 10.0);
+        assert_eq!(fake.now, 25.0);
     }
 
     // PrQueueTest.test_pending_at_the_deadline_exits_3
     #[test]
     fn queue_pending_at_deadline() {
-        let mut fake = queue_fake(miss(), pending_put(), vec![queue_status("pending")]);
+        let mut fake = queue_fake(vec![miss()], pending_put(), vec![queue_status("pending")]);
         let (code, out, _) = run_queue(&mut fake);
         let reading = loads(&out).unwrap();
         assert_eq!(
             (code, reading["status"].as_str(), fake.now),
-            (3, Some("pending"), 120.0)
+            (3, Some("pending"), 135.0)
         );
         assert!(reading["detail"]
             .as_str()
@@ -3674,7 +3741,7 @@ mod tests {
             (None, "gh is not installed"),
             (timeout(), "gh api merge-async timed out after 60 seconds"),
         ] {
-            let mut fake = queue_fake(miss(), put, vec![queue_status("enqueued")]);
+            let mut fake = queue_fake(vec![miss()], put, vec![queue_status("enqueued")]);
             assert_eq!(run_queue(&mut fake), got(5, "", &format!("{why}\n")));
         }
     }
@@ -3682,7 +3749,7 @@ mod tests {
     // PrQueueTest.test_a_refused_mutation_falls_back_to_merge_async, the missing gh subtest
     #[test]
     fn queue_mutation_missing_gh() {
-        let mut fake = queue_fake(None, pending_put(), vec![queue_status("enqueued")]);
+        let mut fake = queue_fake(vec![None], pending_put(), vec![queue_status("enqueued")]);
         assert_eq!(
             run_queue(&mut fake),
             got(
@@ -3691,8 +3758,60 @@ mod tests {
                 ""
             )
         );
-        assert_eq!(fake.count("graphql"), 1);
-        assert_eq!(fake.calls[2][..3], ["api", "-X", "PUT"]);
+        assert_eq!(fake.count("graphql"), 2);
+        assert_eq!(fake.calls[3][..3], ["api", "-X", "PUT"]);
+    }
+
+    const BLOCKED: &str = r#"{"data":{"enqueuePullRequest":null},"errors":[{"message":"Pull request is in a BLOCKED state"}]}"#;
+
+    // The mutation's error reaches detail when merge-async gives no request id.
+    #[test]
+    fn queue_keeps_mutation_error_without_request_id() {
+        let mut fake = queue_fake(vec![reply(1, BLOCKED, "")], ok("{}"), vec![]);
+        assert_eq!(
+            run_queue(&mut fake),
+            got(
+                1,
+                "{\"pr\": 44, \"status\": \"refused\", \"detail\": \"enqueuePullRequest: Pull request is in a BLOCKED state; merge-async: printed no request id\"}\n",
+                ""
+            )
+        );
+        assert_eq!(fake.count("graphql"), 2);
+        assert_eq!(fake.now, 15.0);
+    }
+
+    #[test]
+    fn queue_retry_enqueues_on_second_try() {
+        let entry = r#"{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED","position":3}}}}"#;
+        let mut fake = queue_fake(vec![reply(1, BLOCKED, ""), ok(entry)], ok("{}"), vec![]);
+        assert_eq!(
+            run_queue(&mut fake),
+            got(
+                0,
+                "{\"pr\": 44, \"status\": \"enqueued\", \"detail\": \"position 3\"}\n",
+                ""
+            )
+        );
+        assert_eq!(fake.count("graphql"), 2);
+        assert_eq!(fake.count("PUT"), 0);
+        assert_eq!(fake.now, 15.0);
+    }
+
+    #[test]
+    fn queue_refused_put_names_both_errors() {
+        let mut fake = queue_fake(
+            vec![reply(1, BLOCKED, "")],
+            reply(1, "", "merge queue required\n"),
+            vec![],
+        );
+        assert_eq!(
+            run_queue(&mut fake),
+            got(
+                1,
+                "{\"pr\": 44, \"status\": \"refused\", \"detail\": \"enqueuePullRequest: Pull request is in a BLOCKED state; merge-async: merge queue required\"}\n",
+                ""
+            )
+        );
     }
 
     const MERGE_HEAD: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
