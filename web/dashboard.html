@@ -229,7 +229,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-pace.is-above { background: var(--pass-bg); color: var(--pass-fg); }
   .pacing-pace.is-below { background: var(--changes-bg); color: var(--changes-fg); }
   .pacing-pace.is-at { background: var(--accent-soft); color: var(--accent); }
-  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
+  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; container: pacing-charts / inline-size; }
+  @container pacing-charts (656px <= width < 992px) { .pacing-chart:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
   .pacing-chart-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
@@ -245,9 +246,11 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
-  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
-  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
+  .settings-page .retro-trend-run:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
   .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
   .retro-trend-seg { display: block; flex: none; }
@@ -4328,6 +4331,7 @@ function renderRetroTrend() {
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
+  bars.style.minWidth = (runs.length * 26 - 2) + 'px';
   bars.setAttribute('aria-label', 'Retro runs, oldest first');
   bars.append(...runs.map((run, i) => {
     const { total, tokens } = totals[i], li = document.createElement('li');
@@ -4358,7 +4362,10 @@ function renderRetroTrend() {
     }
     return li;
   }));
-  chart.replaceChildren(legend, bars);
+  const scroll = el('div', 'retro-trend-scroll');
+  scroll.append(bars);
+  chart.replaceChildren(legend, scroll);
+  scroll.scrollLeft = scroll.scrollWidth;
   retroTrendDrawn = drawn;
 }
 
