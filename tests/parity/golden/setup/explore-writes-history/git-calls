@@ -1,0 +1,3 @@
+{"argv": ["-C", "/srv/sample", "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"]}
+{"argv": ["-C", "/srv/sample", "rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]}
+{"argv": ["-C", "/srv/sample", "archive", "--format=tar", "0123456789abcdef0123456789abcdef01234567"]}
