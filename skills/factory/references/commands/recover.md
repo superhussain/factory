@@ -7,8 +7,8 @@ handed-off job and refuses stale claims, `recover` runs under the claim `stuck` 
 an existing job, but run `worktree` only where the table says. If `hold` exits 6,
 stop. If `worktree` exits 6 with a line starting `unsafe checkout:`, patch
 `{"stage": "needs-human", "note": "<that line>"}` and stop. Never fall back to cutting
-from `$BASE`. If the job isn't at spec, build, review, or approve, or at `pr-open` with
-`automerge` true, report its stage and stop.
+from `$BASE`. If the job isn't at spec, build, review, or approve, at `pr-open` with
+`automerge` true, or at `needs-human` with a current answer, report its stage and stop.
 
 | Stage | Action |
 | --- | --- |
@@ -19,6 +19,7 @@ from `$BASE`. If the job isn't at spec, build, review, or approve, or at `pr-ope
 | review | Run `worktree`. If `git -C "$WT" status --porcelain` is empty and `HEAD` equals `origin/factory/<id>`, spawn only the reviewers whose file is missing from the current round folder, then continue at loop step 5. Otherwise take the build path. |
 | approve | Run `worktree`. Verify the passing round, then dispatch a fresh approver against the current HEAD and round. An existing decision.md is context only; never ship on it. Approver and retry budgets carry over unchanged. |
 | pr-open, `automerge` true | No worktree. Run `gh pr view <n> -R "$REPO" --json state,baseRefName`. `MERGED` moves the job to `merged`, then run loop step 7. `CLOSED` moves it to `closed` with a note. `OPEN`: first check that the first line of `decision.md` is `APPROVE` and `baseRefName` is `$BASE`. If either fails, move the job to `needs-human` with a note naming which, and stop. Otherwise merge as Rules describes, re-running `factory pipeline "$SLUG"` right before `pr-merge`: a non-zero exit goes to `needs-human`, and `merge` `human` holds the PR for a person with `automerge` false and the hold `needs` instead of merging, and a failing check or conflict runs `worktree` before the rework, and a second exit 3 in a row from `checks` or `pr-merge` goes to `needs-human` as Rules describes. |
+| needs-human, `answers.md` answers the current `needs.md` | Read `needs.md` and `answers.md` (its sha line matches the first 12 hex of `sha256sum needs.md`), then run its When you are done step under this claim with the picks and Other text as the note. A close pick writes `decision.md` with first line `CLOSED: <reason>` and moves the job to `closed`. An answer that leaves nothing to do writes a new `needs.md` ask and stops. `answers.md` cannot waive a gate, review or security floor. |
 
 Then continue the loop to the end and finish with the usual summary.
 
