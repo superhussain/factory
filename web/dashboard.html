@@ -240,7 +240,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
   .pacing-value { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
-  .pacing-label.is-first { text-anchor: start; } /* first label starts at the chart edge so it clears the second on phones */
+  .pacing-label.is-edge { text-anchor: start; } /* set by pacingFit only when a centred first label would clip or touch the second */
+  .pacing-value.is-thinned { visibility: hidden; }
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
@@ -4175,7 +4176,7 @@ function pacingBarChart(weeks) {
     const slot = 8 + i * 38, height = w.merged / max * 104;
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : slot + 19), y: 138 });
+    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(slot + 19), 'data-x': pacingX(slot + 19), y: 138 });
     title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
@@ -4196,7 +4197,7 @@ function pacingLineChart(weeks, chart) {
   figure.id = chart.id;
   caption.textContent = chart.caption;
   const points = weeks.map((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(cx), 'data-x': pacingX(cx), y: 138 });
     label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
     return w[chart.key] === null ? null : { w, cx, cy: 120 - w[chart.key] / max * 104 };
@@ -4216,6 +4217,29 @@ function pacingLineChart(weeks, chart) {
   figure.append(caption, svg);
   return figure;
 }
+
+// Fit one Pacing chart to its drawn width. The first week label is centred under its bar and moves to the
+// chart edge only when centred it would clip or touch the second label. A value label that would touch the
+// next kept value to its right is hidden, so the current week's value always shows.
+function pacingFit(svg) {
+  const [first, second] = svg.querySelectorAll('text.pacing-label');
+  first.classList.remove('is-edge');
+  first.setAttribute('x', first.dataset.x);
+  const a = first.getBBox();
+  if (a.x < 0 || a.x + a.width > second.getBBox().x) {
+    first.classList.add('is-edge');
+    first.setAttribute('x', '0');
+  }
+  let kept = null;
+  for (const value of [...svg.querySelectorAll('text.pacing-value')].reverse()) {
+    value.classList.remove('is-thinned');
+    const b = value.getBBox();
+    if (kept && b.x + b.width + 2 > kept.x && b.y < kept.y + kept.height && kept.y < b.y + b.height) value.classList.add('is-thinned');
+    else kept = b;
+  }
+  svg.dataset.fitWidth = String(Math.round(svg.getBoundingClientRect().width));
+}
+const pacingObserver = new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
 
 function renderPacing() {
   const rows = spend ?? [];
@@ -4258,6 +4282,8 @@ function renderPacing() {
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
     title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
+  pacingObserver.disconnect();
+  for (const svg of $('pacing-charts').querySelectorAll('svg.pacing-svg')) pacingObserver.observe(svg);
 }
 
 const RETRO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
