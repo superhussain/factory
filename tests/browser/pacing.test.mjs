@@ -37,6 +37,45 @@ const WEEKS = [
   "2026-11-16",
 ];
 const LOADED = "All projects, last 8 weeks, by the UTC Monday each job finished.";
+const LABELS = ["Sep 28", "Oct 5", "12", "19", "26", "Nov 2", "9", "16"];
+
+// Every Pacing SVG scales by width only, its labels compute 12px, and (on a phone) no two
+// labels in one chart overlap.
+async function assertLabels(page, phone) {
+  const charts = await page.$$eval("svg.pacing-svg", (svgs) =>
+    svgs.map((svg) => ({
+      viewBox: svg.getAttribute("viewBox"),
+      labels: [...svg.querySelectorAll("text.pacing-label")].map((text) => {
+        const box = text.getBoundingClientRect();
+        return {
+          text: text.textContent,
+          size: getComputedStyle(text).fontSize,
+          left: box.left,
+          right: box.right,
+        };
+      }),
+    })),
+  );
+  assert.equal(charts.length, 3);
+  for (const chart of charts) {
+    assert.equal(chart.viewBox, null);
+    assert.deepEqual(
+      chart.labels.map((label) => label.text),
+      LABELS,
+    );
+    assert.deepEqual(
+      chart.labels.map((label) => label.size),
+      LABELS.map(() => "12px"),
+    );
+    if (!phone) continue;
+    const boxes = chart.labels.toSorted((a, b) => a.left - b.left);
+    for (let i = 1; i < boxes.length; i++)
+      assert.ok(
+        boxes[i - 1].right <= boxes[i].left,
+        `${boxes[i - 1].text} overlaps ${boxes[i].text}`,
+      );
+  }
+}
 
 async function withSpend(viewport, run) {
   await prepareAssets();
@@ -51,7 +90,11 @@ async function withSpend(viewport, run) {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         if (new URL(request.url()).pathname !== "/api/spend") return request.continue();
-        if (answer.held) return answer.held.push(request);
+        if (answer.held) {
+          answer.held.push(request);
+          answer.onHeld?.();
+          return;
+        }
         return request.respond({
           status: answer.status,
           contentType: "application/json",
@@ -169,7 +212,8 @@ test(
           c.dataset.week,
           c.querySelector("title").textContent,
         ]),
-        moves: figure.querySelector("path.pacing-line").getAttribute("d").match(/M/g).length,
+        segments: figure.querySelectorAll("line.pacing-line").length,
+        values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
       }));
       assert.equal(cost.caption, "Tokens per merged PR");
       assert.equal(
@@ -181,7 +225,9 @@ test(
         "2026-11-16",
         "Week of 2026-11-16: 400,000 tokens per merged PR",
       ]);
-      assert.equal(cost.moves, 2);
+      assert.equal(cost.segments, 5);
+      assert.deepEqual(cost.values, ["350k", "350k", "350k", "320k", "300k", "300k", "400k"]);
+      await assertLabels(page, false);
 
       const cycle = await page.$eval("#pacing-cycle-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,
@@ -190,7 +236,8 @@ test(
           c.dataset.week,
           c.querySelector("title").textContent,
         ]),
-        moves: figure.querySelector("path.pacing-line").getAttribute("d").match(/M/g).length,
+        segments: figure.querySelectorAll("line.pacing-line").length,
+        values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
       }));
       assert.equal(cycle.caption, "Median cycle time");
       assert.equal(
@@ -202,7 +249,8 @@ test(
         "2026-11-16",
         "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs",
       ]);
-      assert.equal(cycle.moves, 3);
+      assert.equal(cycle.segments, 3);
+      assert.deepEqual(cycle.values, ["5.0 h", "6.0 h", "7.0 h", "8.0 h", "5.5 h", "2.1 d"]);
       assert.deepEqual(
         await page.$$eval("#pacing-charts > *", (charts) => charts.map((c) => c.id)),
         ["pacing-merged-chart", "pacing-cost-chart", "pacing-cycle-chart"],
@@ -232,7 +280,11 @@ test(
           document.getElementById("pacing-charts").children.length,
         ]);
       answer.held = [];
+      const arrived = new Promise((resolve) => {
+        answer.onHeld = resolve;
+      });
       await open("Loading");
+      await arrived;
       assert.deepEqual(await emptied(), ["Loading pacing…", 0, 0]);
       await answer.held[0].respond({ status: 500 });
       answer.held = null;
@@ -253,5 +305,6 @@ test("the pacing section fits a phone without sideways scroll", { timeout: 12000
     await open("All projects");
     const fits = await page.$eval("#pacing", (s) => s.scrollWidth <= s.clientWidth);
     assert.equal(fits, true);
+    await assertLabels(page, true);
   });
 });

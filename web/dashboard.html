@@ -232,13 +232,34 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-  .pacing-svg { display: block; width: 100%; height: auto; }
+  .pacing-svg { display: block; width: 100%; height: 150px; overflow: visible; }
   .pacing-bar { fill: var(--accent); opacity: .45; }
   .pacing-bar.is-current { opacity: 1; }
   .pacing-average { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
   .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .pacing-point { fill: var(--accent); }
-  .pacing-value, .pacing-label { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+  .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
+  .pacing-value { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+  .pacing-label.is-first { text-anchor: start; } /* first label starts at the chart edge so it clears the second on phones */
+  .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
+  .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
+  .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
+  @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
+  .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
+  .retro-trend-seg { display: block; flex: none; }
+  .retro-trend-day { position: absolute; top: 100%; margin-top: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .retro-trend-day.is-first { left: 0; }
+  .retro-trend-day.is-last { right: 0; }
+  .retro-cat-navigation { background: var(--info); }
+  .retro-cat-automated-checks { background: var(--pass-fg); }
+  .retro-cat-reviewer-rules { background: var(--accent); }
+  .retro-cat-steering { background: var(--changes-fg); }
+  .retro-cat-tool-economy { background: var(--host-fg); }
+  .retro-cat-information-access { background: var(--ref-fg); }
+  .retro-cat-permissions { background: var(--alert); }
   #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
@@ -1405,6 +1426,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
   </section>
   <section class="settings-section" id="pacing" aria-labelledby="pacing-heading"><h3 id="pacing-heading">Pacing</h3><p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div></section>
   <section class="settings-section" id="spend" aria-labelledby="spend-heading"><h3 id="spend-heading">Cost per merged PR</h3><p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div></section>
+  <section class="settings-section" id="retro-trend" aria-labelledby="retro-trend-heading"><h3 id="retro-trend-heading">Findings over time</h3><p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div></section>
   <h3 class="retros-runs-heading" id="retros-runs-heading">Retro runs</h3>
   <p class="muted" id="retros-status" role="status"></p>
   <div id="retros-list"></div>
@@ -4127,26 +4149,40 @@ function svgEl(tag, attrs) {
   return el;
 }
 
+// x in percent of the chart width, from 320 design units, so text keeps its CSS size at any width.
+const pacingX = (u) => (u / 3.2).toFixed(3) + '%';
+// "Oct 5" for the first week and each new month, else the day number.
+function pacingWeekLabel(weeks, i) {
+  const date = new Date(weeks[i].week + 'T00:00:00Z');
+  return i === 0 || weeks[i].week.slice(5, 7) !== weeks[i - 1].week.slice(5, 7)
+    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    : String(date.getUTCDate());
+}
+// 400000 reads 400k, 1250000 reads 1.3M.
+function pacingShort(n) {
+  return Math.round(n / 1000) >= 1000 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
+}
+
 function pacingBarChart(weeks) {
   const merged = weeks.map((w) => w.merged), max = Math.max(1, ...merged);
   const average = merged.slice(0, 7).reduce((a, b) => a + b, 0) / 7, y = 120 - average / max * 104;
   const figure = document.createElement('figure'), caption = document.createElement('figcaption');
-  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg', 'aria-label': 'Merged PRs per week, last 8 weeks: ' + merged.join(', ') });
+  const svg = svgEl('svg', { width: '100%', height: 150, role: 'img', class: 'pacing-svg', 'aria-label': 'Merged PRs per week, last 8 weeks: ' + merged.join(', ') });
   figure.className = 'pacing-chart';
   figure.id = 'pacing-merged-chart';
   caption.textContent = 'Merged PRs per week';
   weeks.forEach((w, i) => {
     const slot = 8 + i * 38, height = w.merged / max * 104;
-    const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: slot + 7, y: 120 - height, width: 24, height, 'data-week': w.week, 'data-value': w.merged });
-    const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: slot + 19, y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label', x: slot + 19, y: 138 });
+    const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
+    const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
+    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : slot + 19), y: 138 });
     title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
-    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    label.textContent = pacingWeekLabel(weeks, i);
     bar.append(title);
     svg.append(bar, value, label);
   });
-  svg.append(svgEl('line', { class: 'pacing-average', x1: 8, x2: 312, y1: y, y2: y }));
+  svg.append(svgEl('line', { class: 'pacing-average', x1: pacingX(8), x2: pacingX(312), y1: y, y2: y }));
   figure.append(caption, svg);
   return figure;
 }
@@ -4154,28 +4190,29 @@ function pacingBarChart(weeks) {
 function pacingLineChart(weeks, chart) {
   const values = weeks.map((w) => w[chart.key]).filter((v) => v !== null), max = values.length ? Math.max(...values) : 1;
   const figure = document.createElement('figure'), caption = document.createElement('figcaption');
-  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg',
+  const svg = svgEl('svg', { width: '100%', height: 150, role: 'img', class: 'pacing-svg',
     'aria-label': chart.caption + ' per week, last 8 weeks: ' + weeks.map((w) => w[chart.key] === null ? chart.none : chart.text(w[chart.key])).join(', ') });
-  const path = svgEl('path', { class: 'pacing-line' });
   figure.className = 'pacing-chart';
   figure.id = chart.id;
   caption.textContent = chart.caption;
-  svg.append(path);
-  let d = '', move = true;
-  weeks.forEach((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label', x: cx, y: 138 });
-    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const points = weeks.map((w, i) => {
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
+    label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
-    if (w[chart.key] === null) { move = true; return; }
-    const cy = 120 - w[chart.key] / max * 104;
-    const point = svgEl('circle', { class: 'pacing-point', cx, cy, r: 3.5, 'data-week': w.week, 'data-value': w[chart.key] }), title = svgEl('title', {});
-    title.textContent = chart.title(w);
-    point.append(title);
-    svg.append(point);
-    d += (d ? ' ' : '') + (move ? 'M' : 'L') + cx + ' ' + cy;
-    move = false;
+    return w[chart.key] === null ? null : { w, cx, cy: 120 - w[chart.key] / max * 104 };
   });
-  path.setAttribute('d', d);
+  points.forEach((p, i) => {
+    const prev = points[i - 1];
+    if (p && prev) svg.append(svgEl('line', { class: 'pacing-line', x1: pacingX(prev.cx), y1: prev.cy, x2: pacingX(p.cx), y2: p.cy }));
+  });
+  for (const { w, cx, cy } of points.filter(Boolean)) {
+    const point = svgEl('circle', { class: 'pacing-point', cx: pacingX(cx), cy, r: 3.5, 'data-week': w.week, 'data-value': w[chart.key] }), title = svgEl('title', {});
+    const value = svgEl('text', { class: 'pacing-value', x: pacingX(cx), y: cy - 8 });
+    title.textContent = chart.title(w);
+    value.textContent = chart.short(w[chart.key]);
+    point.append(title);
+    svg.append(point, value);
+  }
   figure.append(caption, svg);
   return figure;
 }
@@ -4216,9 +4253,9 @@ function renderPacing() {
     card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
     card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
   );
-  const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, none: 'none merged',
+  const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, short: pacingShort, none: 'none merged',
     title: (w) => 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR' };
-  const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, none: 'none recorded',
+  const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
     title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
 }
@@ -4245,9 +4282,86 @@ const retroRef = (id) => /^\d+/.exec(id)?.[0] ?? id;
 const retroShort = (title) => title.length > 24 ? title.slice(0, 23) + '…' : title;
 const RETRO_CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 
+// Findings over time: one stacked bar of estimated finding tokens per retro run, oldest first.
+const RETRO_TREND_CATEGORIES = ['navigation', 'automated-checks', 'reviewer-rules', 'steering', 'tool-economy', 'information-access', 'permissions'];
+const RETRO_TREND_LOADED = 'Estimated tokens per retro run: each finding\'s count times its cost, stacked by category. Oldest run on the left. Select a bar to open its run.';
+let retroTrendDrawn = null;
+
+function retroTrendTotals(run) {
+  const tokens = RETRO_TREND_CATEGORIES.map((category) => run.findings
+    .filter((f) => f.category === category)
+    .reduce((sum, f) => sum + f.count * f.cost, 0));
+  return { total: tokens.reduce((a, b) => a + b, 0), tokens };
+}
+
+function renderRetroTrend() {
+  const chart = $('retro-trend-chart');
+  $('retro-trend-status').textContent = retrosFailed ? 'Could not load findings. Reload to try again.'
+    : retros === null ? 'Loading findings\u2026'
+    : !retros.length ? 'No retro runs yet.'
+    : RETRO_TREND_LOADED;
+  if (retrosFailed || !retros?.length) {
+    chart.replaceChildren();
+    retroTrendDrawn = null;
+    return;
+  }
+  const drawn = JSON.stringify(retros);
+  if (retroTrendDrawn === drawn) return;
+  const num = (n) => n.toLocaleString('en-US');
+  const el = (tag, className) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    return node;
+  };
+  const legend = el('ul', 'retro-trend-legend');
+  legend.setAttribute('aria-label', 'Finding categories');
+  legend.append(...RETRO_TREND_CATEGORIES.map((category) => {
+    const li = document.createElement('li'), swatch = el('span', 'retro-trend-swatch retro-cat-' + category);
+    swatch.setAttribute('aria-hidden', 'true');
+    li.append(swatch, category);
+    return li;
+  }));
+  const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
+  const max = Math.max(1, ...totals.map((t) => t.total));
+  const bars = el('ol', 'retro-trend-bars');
+  bars.setAttribute('aria-label', 'Retro runs, oldest first');
+  bars.append(...runs.map((run, i) => {
+    const { total, tokens } = totals[i], li = document.createElement('li');
+    const link = el('a', 'retro-trend-run'), stack = el('span', 'retro-trend-stack');
+    const parts = RETRO_TREND_CATEGORIES.map((category, k) => [category, tokens[k]]).filter(([, n]) => n > 0);
+    const label = retroWhen(run.run) + ': ' + num(total) + ' estimated tokens, ' + run.sessions + (run.sessions === 1 ? ' session, ' : ' sessions, ')
+      + run.rejected + ' rejected. ' + parts.map(([category, n]) => category + ' ' + num(n)).join(', ') + '.';
+    link.setAttribute('href', '#/retros/' + run.run);
+    link.setAttribute('data-run', run.run);
+    link.setAttribute('aria-label', label);
+    link.setAttribute('title', label);
+    stack.style.height = (total / max * 100).toFixed(2) + '%';
+    stack.append(...parts.map(([category, n]) => {
+      const seg = el('span', 'retro-trend-seg retro-cat-' + category);
+      seg.setAttribute('data-category', category);
+      seg.setAttribute('data-tokens', String(n));
+      seg.style.height = (n / total * 100).toFixed(2) + '%';
+      return seg;
+    }));
+    link.append(stack);
+    li.append(link);
+    const edge = i === 0 ? 'is-first' : runs.length > 1 && i === runs.length - 1 ? 'is-last' : '';
+    if (edge) {
+      const day = el('span', 'retro-trend-day ' + edge);
+      day.setAttribute('aria-hidden', 'true');
+      day.textContent = retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
+      li.append(day);
+    }
+    return li;
+  }));
+  chart.replaceChildren(legend, bars);
+  retroTrendDrawn = drawn;
+}
+
 function renderRetrosPage() {
   const route = retrosShown();
   if (!route) return;
+  renderRetroTrend();
   $('retros-status').textContent = retrosFailed ? 'Could not load retros. Reload to try again.'
     : retros?.length === 0 ? 'No retro runs yet. Each retro admit uploads its findings here.' : '';
   // Statuses read the board and the backlog, so no row is drawn before both are in.
@@ -4296,7 +4410,7 @@ function renderRetrosPage() {
     const meta = [esc(run.host), esc(retroDay(run.from)) + ' to ' + esc(retroDay(run.to)), run.sessions + (run.sessions === 1 ? ' session' : ' sessions')]
       .concat(run.rejected ? [run.rejected + ' rejected'] : []).concat('<code>' + esc(run.run) + '</code>').join(' · ');
     return '<section class="settings-section retro-run" id="retro-run-' + esc(run.run) + '" aria-labelledby="retro-h-' + esc(run.run) + '">' +
-      '<div class="retro-head"><div><h3 id="retro-h-' + esc(run.run) + '">' + esc(retroWhen(run.run)) + '</h3><p class="retro-run-meta">' + meta + '</p>' +
+      '<div class="retro-head"><div><h3 id="retro-h-' + esc(run.run) + '" tabindex="-1">' + esc(retroWhen(run.run)) + '</h3><p class="retro-run-meta">' + meta + '</p>' +
       '<p class="retro-summary">' + summary + '</p></div></div>' +
       '<div class="retro-findings-head" aria-hidden="true"><span>#</span><span>Finding</span><span>Share of estimated cost</span><span>Card</span></div>' +
       '<ol class="retro-findings">' + items + '</ol>' + loose + '</section>';
@@ -4306,6 +4420,8 @@ function renderRetrosPage() {
   if (target && target !== retrosScrolled && document.getElementById(target)) {
     retrosScrolled = target;
     document.getElementById(target).scrollIntoView({ block: 'center' });
+    // A trend bar sits far above its run, so focus follows the scroll.
+    if (document.activeElement?.classList.contains('retro-trend-run')) $('retro-h-' + route.run).focus({ preventScroll: true });
   }
 }
 
