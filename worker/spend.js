@@ -1,5 +1,6 @@
 // GET /api/spend: finished jobs rolled up by project and UTC week into tokens per merged
-// PR, a revert count and minutes from start to merge per merged PR. Read only, from board.json plus archive rows not on the board.
+// PR, a revert count and minutes from start to merge per merged PR. Read only, from
+// board.json plus archive rows not on the board.
 import { jobsOf, readHourly, readJson, reply, terminal } from "./archive.js";
 
 export const SPEND_WEEKS = 8;
