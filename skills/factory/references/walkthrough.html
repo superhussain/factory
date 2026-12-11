@@ -364,6 +364,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') go(-1);
   if (e.key === 'ArrowRight') go(1);
 });
+// Escape asks the dashboard to collapse this page. It checks the message came from this frame.
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && parent !== window) parent.postMessage({ type: 'factory-page-close', v: 1 }, '*'); });
 // A sideways swipe on the steps pans to the next or previous step, like the dashboard stepper. Sideways scrollers keep their touches.
 {
   const stepsEl = $('steps');
