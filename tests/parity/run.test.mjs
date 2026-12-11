@@ -24,6 +24,7 @@ import {
   requestLines,
   runCase,
   runSide,
+  runTags,
   selectCases,
 } from "./run.mjs";
 import { launcher } from "./stub.mjs";
@@ -59,6 +60,13 @@ function run(args, env = {}) {
 }
 
 const caseById = (id) => loadCases().find((c) => c.id === id);
+
+test("runTags names explore's run tag", () => {
+  assert.equal(runTags("20261124T120000Z-7f7e96"), "{run}");
+  for (const other of ["20261124T120000Z-7F7E96", "20261124T120001Z-7f7e96", "run-1"]) {
+    assert.equal(runTags(other), other);
+  }
+});
 
 test("the stub replays, logs and rejects unrecorded calls", { skip: windows }, (t) => {
   const dir = temp(t);
