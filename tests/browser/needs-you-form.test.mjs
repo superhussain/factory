@@ -226,6 +226,8 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       const j = await boardJob(origin, "009-human");
       assert.equal(j.stage, "needs-human");
       assert.equal("needs" in j, false);
+      assert.equal(j.note, "answered: waiting for pickup to resume this job");
+      assert.equal(await page.$('.card.needs-you[data-id="009-human"]'), null);
     });
 
     await t.test("submit clears needs", async () => {

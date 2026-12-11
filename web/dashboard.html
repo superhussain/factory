@@ -2452,14 +2452,18 @@ function snoozeLocal(ms) {
 
 // A job waiting on you. Terminal jobs, draft PRs and snoozed PRs never wait. The note prefix matches the runtime's
 // escalated(), which covers jobs from before the escalated field. Change both together with
-// worker/push.js waitsOnYou.
+// worker/push.js waitsOnYou. An answered needs.md ask sets the answered: note, like the runtime's answered().
+const ANSWERED_NOTE = 'answered: waiting for pickup to resume this job';
 function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === 'pr-open' && j.draft === true) return false;
   if (snoozed(j)) return false;
-  return j.stage === 'needs-human' || asks(j.needs) ||
+  return (j.stage === 'needs-human' && !/^answered:/.test(String(j.note ?? ''))) || asks(j.needs) ||
     (j.stage === 'pr-open' && (j.escalated === true || /^escalated:/i.test(String(j.note ?? ''))));
 }
+
+// The board column holding a job. An answered needs-human job has no column of its own, so it sits in Build.
+function boardColumn(j) { return waitsOnYou(j) ? 'needs-you' : j.stage === 'needs-human' ? 'build' : j.stage; }
 
 // Shown jobs waiting on you, oldest update first: the needs you column's order.
 function waitingJobs() {
@@ -2815,7 +2819,8 @@ function actionRows(query) {
 }
 
 function jobResultSection(j) {
-  return waitsOnYou(j) ? 'needs-you' : JOB_PICKER_STAGES.includes(j.stage) ? j.stage : 'other';
+  const c = boardColumn(j);
+  return c === 'needs-you' || JOB_PICKER_STAGES.includes(c) ? c : 'other';
 }
 
 function archiveSearchMeta(query) {
@@ -6264,7 +6269,7 @@ function focusBacklogControl(raw) {
 function focusJobCard(id) {
   const j = jobs.find((x) => x.id === id);
   const target = $('board').querySelector('.cards:not([hidden]) .card[data-id="' + CSS.escape(id) + '"]') ||
-    (j ? $('board').querySelector('.column-toggle[data-stage="' + (waitsOnYou(j) ? 'needs-you' : j.stage) + '"]')
+    (j ? $('board').querySelector('.column-toggle[data-stage="' + boardColumn(j) + '"]')
       : archivedJobs.has(id) ? $('job-jump') : null);
   target?.focus({ preventScroll: true });
   return target;
@@ -6328,7 +6333,7 @@ function renderBoard() {
   syncBacklogTriage();
   const lists = COLUMNS.map((s) => s === 'backlog'
     ? visibleBacklog()
-    : shown.filter((j) => (waitsOnYou(j) ? 'needs-you' : j.stage) === s));
+    : shown.filter((j) => boardColumn(j) === s));
   const waiting = lists[COLUMNS.indexOf('needs-you')];
   // Oldest first, so the longest wait sits on top.
   waiting.splice(0, waiting.length, ...waitingJobs());
@@ -8961,6 +8966,7 @@ function clearNeeds(board, id, now) {
   const j = board.jobs.find((x) => x.id === id);
   if (!j || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
   delete j.needs;
+  if (j.stage === 'needs-human') j.note = ANSWERED_NOTE;
   j.updated = board.updated = now;
   return 'cleared';
 }

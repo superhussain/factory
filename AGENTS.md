@@ -21,6 +21,11 @@ harness; neither needs Node, pnpm or mise. The affected targets cache under the 
 so build the binary first; `browser` binds owned ephemeral ports, so parallel
 jobs can run it at once. `browser` has no Nx dependency on `local`, so the two run side by side.
 
+Run one test group with `(cd rust && cargo test -p factory --bin factory <filter>)`. The factory
+crate is binary only, so `--lib` fails with "no library targets found in package factory". Run
+cargo from `rust/`, where `rust-toolchain.toml` pins the toolchain; an unpinned cargo cannot read
+the v4 lock file.
+
 The parity harness compares the binary with the golden files in `tests/parity/golden/`. After an intended
 output change, rerun the changed cases with `--record --case <id>` and review the golden diff
 (see [development.md](docs/development.md), Parity harness).

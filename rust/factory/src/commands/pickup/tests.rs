@@ -6468,6 +6468,19 @@ mod backpressure_test {
     }
 
     #[test]
+    fn test_answered_needs_human_does_not_count() {
+        let fx = setup();
+        let mut jobs = waiting_jobs(4, "alpha");
+        jobs.push(
+            json!({"id": "206-answered", "stage": "needs-human", "project": "alpha",
+                         "note": crate::shared::board::ANSWERED_NOTE}),
+        );
+        board(&fx, jobs);
+        let lines = dry(&fx);
+        assert!(lines[0].starts_with("would launch 120-add-csv-export alpha on primary: "));
+    }
+
+    #[test]
     fn test_view_threshold() {
         let fx = setup();
         board(&fx, waiting_jobs(4, "alpha"));
@@ -14783,6 +14796,28 @@ mod answers_wake_test {
                 rows.iter()
                     .all(|r| r["at"] == "2026-12-11T16:05:00Z" || r["role"] != "answers"),
                 "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn answers_wake_gated_is_quiet() {
+        let cases = [
+            json!({"needs": "Pick again in needs.md."}),
+            json!({"origin": {"gate": "human"}}),
+        ];
+        for extra in cases {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([waiting(extra.clone())]));
+            answered(&fx, &current());
+            let (_, out, _) = fx.pickup(&[]);
+            assert!(!out.contains("skip answers"), "{extra}: {out}");
+            assert!(
+                !fx.launched()
+                    .iter()
+                    .any(|r| r.argv.iter().any(|a| a.contains("/factory recover"))),
+                "{extra}"
             );
         }
     }

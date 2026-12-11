@@ -1,0 +1,123 @@
+// The walkthrough kit in the decision tab's sandboxed frame: the number card keeps its
+// path on one line at 1280, and Escape in the sample Expanded state resets the sample
+// without collapsing the dashboard box. The next Escape collapses it.
+// node --test.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { prepareAssets } from "../../tools/assets.mjs";
+import { withBrowserFixture, seedProject, seedBoard } from "../support/browser-server.mjs";
+import { waitForBoard } from "../support/board-ready.cjs";
+
+const KIT_HTML = await readFile(
+  new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
+  "utf8",
+);
+
+// Chrome can swap the frame right after it attaches, so poll for a live one that rendered.
+async function kitFrame(page) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    for (const f of page.frames()) {
+      if (f.detached || !f.url().split("#")[0].endsWith("/decision.walkthrough.html")) continue;
+      if (await f.$("[data-st=exp]").catch(() => null)) return f;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("no live page frame rendered within 30s");
+}
+
+test("the kit's sample Escape stays in the kit and the number card keeps its path whole", async () => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    await seedBoard(origin, [
+      {
+        id: "001-kit",
+        project: "sample",
+        stage: "build",
+        title: "Synthetic kit",
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    for (const [path, body, type] of [
+      ["001-kit/decision.md", "APPROVE\n\nSynthetic decision.\n", "text/markdown"],
+      ["001-kit/decision.walkthrough.html", KIT_HTML, "text/html"],
+    ]) {
+      const put = await fetch(origin + "/api/jobs/sample/" + path, {
+        method: "PUT",
+        headers: { "Content-Type": type },
+        body,
+      });
+      assert.equal(put.status, 200, path);
+    }
+
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+    const errors = [],
+      external = [],
+      csp = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) csp.push(message.text());
+    });
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      if (new URL(request.url()).origin !== origin) {
+        external.push(request.url());
+        return request.abort();
+      }
+      return request.continue();
+    });
+    try {
+      await page.goto(origin + "/dashboard.html", { waitUntil: "domcontentloaded" });
+      await waitForBoard(page);
+      await page.evaluate(() => {
+        location.hash = "#001-kit/decision";
+      });
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
+
+      let frame = await kitFrame(page);
+      assert.deepEqual(
+        await frame.$eval(".kpi code", (c) => ({
+          text: c.textContent,
+          lines: c.getClientRects().length,
+        })),
+        { text: "web/dashboard.html", lines: 1 },
+      );
+
+      await page.click("#d-doc .html-page-expand");
+      frame = await kitFrame(page);
+      await frame.click("[data-st=exp]");
+      await page.keyboard.press("Escape");
+      assert.deepEqual(
+        {
+          pressed: await frame.$eval("[data-st=page]", (b) => b.getAttribute("aria-pressed")),
+          expanded: await page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded")),
+        },
+        { pressed: "true", expanded: true },
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => !document.querySelector("#d-doc .html-page").classList.contains("expanded"),
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.activeElement === document.querySelector("#d-doc .html-page-expand"),
+        ),
+        true,
+      );
+
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, [], "no external request was attempted");
+      assert.deepEqual(csp, [], "no CSP refusal");
+    } finally {
+      await context.close();
+    }
+  });
+});
