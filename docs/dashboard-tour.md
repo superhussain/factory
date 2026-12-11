@@ -13,6 +13,7 @@ This page walks through every dashboard view with a made-up job, `051-sample-ret
 
 - The columns are `backlog`, `idea`, `spec`, `build`, `review`, `approve`, `needs you`, `pr-open`, `merged` and `closed`.
 - Needs you collects every job that waits on you, whatever its stage. `051-sample-retry` sits there.
+- A Needs you card shows five dots for spec, build, review, approve and pr-open, with the stage it paused in filled red. `051-sample-retry` fills the second dot.
 - Starred jobs carry a "Starred" chip.
 - Click a card to open its job panel.
 
