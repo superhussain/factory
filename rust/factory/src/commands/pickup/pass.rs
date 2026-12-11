@@ -333,6 +333,16 @@ pub(super) fn pickup_pass(
         &mut settings,
         dry,
     )?;
+    answers_wake_pass(
+        io,
+        home,
+        &mut data,
+        device,
+        minutes,
+        &paths,
+        &mut settings,
+        dry,
+    )?;
     let mut statuses = None;
     let sent = approved_send_pass(
         io,

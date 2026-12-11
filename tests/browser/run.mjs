@@ -154,6 +154,14 @@ const CAPTURE_JOBS = [
     },
   },
   {
+    id: "005-needs-human",
+    project: "sample",
+    title: "Synthetic needs-human job",
+    stage: "needs-human",
+    updated: "2026-01-01T08:00:00Z",
+    needs: "Pick the synthetic option in [needs.md](#005-needs-human/needs).",
+  },
+  {
     id: "101-wrap-doc-line",
     project: "sample",
     title: "Synthetic wrap doc line",
@@ -463,6 +471,8 @@ const CAPTURE_BUILD =
   "# Synthetic build\n\n" +
   Array.from({ length: 40 }, (_, i) => `Synthetic build paragraph ${i + 1}.`).join("\n\n") +
   "\n";
+const CAPTURE_NEEDS =
+  "# Synthetic export format\n\n## Question: Export format\nWhich format should the synthetic export write?\nPick: one\n- CSV (recommended): Opens in any spreadsheet\n- JSON: Keeps nested fields\n";
 const CAPTURE_ANSWERS =
   "# Answers\n\n## Question 1: Browser evidence\n\nPick: one\n\n- [ ] Ship on unit tests (recommended): open the PR now.\n- [x] Free a slot first: re-run the builder for screenshots.\n\nOther: none\n";
 const auditCall = (second, agent, tool, flags, target) => ({
@@ -801,6 +811,10 @@ async function capture(outdir, referencePath) {
     let leadAgentsBoard = false;
     let writerBoard = false;
     let tallAgentsBoard = false;
+    // The needs-human answer view: its answers.md once PUT, and whether a board PATCH landed.
+    let needsHumanBoard = false;
+    let needsHumanAnswers = null;
+    let needsHumanCleared = false;
     let ideaFilesBoard = false;
     let videoBoard = false;
     const failed = [];
@@ -967,6 +981,64 @@ async function capture(outdir, referencePath) {
                       rows: CAPTURE_AUDIT_FLAGS,
                     }),
                   });
+                if (needsHumanBoard) {
+                  const job = "/jobs/sample/005-needs-human/";
+                  if (target.pathname === job + "needs.md")
+                    return request.respond({
+                      status: 200,
+                      contentType: "text/markdown",
+                      headers: { ETag: '"needs-1"' },
+                      body: CAPTURE_NEEDS,
+                    });
+                  if (target.pathname === job + "answers.md")
+                    return request.respond(
+                      needsHumanAnswers === null
+                        ? { status: 404, contentType: "text/plain", body: "not found" }
+                        : {
+                            status: 200,
+                            contentType: "text/markdown",
+                            headers: { ETag: '"answers-1"' },
+                            body: needsHumanAnswers,
+                          },
+                    );
+                  if (
+                    target.pathname === "/api" + job + "answers.md" &&
+                    request.method() === "PUT"
+                  ) {
+                    needsHumanAnswers = request.postData() ?? "";
+                    return request.respond({
+                      status: 200,
+                      contentType: "text/plain",
+                      headers: { ETag: '"answers-1"' },
+                      body: "",
+                    });
+                  }
+                  if (target.pathname === "/api/board" && request.method() === "PATCH") {
+                    needsHumanCleared = true;
+                    return request.respond({
+                      status: 200,
+                      contentType: "application/json",
+                      body: "{}",
+                    });
+                  }
+                  if (needsHumanCleared && target.pathname === "/board.json") {
+                    const board = await fetch(target.href);
+                    const body = await board.json();
+                    return request.respond({
+                      status: board.status,
+                      contentType: "application/json",
+                      headers: { ETag: board.headers.get("ETag") ?? "" },
+                      body: JSON.stringify({
+                        ...body,
+                        jobs: body.jobs.map((j) => {
+                          if (j.id !== "005-needs-human") return j;
+                          const { needs: _, ...cleared } = j;
+                          return cleared;
+                        }),
+                      }),
+                    });
+                  }
+                }
                 if (refBoard && target.pathname === "/board.json") {
                   const board = await fetch(target.href);
                   const body = await board.json();
@@ -2948,6 +3020,27 @@ async function capture(outdir, referencePath) {
       });
       return clipOf(page, ".detail-head");
     });
+    // Submitting the needs-human ask: the after side clears the board's needs, the before side keeps it.
+    needsHumanBoard = true;
+    try {
+      await view("needs-human-answered-1280", 1280, 900, "light", async (page) => {
+        needsHumanAnswers = null;
+        needsHumanCleared = false;
+        await page.evaluate(() => {
+          location.hash = "#005-needs-human/needs";
+        });
+        await page.waitForSelector("#needs-form fieldset.ask input", { timeout: 30000 });
+        await page.click("#needs-form fieldset.ask input");
+        await page.click("#ask-submit");
+        await page.waitForFunction(
+          () => /Saved to answers\.md/.test(document.getElementById("ask-status")?.textContent),
+          { timeout: 30000 },
+        );
+        return clipOf(page, "#needs-form");
+      });
+    } finally {
+      needsHumanBoard = false;
+    }
     await view("steer-human-1280", 1280, 900, "light", async (page) => {
       await page.evaluate(() => {
         location.hash = "#132-steer-human";

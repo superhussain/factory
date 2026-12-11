@@ -225,16 +225,6 @@ fn run(home: &Path) -> Res<()> {
         "factory daemon: watching {url}; log {}",
         home.join("logs").join("daemon").display()
     );
-    // Job sync runs only on Unix, where sync.rs can lock a job folder against a manual push.
-    let sync_home = home.clone();
-    let syncer = cfg!(unix).then(|| {
-        job_sync::spawn(
-            &home,
-            board.clone(),
-            signal_stop,
-            Arc::new(move |msg: &str| log_line(&sync_home, msg)),
-        )
-    });
     let poller_home = home.clone();
     let gh_poller = crate::commands::ghpoll::start(
         signal_stop,
@@ -249,6 +239,17 @@ fn run(home: &Path) -> Res<()> {
             log_line(&home, &format!("pickup actions exited {code}"));
         })
     };
+    // Job sync runs only on Unix, where sync.rs can lock a job folder against a manual push.
+    let sync_home = home.clone();
+    let syncer = cfg!(unix).then(|| {
+        job_sync::spawn(
+            &home,
+            board.clone(),
+            signal_stop,
+            Arc::new(move |msg: &str| log_line(&sync_home, msg)),
+            Some(fast.clone()),
+        )
+    });
     serve(
         &url,
         &headers,

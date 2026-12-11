@@ -868,7 +868,7 @@
       "from": "tests/cli/test_needs_answer.py::NeedsAnswerTest.test_second_run_replaces_answers_with_if_match"
     },
     {
-      "id": "intake/needs-human-keeps-needs",
+      "id": "intake/needs-human-clears-needs",
       "argv": [
         "--home",
         "{home}",
