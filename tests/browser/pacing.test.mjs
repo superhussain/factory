@@ -177,6 +177,17 @@ test(
         JSON.stringify(boxes),
       );
       assert.ok(boxes[2].top > boxes[0].top, JSON.stringify(boxes));
+      const gridWidth = await page.$eval(
+        "#pacing-charts",
+        (grid) => grid.getBoundingClientRect().width,
+      );
+      assert.equal(Math.round(boxes[2].width), Math.round(gridWidth));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = "1000px"));
+      const wide = await page.$$eval("#pacing-charts svg", (svgs) =>
+        svgs.map((svg) => svg.getBoundingClientRect().top),
+      );
+      assert.equal(new Set(wide).size, 1, JSON.stringify(wide));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = ""));
 
       const bars = await page.$eval("#pacing-merged-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,

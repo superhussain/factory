@@ -229,7 +229,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-pace.is-above { background: var(--pass-bg); color: var(--pass-fg); }
   .pacing-pace.is-below { background: var(--changes-bg); color: var(--changes-fg); }
   .pacing-pace.is-at { background: var(--accent-soft); color: var(--accent); }
-  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
+  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; container: pacing-charts / inline-size; }
+  @container pacing-charts (656px <= width < 992px) { .pacing-chart:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
   .pacing-svg { display: block; width: 100%; height: 150px; overflow: visible; }
