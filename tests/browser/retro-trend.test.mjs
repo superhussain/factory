@@ -256,9 +256,15 @@ test(
       await page.keyboard.press("Tab");
       const ring = await page.evaluate(() => {
         const bar = document.activeElement;
-        return [bar.matches(".retro-trend-run:focus-visible"), getComputedStyle(bar).outlineOffset];
+        const scroller = bar.closest(".retro-trend-scroll");
+        return [
+          bar.matches(".retro-trend-run:focus-visible"),
+          getComputedStyle(bar).outlineOffset,
+          scroller.classList.contains("has-older"),
+          getComputedStyle(scroller).maskImage,
+        ];
       });
-      assert.deepEqual(ring, [true, "-2px"]);
+      assert.deepEqual(ring, [true, "-2px", true, "none"]);
 
       const oldest = await page.evaluate(async () => {
         const s = document.querySelector(".retro-trend-scroll");
