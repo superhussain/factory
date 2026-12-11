@@ -196,6 +196,7 @@
   "tests/browser/audit-flags.test.mjs",
   "tests/browser/spend.test.mjs",
   "tests/browser/pacing.test.mjs",
+  "tests/browser/retro-trend.test.mjs",
   "tests/browser/inbox-page.test.mjs",
   "tests/browser/inbox-snooze.test.mjs",
   "tests/browser/job-snooze.test.mjs",
