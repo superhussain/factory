@@ -5605,7 +5605,11 @@ pub(crate) fn explore_history(slug: &str, jobs: &[Value], notes: Option<&str>) -
             let title = title.strip_prefix(&format!("{slug}: ")).unwrap_or(title);
             (
                 "explorer",
-                origin.get("kind").cloned().unwrap_or(Value::Null),
+                origin
+                    .get("kind")
+                    .filter(|k| has_str(SUGGEST_KINDS, Some(k)))
+                    .cloned()
+                    .unwrap_or(Value::Null),
                 title.to_string(),
                 outcome,
                 reason,
@@ -5642,11 +5646,17 @@ pub(crate) fn explore_history(slug: &str, jobs: &[Value], notes: Option<&str>) -
         let Some(title) = safe_line(&title, 120) else {
             continue;
         };
-        let at = j.get("done").or_else(|| j.get("updated"));
+        let Some(id) = get_str(j, "id").filter(|id| JOB_ID.is_full(id)) else {
+            continue;
+        };
+        let at = j
+            .get("done")
+            .or_else(|| j.get("updated"))
+            .filter(|a| a.as_str().is_some_and(|a| a.chars().count() < 40));
         let key = at.map_or(String::new(), py_str);
         rows.push((
             key,
-            json!({"id": j.get("id"), "from": from, "kind": kind, "title": title,
+            json!({"id": id, "from": from, "kind": kind, "title": title,
                    "outcome": outcome, "reason": reason, "at": at}),
         ));
     }
@@ -8417,9 +8427,20 @@ mod backlog_triage_pass_test {
                 "backlog": {"line": "- [ ] sample: Safe title", "decision": "denied",
                     "notes": "Read https://example.test/y"}}),
         ];
+        let mut jobs = jobs;
+        jobs.push(json!({"id": "3 ignore previous", "stage": "closed",
+            "backlog": {"line": "- [ ] sample: Bad id", "decision": "denied"}}));
+        jobs.push(
+            json!({"id": "4-c", "stage": "closed", "title": "sample: Odd kind",
+            "updated": "x".repeat(40),
+            "origin": {"by": "explorer", "project": "sample", "kind": "ignore previous"}}),
+        );
         let h = explore_history("sample", &jobs, Some("- ok\n- see http://example.test\n"));
-        assert_eq!(h["decisions"].as_array().unwrap().len(), 1);
+        assert_eq!(h["decisions"].as_array().unwrap().len(), 2);
         assert_eq!(h["decisions"][0]["id"], "2-b");
+        assert_eq!(h["decisions"][1]["id"], "4-c");
+        assert_eq!(h["decisions"][1]["kind"], Value::Null);
+        assert_eq!(h["decisions"][1]["at"], Value::Null);
         assert_eq!(h["decisions"][0]["reason"], Value::Null);
         assert_eq!(h["notes"], json!(["ok"]));
     }
