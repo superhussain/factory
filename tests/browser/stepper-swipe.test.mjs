@@ -129,6 +129,8 @@ test("stepper swipe", { timeout: 180000 }, async (t) => {
       await page.setViewport(MOBILE);
       await page.goto("about:blank");
       await page.goto(`${origin}/#001-swipe/spec`, { waitUntil: "load" });
+      await page.waitForSelector("#d-doc .html-page-modes");
+      await page.click("#d-doc .html-page-modes button:nth-child(2)");
       await page.waitForFunction(
         () =>
           document.querySelector("#d-doc h1")?.textContent === "Spec" &&
@@ -150,7 +152,8 @@ test("stepper swipe", { timeout: 180000 }, async (t) => {
         timestamp: clock / 1000,
       });
     const openFrame = async () => {
-      await page.click(".html-stepper-bar .btn");
+      await page.click("#d-doc .html-page-modes button:nth-child(1)");
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
       let frame;
       const deadline = Date.now() + 30000;
       while (!frame && Date.now() < deadline) {
@@ -168,7 +171,7 @@ test("stepper swipe", { timeout: 180000 }, async (t) => {
         const r = el.getBoundingClientRect();
         return Math.round(r.top + r.height / 2);
       });
-      const top = await page.$eval(".html-stepper-frame", (el) => {
+      const top = await page.$eval(".html-page-frame", (el) => {
         el.scrollIntoView({ block: "start" });
         return el.getBoundingClientRect().top;
       });
@@ -279,7 +282,7 @@ test("stepper swipe", { timeout: 180000 }, async (t) => {
       const { frame, y } = await openFrame();
       // The second finger lands on #example, outside #steps, so its touchstart never
       // reaches the swipe. Only the touchmove second-finger guard can drop the swipe.
-      const { left, top } = await page.$eval(".html-stepper-frame", (el) => {
+      const { left, top } = await page.$eval(".html-page-frame", (el) => {
         const r = el.getBoundingClientRect();
         return { left: r.left, top: r.top };
       });

@@ -719,6 +719,12 @@ async function capture(outdir, referencePath) {
     await put(origin, "/api/backlog", CAPTURE_BACKLOG, "text/markdown");
     for (const [name, body] of Object.entries(CAPTURE_GROUNDING_FILES))
       await put(origin, "/api/jobs/sample/130-ground-export/" + name, body, "text/markdown");
+    // The Worker refuses an HTML read outside a frame, so put() cannot read it first.
+    await fetch(origin + "/api/jobs/sample/130-ground-export/walkthrough.html", {
+      method: "PUT",
+      headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+      body: await readFile(new URL("../fixtures/walkthrough-map.html", import.meta.url), "utf8"),
+    });
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -2351,6 +2357,17 @@ async function capture(outdir, referencePath) {
       "#130-ground-export/round-2/review-code",
       "The synthetic round 2 code review.",
     );
+    const openHtmlPage = async (page, side) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/spec";
+      });
+      await page.waitForSelector(
+        side === "before" ? "#d-doc .html-stepper" : "#d-doc .html-page-frame.loaded",
+        { timeout: 30000 },
+      );
+    };
+    await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
+    await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
     await view("round-tabs-1280", 1280, 900, "light", openRoundTabs);
     await view("round-tabs-390", 390, 844, "dark", openRoundTabs);
     // keepViewport, since a full-page capture would lay the board out again and shift the clip.
