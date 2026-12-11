@@ -220,6 +220,25 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   body[data-view="notifications"] #board { display: none; }
   #retros-page { max-width: 1040px; }
   .retros-runs-heading { font-size: 15px; margin: 24px 0 12px; }
+  .pacing-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .pacing-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .pacing-card p { margin: 0; }
+  .pacing-card-label, .pacing-card-note { font-size: 12px; color: var(--muted); }
+  .pacing-card-value { margin: 4px 0 2px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pacing-pace { font-size: 11px; vertical-align: middle; }
+  .pacing-pace.is-above { background: var(--pass-bg); color: var(--pass-fg); }
+  .pacing-pace.is-below { background: var(--changes-bg); color: var(--changes-fg); }
+  .pacing-pace.is-at { background: var(--accent-soft); color: var(--accent); }
+  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+  .pacing-chart { margin: 0; min-width: 0; }
+  .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .pacing-svg { display: block; width: 100%; height: auto; }
+  .pacing-bar { fill: var(--accent); opacity: .45; }
+  .pacing-bar.is-current { opacity: 1; }
+  .pacing-average { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+  .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .pacing-point { fill: var(--accent); }
+  .pacing-value, .pacing-label { fill: var(--muted); font-size: 10px; text-anchor: middle; }
   #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
@@ -1379,6 +1398,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
       <button class="btn" type="button" id="audit-flags-next">Older</button>
     </div>
   </section>
+  <section class="settings-section" id="pacing" aria-labelledby="pacing-heading"><h3 id="pacing-heading">Pacing</h3><p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div></section>
   <section class="settings-section" id="spend" aria-labelledby="spend-heading"><h3 id="spend-heading">Cost per merged PR</h3><p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div></section>
   <h3 class="retros-runs-heading" id="retros-runs-heading">Retro runs</h3>
   <p class="muted" id="retros-status" role="status"></p>
@@ -3984,7 +4004,7 @@ $('audit-flags-prev').addEventListener('click', () => auditFlagsMove(-1, $('audi
 $('audit-flags-next').addEventListener('click', () => auditFlagsMove(1, $('audit-flags-next'), $('audit-flags-prev')));
 
 // Cost per merged PR: the Worker's /api/spend rollup, one table per project.
-let spend = null, spendExpected = [], spendFailed = false;
+let spend = null, spendExpected = [], spendFailed = false, spendWeek = null;
 const SPEND_LOADED = 'Last 8 weeks, grouped by the UTC Monday each job finished. Tokens are input, output and cache write from every merged or closed job, divided by distinct merged PRs. Jobs still running are not counted. Reverted counts PRs that factory outcomes record has judged.';
 const SPEND_HINT = ' Set weekly_tokens in a project file to see this week\'s share of it and get a nudge at 50, 80 and 100 percent.';
 
@@ -3997,8 +4017,9 @@ async function loadSpend() {
     const body = await r.json();
     spend = body.rows;
     spendExpected = body.expected ?? [];
+    spendWeek = typeof body.week === 'string' ? body.week : null;
     spendFailed = false;
-  } catch { spend = null; spendFailed = true; }
+  } catch { spend = null; spendWeek = null; spendFailed = true; }
   renderSpend();
 }
 
@@ -4050,6 +4071,125 @@ function renderSpend() {
     line.className = 'muted spend-expected';
     return [cell('h4', slug), line, wrap];
   }));
+  renderPacing();
+}
+
+// Pacing: the same /api/spend rows summed over every project, as cards and two SVG charts.
+function pacingWeeks(rows, week) {
+  const end = week ?? rows.reduce((max, row) => row.week > max ? row.week : max, '');
+  const start = Date.parse(end + 'T00:00:00Z');
+  return Array.from({ length: 8 }, (_, k) => {
+    const w = new Date(start - (7 - k) * 7 * 86400000).toISOString().slice(0, 10);
+    const sum = { week: w, merged: 0, tokens: 0, judged: 0, reverted: 0 };
+    for (const row of rows.filter((r) => r.week === w)) {
+      sum.merged += row.merged_prs;
+      sum.tokens += row.tokens;
+      sum.judged += row.judged;
+      sum.reverted += row.reverted;
+    }
+    sum.perPr = sum.merged ? Math.round(sum.tokens / sum.merged) : null;
+    return sum;
+  });
+}
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+  return el;
+}
+
+function pacingBarChart(weeks) {
+  const merged = weeks.map((w) => w.merged), max = Math.max(1, ...merged);
+  const average = merged.slice(0, 7).reduce((a, b) => a + b, 0) / 7, y = 120 - average / max * 104;
+  const figure = document.createElement('figure'), caption = document.createElement('figcaption');
+  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg', 'aria-label': 'Merged PRs per week, last 8 weeks: ' + merged.join(', ') });
+  figure.className = 'pacing-chart';
+  figure.id = 'pacing-merged-chart';
+  caption.textContent = 'Merged PRs per week';
+  weeks.forEach((w, i) => {
+    const slot = 8 + i * 38, height = w.merged / max * 104;
+    const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: slot + 7, y: 120 - height, width: 24, height, 'data-week': w.week, 'data-value': w.merged });
+    const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: slot + 19, y: 116 - height });
+    const label = svgEl('text', { class: 'pacing-label', x: slot + 19, y: 138 });
+    title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
+    value.textContent = String(w.merged);
+    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    bar.append(title);
+    svg.append(bar, value, label);
+  });
+  svg.append(svgEl('line', { class: 'pacing-average', x1: 8, x2: 312, y1: y, y2: y }));
+  figure.append(caption, svg);
+  return figure;
+}
+
+function pacingLineChart(weeks) {
+  const num = (n) => n.toLocaleString('en-US');
+  const values = weeks.map((w) => w.perPr).filter((v) => v !== null), max = values.length ? Math.max(...values) : 1;
+  const figure = document.createElement('figure'), caption = document.createElement('figcaption');
+  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg',
+    'aria-label': 'Tokens per merged PR per week, last 8 weeks: ' + weeks.map((w) => w.perPr === null ? 'none merged' : num(w.perPr)).join(', ') });
+  const path = svgEl('path', { class: 'pacing-line' });
+  figure.className = 'pacing-chart';
+  figure.id = 'pacing-cost-chart';
+  caption.textContent = 'Tokens per merged PR';
+  svg.append(path);
+  let d = '', move = true;
+  weeks.forEach((w, i) => {
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label', x: cx, y: 138 });
+    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    svg.append(label);
+    if (w.perPr === null) { move = true; return; }
+    const cy = 120 - w.perPr / max * 104;
+    const point = svgEl('circle', { class: 'pacing-point', cx, cy, r: 3.5, 'data-week': w.week, 'data-value': w.perPr }), title = svgEl('title', {});
+    title.textContent = 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR';
+    point.append(title);
+    svg.append(point);
+    d += (d ? ' ' : '') + (move ? 'M' : 'L') + cx + ' ' + cy;
+    move = false;
+  });
+  path.setAttribute('d', d);
+  figure.append(caption, svg);
+  return figure;
+}
+
+function renderPacing() {
+  const rows = spend ?? [];
+  $('pacing-status').textContent = spendFailed ? 'Could not load pacing. Reload to try again.'
+    : spend === null ? 'Loading pacing…'
+    : !rows.length ? 'No merged or closed jobs in the last 8 weeks.'
+    : 'All projects, last 8 weeks, by the UTC Monday each job finished.';
+  if (spendFailed || !rows.length) {
+    $('pacing-cards').replaceChildren();
+    $('pacing-charts').replaceChildren();
+    return;
+  }
+  const weeks = pacingWeeks(rows, spendWeek), now = weeks[7], num = (n) => n.toLocaleString('en-US');
+  const average = weeks.slice(0, 7).reduce((sum, w) => sum + w.merged, 0) / 7;
+  const costs = weeks.map((w) => w.perPr).filter((v) => v !== null).sort((a, b) => a - b), mid = costs.length >> 1;
+  const median = !costs.length ? null : costs.length % 2 ? costs[mid] : Math.round((costs[mid - 1] + costs[mid]) / 2);
+  const judged = weeks.reduce((sum, w) => sum + w.judged, 0), reverted = weeks.reduce((sum, w) => sum + w.reverted, 0);
+  const chip = document.createElement('span');
+  const [pace, word] = now.merged > average ? ['is-above', 'Above average'] : now.merged < average ? ['is-below', 'Below average'] : ['is-at', 'At average'];
+  chip.className = 'chip pacing-pace ' + pace;
+  chip.textContent = word;
+  const card = (label, value, note) => {
+    const div = document.createElement('div');
+    div.className = 'pacing-card';
+    div.append(...[['label', label], ['value', value], ['note', note]].map(([part, content]) => {
+      const p = document.createElement('p');
+      p.className = 'pacing-card-' + part;
+      p.append(...[content].flat());
+      return p;
+    }));
+    return div;
+  };
+  $('pacing-cards').replaceChildren(
+    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + new Date(now.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })),
+    card('Weekly average', average.toFixed(1), 'Merged PRs, previous 7 weeks'),
+    card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
+    card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
+  );
+  $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks));
 }
 
 const RETRO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
