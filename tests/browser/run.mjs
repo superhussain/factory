@@ -154,6 +154,14 @@ const CAPTURE_JOBS = [
     },
   },
   {
+    id: "005-needs-human",
+    project: "sample",
+    title: "Synthetic needs-human job",
+    stage: "needs-human",
+    updated: "2026-01-01T08:00:00Z",
+    needs: "Pick the synthetic option in [needs.md](#005-needs-human/needs).",
+  },
+  {
     id: "101-wrap-doc-line",
     project: "sample",
     title: "Synthetic wrap doc line",
@@ -463,6 +471,8 @@ const CAPTURE_BUILD =
   "# Synthetic build\n\n" +
   Array.from({ length: 40 }, (_, i) => `Synthetic build paragraph ${i + 1}.`).join("\n\n") +
   "\n";
+const CAPTURE_NEEDS =
+  "# Synthetic export format\n\n## Question: Export format\nWhich format should the synthetic export write?\nPick: one\n- CSV (recommended): Opens in any spreadsheet\n- JSON: Keeps nested fields\n";
 const CAPTURE_ANSWERS =
   "# Answers\n\n## Question 1: Browser evidence\n\nPick: one\n\n- [ ] Ship on unit tests (recommended): open the PR now.\n- [x] Free a slot first: re-run the builder for screenshots.\n\nOther: none\n";
 const auditCall = (second, agent, tool, flags, target) => ({
@@ -645,7 +655,11 @@ const CAPTURE_RECOVERY = {
 };
 
 async function put(origin, route, body, type) {
-  const current = await fetch(origin + route, { redirect: "manual" });
+  // A job's HTML page answers only a frame load, so the ETag read says it is one.
+  const current = await fetch(origin + route, {
+    redirect: "manual",
+    headers: { "Sec-Fetch-Dest": "iframe" },
+  });
   if (!current.ok && current.status !== 404)
     throw new Error(`capture seed read ${route}: ${current.status}`);
   const headers = current.ok
@@ -744,6 +758,14 @@ async function capture(outdir, referencePath) {
         "utf8",
       ),
     });
+    await fetch(origin + "/api/jobs/sample/130-ground-export/pre-review.walkthrough.html", {
+      method: "PUT",
+      headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+      body: await readFile(
+        new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
+        "utf8",
+      ),
+    });
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -797,6 +819,10 @@ async function capture(outdir, referencePath) {
     let leadAgentsBoard = false;
     let writerBoard = false;
     let tallAgentsBoard = false;
+    // The needs-human answer view: its answers.md once PUT, and whether a board PATCH landed.
+    let needsHumanBoard = false;
+    let needsHumanAnswers = null;
+    let needsHumanCleared = false;
     let ideaFilesBoard = false;
     let videoBoard = false;
     const failed = [];
@@ -963,6 +989,64 @@ async function capture(outdir, referencePath) {
                       rows: CAPTURE_AUDIT_FLAGS,
                     }),
                   });
+                if (needsHumanBoard) {
+                  const job = "/jobs/sample/005-needs-human/";
+                  if (target.pathname === job + "needs.md")
+                    return request.respond({
+                      status: 200,
+                      contentType: "text/markdown",
+                      headers: { ETag: '"needs-1"' },
+                      body: CAPTURE_NEEDS,
+                    });
+                  if (target.pathname === job + "answers.md")
+                    return request.respond(
+                      needsHumanAnswers === null
+                        ? { status: 404, contentType: "text/plain", body: "not found" }
+                        : {
+                            status: 200,
+                            contentType: "text/markdown",
+                            headers: { ETag: '"answers-1"' },
+                            body: needsHumanAnswers,
+                          },
+                    );
+                  if (
+                    target.pathname === "/api" + job + "answers.md" &&
+                    request.method() === "PUT"
+                  ) {
+                    needsHumanAnswers = request.postData() ?? "";
+                    return request.respond({
+                      status: 200,
+                      contentType: "text/plain",
+                      headers: { ETag: '"answers-1"' },
+                      body: "",
+                    });
+                  }
+                  if (target.pathname === "/api/board" && request.method() === "PATCH") {
+                    needsHumanCleared = true;
+                    return request.respond({
+                      status: 200,
+                      contentType: "application/json",
+                      body: "{}",
+                    });
+                  }
+                  if (needsHumanCleared && target.pathname === "/board.json") {
+                    const board = await fetch(target.href);
+                    const body = await board.json();
+                    return request.respond({
+                      status: board.status,
+                      contentType: "application/json",
+                      headers: { ETag: board.headers.get("ETag") ?? "" },
+                      body: JSON.stringify({
+                        ...body,
+                        jobs: body.jobs.map((j) => {
+                          if (j.id !== "005-needs-human") return j;
+                          const { needs: _, ...cleared } = j;
+                          return cleared;
+                        }),
+                      }),
+                    });
+                  }
+                }
                 if (refBoard && target.pathname === "/board.json") {
                   const board = await fetch(target.href);
                   const body = await board.json();
@@ -2413,6 +2497,43 @@ async function capture(outdir, referencePath) {
     };
     await view("page-kit-1280", 1280, 900, "light", openPageKit);
     await view("page-kit-390", 390, 844, "dark", openPageKit, true);
+    const openTemplatePage = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/pre-review";
+      });
+      await page.waitForSelector("#d-doc .html-page-frame.loaded", { timeout: 30000 });
+    };
+    await view("template-page-1280", 1280, 900, "light", openTemplatePage);
+    await view("template-page-390", 390, 844, "dark", openTemplatePage, true);
+    // Display Dark, then a Criteria nav click. Before serves main's page.html, after the branch's.
+    const openPageKitNav = async (page, side) => {
+      await put(
+        origin,
+        "/api/jobs/sample/130-ground-export/decision.walkthrough.html",
+        await readFile(
+          side === "before"
+            ? process.env.FACTORY_CAPTURE_REFERENCE_PAGE
+            : new URL("../../skills/factory/references/page.html", import.meta.url),
+          "utf8",
+        ),
+        "text/html",
+      );
+      await page.evaluate(() => {
+        const select = document.getElementById("display-theme");
+        select.value = "dark";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await openPageKit(page, "after");
+      const frame = await page.waitForFrame(
+        (f) => new URL(f.url()).pathname.endsWith("/130-ground-export/decision.walkthrough.html"),
+        { timeout: 30000 },
+      );
+      await frame.click('.kit-nav a[href="#criteria"]');
+      await frame.waitForFunction(() => location.hash === "#criteria", { timeout: 30000 });
+    };
+    if (process.env.FACTORY_CAPTURE_REFERENCE_PAGE)
+      await view("page-kit-nav-1280", 1280, 900, "light", openPageKitNav);
+    else console.log("skip page-kit-nav-1280: FACTORY_CAPTURE_REFERENCE_PAGE is unset");
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");
@@ -2915,6 +3036,27 @@ async function capture(outdir, referencePath) {
       });
       return clipOf(page, ".detail-head");
     });
+    // Submitting the needs-human ask: the after side clears the board's needs, the before side keeps it.
+    needsHumanBoard = true;
+    try {
+      await view("needs-human-answered-1280", 1280, 900, "light", async (page) => {
+        needsHumanAnswers = null;
+        needsHumanCleared = false;
+        await page.evaluate(() => {
+          location.hash = "#005-needs-human/needs";
+        });
+        await page.waitForSelector("#needs-form fieldset.ask input", { timeout: 30000 });
+        await page.click("#needs-form fieldset.ask input");
+        await page.click("#ask-submit");
+        await page.waitForFunction(
+          () => /Saved to answers\.md/.test(document.getElementById("ask-status")?.textContent),
+          { timeout: 30000 },
+        );
+        return clipOf(page, "#needs-form");
+      });
+    } finally {
+      needsHumanBoard = false;
+    }
     await view("steer-human-1280", 1280, 900, "light", async (page) => {
       await page.evaluate(() => {
         location.hash = "#132-steer-human";

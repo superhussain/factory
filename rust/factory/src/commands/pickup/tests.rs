@@ -14629,3 +14629,161 @@ mod one_launch_send_test {
         assert!(p.sent().is_empty());
     }
 }
+
+mod answers_wake_test {
+    use super::*;
+    use crate::shared::project::sha;
+
+    const ID: &str = "042-sample-export";
+    const LINK: &str = "synthetic-agent";
+    const NEEDS: &str = "# Needs\n\nPick the export format.\n";
+    const SUBMITTED: &str = "2026-12-11T16:01:50Z";
+
+    fn waiting(extra: Value) -> Value {
+        with(
+            json!({"id": ID, "project": "alpha", "title": "Export the sample report",
+            "stage": "needs-human", "updated": "2026-01-01T00:00:00Z"}),
+            extra,
+        )
+    }
+
+    fn linked() -> Value {
+        json!({"paseo": {"server": "synthetic-server", "agent": LINK}})
+    }
+
+    /// Write needs.md and an answers.md whose sha line names needs_sha.
+    fn answered(fx: &Fx, needs_sha: &str) {
+        let folder = fx.home.join("jobs").join("alpha").join(ID);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("needs.md"), NEEDS).unwrap();
+        fs::write(
+            folder.join("answers.md"),
+            format!("For needs.md sha256 {needs_sha}, submitted {SUBMITTED} from the dashboard.\n\nPick: CSV\n"),
+        )
+        .unwrap();
+    }
+
+    fn current() -> String {
+        sha(NEEDS.as_bytes())[..12].to_string()
+    }
+
+    #[test]
+    fn answers_wake_sends_recover_to_linked_agent() {
+        for status in ["idle", "closed"] {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([waiting(linked())]));
+            let p = Paseo::install(&fx, agents(&[(LINK, status)]));
+            fx.claim_marker(ID, LINK);
+            answered(&fx, &current());
+            let (code, out, err) = fx.pickup(&[]);
+            let tag = fx.job(ID)["claim"]["session"].as_str().unwrap().to_string();
+            assert_eq!(
+                (code, out, err),
+                out_err(
+                    0,
+                    &format!("sent answers {ID} alpha to agent {LINK} session {tag}\n"),
+                    ""
+                ),
+                "{status}"
+            );
+            assert_eq!(
+                p.sent(),
+                vec![(
+                    LINK.to_string(),
+                    format!("/factory recover {ID} --session {tag}\n\n{UNATTENDED}")
+                )]
+            );
+            assert!(fx.launched().is_empty());
+            let row = last_row(&fx, ID);
+            assert_eq!(
+                (&row["role"], &row["delivery"], &row["session"]),
+                (&json!("answers"), &json!("sent"), &json!(tag))
+            );
+            fx.state.borrow_mut().board["jobs"][0]
+                .as_object_mut()
+                .unwrap()
+                .shift_remove("claim");
+            fx.pickup(&[]);
+            assert_eq!(p.sent().len(), 1, "{status}");
+        }
+    }
+
+    #[test]
+    fn answers_wake_launches_recover_without_agent() {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.jobs(json!([waiting(json!({}))]));
+        answered(&fx, &current());
+        let (code, out, err) = fx.pickup(&[]);
+        let job = fx.job(ID);
+        let tag = job["claim"]["session"].as_str().unwrap().to_string();
+        assert_eq!(
+            (code, out, err),
+            out_err(
+                0,
+                &format!("launched answers {ID} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        assert_eq!(job["stage"], "needs-human");
+        let records = fx.launched();
+        assert_eq!(
+            records[0].argv[7],
+            format!("/factory recover {ID} --session {tag}\n\n{UNATTENDED}")
+        );
+        assert!(!records[0].argv.iter().any(|a| a.contains("Pick: CSV")));
+        let row = last_row(&fx, ID);
+        assert_eq!(
+            (&row["role"], &row["delivery"], &row["session"]),
+            (&json!("answers"), &json!("new"), &json!(tag))
+        );
+    }
+
+    #[test]
+    fn answers_wake_skips_stale_or_seen() {
+        let seen = json!({"agents": [{"role": "answers", "at": "2026-12-11T16:05:00Z",
+            "stage": "needs-human", "session": "a1b2c3", "delivery": "sent"}]});
+        let consumed = json!({"agents": [{"role": "build", "at": "2026-12-11T16:05:00Z",
+            "stage": "build", "session": "a1b2c3"}]});
+        let cases = [
+            ("sha mismatch", "0123456789ab".to_string(), json!({})),
+            ("newer answers row", current(), seen),
+            ("newer build row", current(), consumed),
+            (
+                "needs set",
+                current(),
+                json!({"needs": "Pick again in needs.md."}),
+            ),
+            (
+                "resolve set",
+                current(),
+                json!({"resolve": {"action": "approve", "at": "2026-01-02T12:00:00Z"}}),
+            ),
+        ];
+        for (case, needs_sha, extra) in cases {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([waiting(extra)]));
+            answered(&fx, &needs_sha);
+            let (code, out, _) = fx.pickup(&[]);
+            assert_eq!(code, 0, "{case}");
+            assert!(
+                !out.contains("sent answers") && !out.contains("launched answers"),
+                "{case}: {out}"
+            );
+            assert!(
+                !fx.launched()
+                    .iter()
+                    .any(|r| r.argv.iter().any(|a| a.contains("/factory recover"))),
+                "{case}"
+            );
+            let rows = fx.job(ID)["agents"].as_array().cloned().unwrap_or_default();
+            assert!(
+                rows.iter()
+                    .all(|r| r["at"] == "2026-12-11T16:05:00Z" || r["role"] != "answers"),
+                "{case}"
+            );
+        }
+    }
+}

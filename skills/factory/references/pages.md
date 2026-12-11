@@ -64,3 +64,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevent
 
 - The dashboard collapses the expanded box whose frame sent it, and focuses Expand. A message from any other window is ignored.
 - The message carries no data, so `'*'` is safe. `walkthrough.html` posts the same message.
+- A control that uses Escape calls `preventDefault()`, so the page stays open. In a filled `#kit-filter` the first Escape clears it, and the next one collapses the page.
+
+## Theme
+
+The dashboard passes its Display theme in the frame hash, such as `#theme=dark`. `applyTheme` acts only on a hash that names `theme`, so a nav link such as `#criteria` keeps the theme. `page.html` and `walkthrough.html` share one `applyTheme`, and `page_shell` checks they match.
