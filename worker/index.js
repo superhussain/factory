@@ -81,10 +81,10 @@ export { BoardEvents } from "./room.js";
 
 // A job id starts with a word character, so "." and ".." are never ids.
 const JOB_FILE =
-  /^\/jobs\/[\w-]+\/\w[\w.-]*\/((round-\d+\/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+\/)?[\w-]+\.walkthrough\.html|walkthrough\.html)$/;
+  /^\/jobs\/[\w-]+\/\w[\w.-]*\/((round-\d+\/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+\/)?[\w-]+(\.walkthrough)?\.html)$/;
 const JOB_DIR = /^\/api\/jobs\/([\w-]+)\/(\w[\w.-]*)\/(.*)$/;
 const JOB_REL =
-  /^((round-\d+\/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+\/)?[\w-]+\.walkthrough\.html|walkthrough\.html)$/;
+  /^((round-\d+\/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+\/)?[\w-]+(\.walkthrough)?\.html)$/;
 const NEEDS_KEY = /^jobs\/([\w-]+)\/(\w[\w.-]*)\/needs\.md$/;
 const PROJECT = /^\/api\/projects\/([\w-]+)\.md$/;
 const PROJECT_DOCUMENT_NAMES = ["notes.md", "decisions.md", "runbook.md"];
@@ -145,14 +145,14 @@ const IMAGE_TYPES = {
 const imageType = (name) => IMAGE_TYPES[name.slice(name.lastIndexOf(".") + 1)];
 // Images get a sandbox CSP, so a file posing as an image can't run as a page.
 const IMAGE_HEADERS = { "Content-Security-Policy": "default-src 'none'; sandbox" };
-// A job's walkthroughs are agent-written HTML and script. The sandbox CSP gives each an
+// A job's HTML pages are agent-written HTML and script. The sandbox CSP gives each an
 // opaque origin wherever it loads, so it can't read cookies, storage or the dashboard, and
 // default-src 'none' stops every fetch, image, font and frame it might request.
 const HTML_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
   "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
   "frame-ancestors 'self'";
-// A browser checks frame-ancestors against every ancestor, so a walkthrough inside a dashboard
+// A browser checks frame-ancestors against every ancestor, so an HTML page inside a dashboard
 // that Paseo frames lists the same embed origins the dashboard does.
 // no-transform stops Cloudflare's edge rewriting the HTML, which would drop the ETag a device pull needs.
 const htmlHeaders = (embedOrigins) => ({
@@ -160,7 +160,7 @@ const htmlHeaders = (embedOrigins) => ({
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store, no-transform",
 });
-// A browser gets walkthrough.html only as a frame load. Opened as its own tab, a sandboxed
+// A browser gets a job's HTML page only as a frame load. Opened as its own tab, a sandboxed
 // page could still navigate itself off-site, and only the dashboard's frame-src stops that.
 // A device pull sends no Fetch Metadata and signs in as a service.
 // The refusal links to the job's tab in the dashboard, which reads #<id>/<page>.
@@ -430,12 +430,12 @@ async function ideaVideoGet(request, env, name) {
   });
 }
 
-// The 403 page for a walkthrough opened outside a frame, with one link back to its job.
+// The 403 page for an HTML page opened outside a frame, with one link back to its job.
 function frameOnly(key) {
   const parts = key.split("/");
   const id = parts[2];
   const file = parts.slice(3).join("/");
-  const page = file === "walkthrough.html" ? "spec" : file.slice(0, -".walkthrough.html".length);
+  const page = file === "walkthrough.html" ? "spec" : file.replace(/(\.walkthrough)?\.html$/, "");
   const href = "/#" + encodeURIComponent(id) + "/" + page;
   return reply(
     `<!doctype html>
@@ -444,7 +444,7 @@ function frameOnly(key) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Open in the dashboard</title>
-<p>Open this walkthrough from its job in the dashboard.</p>
+<p>Open this page from its job in the dashboard.</p>
 <p><a href="${escapeHtml(href)}" target="_top">Open job ${escapeHtml(id)}</a></p>
 `,
     403,
@@ -453,10 +453,10 @@ function frameOnly(key) {
   );
 }
 
-// Markdown, an image with its exact type and a locked-down CSP, or a job's walkthroughs
+// Markdown, an image with its exact type and a locked-down CSP, or a job's HTML pages
 // under the sandbox CSP.
 function getJobFile(request, env, principal, key) {
-  if (key.endsWith("walkthrough.html"))
+  if (key.endsWith(".html"))
     return frameLoad(request, principal)
       ? getFile(env, key, "text/html", htmlHeaders(env.config.embed_origins))
       : frameOnly(key);

@@ -1,2 +1,3 @@
+{execution:merging-an-approve-pr}
 PR #42 was 1 commit behind main; gh pr update-branch merged main into it, so checks run again on the new head.
 still waiting for checks on the updated head

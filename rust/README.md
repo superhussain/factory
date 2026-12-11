@@ -37,6 +37,7 @@ All paths are under `rust/factory/src/`. `shared` is the core every command uses
 | `shared/http.rs` | `Response` with `header` and `text`; `normalized_origin`, `endpoint_message`, `token_message`, `access_message`, `api_url`, `quote`, `api`, `cas`, `urlopen_error` |
 | `shared/board.rs` | `load_board`, `dump_board`, `read_board`, `merge_patch`, `patch_job`, `lead_of`, `batch_refs`, `riders_of`, `mirror_batch`, `unchanged`, `escalated` |
 | `shared/project.rs` | `r2_target`, `project_files`, `strong`, `project_etag`, `sha`, `local_bytes`, `read_project_state`, `save_project_state`, `pull_project`, `read_paths`, `safe_job_folder` |
+| `shared/guide.rs` | `BUILDER_SELECTION`, `MERGING`, `execution_section(heading)` |
 | `commands/lookup.rs` | `where_cmd`, `job`, `builds`, plus `main_checkout` and `remotes` for other slices |
 | `commands/daemon.rs` | `daemon`: one blocking `tungstenite` socket on the Worker's `/events/host`, a reader thread, and one `factory pickup` pass per burst of `changed` frames, logged to `<home>/logs/daemon/` |
 

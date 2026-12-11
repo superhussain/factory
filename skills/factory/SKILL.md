@@ -330,7 +330,9 @@ rereads a task's output or calls TaskOutput.
   approver CHANGES, rework, recovery, handoff resume), assess the remaining work
   and pick a builder tier by
   [builder selection](references/execution.md#builder-selection), whose table
-  also defines a block. Pass the chosen
+  also defines a block.
+  Run `prompt "$SLUG/<id>" build` before picking; it prints that section on stderr, so pick the tier from that output.
+  Pass the chosen
   tier, its source (project file, active routing configuration, or Paseo profile),
   and the reason in the dispatch prompt. The builder records them and its actual runtime/model in
   its `build.md` run section. Read the latest recorded choice across sessions
@@ -370,7 +372,7 @@ rereads a task's output or calls TaskOutput.
   `{"draft": null}`.
   When `batch <project>/<id>` prints any `riders`, the description also has a
   `Batched ideas` list with one `- <id>: <title>` line per rider.
-- Merging an APPROVE PR: only a PR whose base is `$BASE` merges, through `"$RUNTIME" checks` and then `"$RUNTIME" pr-merge "$SLUG/<id>"`, never a bare `gh pr merge`. Follow [merging](references/execution.md#merging-an-approve-pr) for each exit code, the fresh `pipeline` read before the merge, and stacked PRs.
+- Merging an APPROVE PR: only a PR whose base is `$BASE` merges, through `"$RUNTIME" checks` and then `"$RUNTIME" pr-merge "$SLUG/<id>"`, never a bare `gh pr merge`. Follow [merging](references/execution.md#merging-an-approve-pr) for each exit code, the fresh `pipeline` read before the merge, and stacked PRs. `checks` prints that section on stderr each run; follow the printed text.
 - With a stacked rider, follow **Stacked riders** in [feature](references/commands/feature.md) at each build-stage push, at shipping, at merge and at close.
 - An ESCALATE PR is held. Put a `> [!WARNING]` callout at the top of the description
   listing the approver's sign-off items, set `escalated` to true, and start the board

@@ -185,3 +185,66 @@ test("an HTML page opens as the page, with Page and Markdown modes", async () =>
     }
   });
 });
+
+test("a page-named HTML file wins over the walkthrough name", async () => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    await seedBoard(origin, [
+      {
+        id: "002-names",
+        project: "sample",
+        stage: "build",
+        title: "Synthetic names",
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    for (const [path, body, type] of [
+      ["002-names/spec.md", SPEC_DOC, "text/markdown"],
+      [
+        "002-names/spec.html",
+        "<!doctype html><title>Spec page</title><p>Spec page</p>",
+        "text/html",
+      ],
+      ["002-names/walkthrough.html", MAP_HTML, "text/html"],
+      ["002-names/build.md", "# Build\n\nPlain page.\n", "text/markdown"],
+      ["002-names/build.walkthrough.html", MAP_HTML, "text/html"],
+    ]) {
+      const put = await fetch(origin + "/api/jobs/sample/" + path, {
+        method: "PUT",
+        headers: { "Content-Type": type },
+        body,
+      });
+      assert.equal(put.status, 200, path);
+    }
+
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+    try {
+      await page.goto(origin + "/dashboard.html", { waitUntil: "domcontentloaded" });
+      await waitForBoard(page);
+      await page.waitForSelector('.card[data-id="002-names"]');
+      await clickNow(page, '.card[data-id="002-names"]');
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
+      assert.equal(
+        await page.$eval("#d-doc .html-page-frame", (f) => f.dataset.key),
+        "002-names/spec.html",
+      );
+      await page.evaluate(() => {
+        location.hash = "#002-names/build";
+      });
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#d-doc .html-page-frame")?.dataset.key ===
+          "002-names/build.walkthrough.html",
+      );
+    } finally {
+      await context.close();
+    }
+  });
+});

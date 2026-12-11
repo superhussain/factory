@@ -25,7 +25,7 @@ use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_eq, truthy};
 
 static WAIT_ARTIFACT: Pattern = Pattern::new(
-    r"spec\.md|spec-evidence\.md|build\.md|decision\.md|walkthrough\.html|build\.walkthrough\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.md",
+    r"spec\.md|spec-evidence\.md|build\.md|decision\.md|walkthrough\.html|build\.walkthrough\.html|(spec|build|decision)\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.(md|html)",
     Flags::NONE,
 );
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
@@ -82,15 +82,10 @@ fn stopped(row: Option<&Value>) -> bool {
 
 /// True when line is a finished first line for artifact.
 fn wait_valid(artifact: &str, line: &str) -> bool {
-    if [
-        "spec.md",
-        "spec-evidence.md",
-        "build.md",
-        "walkthrough.html",
-        "build.walkthrough.html",
-    ]
-    .contains(&artifact)
-    {
+    if artifact.ends_with(".html") {
+        return !strip(line).is_empty();
+    }
+    if ["spec.md", "spec-evidence.md", "build.md"].contains(&artifact) {
         return !strip(line).is_empty();
     }
     if artifact == "decision.md" {
@@ -1025,14 +1020,19 @@ mod tests {
             "<!doctype html>\n<title>Build walkthrough</title>\n",
         )
         .unwrap();
+        fs::write(
+            folder.join("spec.html"),
+            "<!doctype html>\n<title>Spec</title>\n",
+        )
+        .unwrap();
         let io = Io {
             hold: &no_hold,
             now: &|| 0.0,
             sleep: &|_| {},
         };
         assert_eq!(
-            watch(&home, &["walkthrough.html", "build.walkthrough.html"], &io).unwrap(),
-            "{\"event\": \"files\", \"files\": {\"walkthrough.html\": \"<!doctype html>\", \"build.walkthrough.html\": \"<!doctype html>\"}, \"pr\": null, \"elapsed\": 0}\n"
+            watch(&home, &["walkthrough.html", "build.walkthrough.html", "spec.html"], &io).unwrap(),
+            "{\"event\": \"files\", \"files\": {\"walkthrough.html\": \"<!doctype html>\", \"build.walkthrough.html\": \"<!doctype html>\", \"spec.html\": \"<!doctype html>\"}, \"pr\": null, \"elapsed\": 0}\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1581,6 +1581,9 @@ mod tests {
             ("round-1/review-code.md", "VERDICT: PASS", true),
             ("round-1/review-code.md", "VERDICT: CHANGES", true),
             ("round-1/review-code.md", "VERDICT: pass", false),
+            ("spec.html", "<!doctype html>", true),
+            ("round-1/review-ui.html", "<!doctype html>", true),
+            ("decision.html", " ", false),
         ];
         for (artifact, line, valid) in rows {
             assert_eq!(wait_valid(artifact, line), *valid, "{artifact} {line:?}");

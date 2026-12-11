@@ -182,12 +182,20 @@ test("walkthrough html: page names only, 1 MiB cap, frame loads only, sandbox CS
     "walkthrough.html": "spec",
     "build.walkthrough.html": "build",
     "round-1/review-ui.walkthrough.html": "round-1/review-ui",
+    "spec.html": "spec",
+    "build.html": "build",
+    "decision.html": "decision",
+    "round-1/review-ui.html": "round-1/review-ui",
   };
   const tags = {};
   for (const name of [
     "walkthrough.html",
     "build.walkthrough.html",
     "round-1/review-ui.walkthrough.html",
+    "spec.html",
+    "build.html",
+    "decision.html",
+    "round-1/review-ui.html",
   ]) {
     const put = await s.request("/api/jobs/sample/001/" + name, "PUT", body, {
       "Content-Type": "image/png",
@@ -214,7 +222,7 @@ test("walkthrough html: page names only, 1 MiB cap, frame loads only, sandbox CS
         const refused = await s.request(path, "GET", undefined, headers);
         assert.equal(refused.status, 403, path + " " + JSON.stringify(headers));
         const text = await refused.text();
-        assert.ok(text.includes("<p>Open this walkthrough from its job in the dashboard.</p>"));
+        assert.ok(text.includes("<p>Open this page from its job in the dashboard.</p>"));
         assert.ok(
           text.includes(`<a href="/#001/${pages[name]}" target="_top">Open job 001</a>`),
           text,
@@ -248,9 +256,9 @@ test("walkthrough html: page names only, 1 MiB cap, frame loads only, sandbox CS
   );
   assert.equal(tab.status, 403);
   for (const path of [
-    "/api/jobs/sample/001/round-1/walkthrough.html",
-    "/api/jobs/sample/001/other.html",
     "/api/jobs/sample/001/walkthrough.htm",
+    "/api/jobs/sample/001/a.b.html",
+    "/api/jobs/sample/001/.html",
     "/api/jobs/sample/001/a.b.walkthrough.html",
     "/api/jobs/sample/001/.walkthrough.html",
     "/api/jobs/sample/001/build.walkthrough.htm",
@@ -258,8 +266,8 @@ test("walkthrough html: page names only, 1 MiB cap, frame loads only, sandbox CS
   ]) {
     assert.equal((await s.request(path, "PUT", body)).status, 404, path);
   }
-  assert.equal((await s.request("/jobs/sample/001/other.html")).status, 404);
-  for (const name of ["walkthrough.html", "build.walkthrough.html"]) {
+  assert.equal((await s.request("/jobs/sample/001/a.b.html")).status, 404);
+  for (const name of ["walkthrough.html", "build.walkthrough.html", "spec.html"]) {
     const big = await s.request("/api/jobs/sample/001/" + name, "PUT", "x".repeat((1 << 20) + 1));
     assert.equal(big.status, 413, name);
     assert.equal(await big.text(), "body over 1 MiB");
