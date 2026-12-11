@@ -449,6 +449,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .hosts-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
   .host-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; container-type: inline-size; }
   .host-card h4 { display: inline; margin: 0 8px 0 0; }
+  .host-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--muted); }
+  .host-dot.is-online { background: var(--ok); }
   .host-id { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .host-badge { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .host-seen, .host-card p { font-size: 12px; color: var(--muted); margin: 6px 0; }
@@ -5941,6 +5943,7 @@ function hostCard(h) {
   };
   const li = make('li', {className:'host-card'});
   li.dataset.id = h.id;
+  if (h.state !== 'retired') li.append(make('span', {className:'host-dot ' + (h.status && !h.offline ? 'is-online' : 'is-offline'), ariaHidden:'true'}));
   li.append(make('h4', {textContent:h.label}), make('code', {className:'host-id', textContent:h.id}), make('span', {className:'host-badge', textContent:HOST_STATES[h.state] ?? h.state}));
   if (h.max_inflight === 0 && h.state !== 'retired') li.append(make('span', {className:'host-badge', textContent:'Paused'}));
   if (h.state !== 'retired')

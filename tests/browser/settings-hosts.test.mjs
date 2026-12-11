@@ -534,6 +534,36 @@ test("settings hosts", { timeout: 240000 }, async (t) => {
       await page.close();
     });
 
+    await t.test("hosts H12 status dot before each name", async () => {
+      const page = await open("#/settings/hosts", HOSTS);
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
+      await page.click("#hosts-load");
+      await page.waitForFunction(() => document.querySelectorAll(".host-card").length === 5, wait);
+      const dots = await page.$$eval(".host-card", (cards) =>
+        cards.map((card) => {
+          const dot = card.querySelector(".host-dot");
+          return [
+            card.dataset.id,
+            dot && [
+              dot.className,
+              getComputedStyle(dot).backgroundColor,
+              dot.getAttribute("aria-hidden"),
+              card.firstElementChild === dot,
+            ],
+          ];
+        }),
+      );
+      const offline = ["host-dot is-offline", "rgb(107, 114, 128)", "true", true];
+      assert.deepEqual(Object.fromEntries(dots), {
+        "studio-mac": ["host-dot is-online", "rgb(46, 157, 91)", "true", true],
+        "lab-linux": offline,
+        "new-box": offline,
+        "spare-pc": offline,
+        "old-laptop": null,
+      });
+      await page.close();
+    });
+
     await t.test("hosts H9 the routes table fits the card at phone width", async () => {
       const page = await open("#/settings/hosts", HOSTS);
       await page.click("#hosts-load");
