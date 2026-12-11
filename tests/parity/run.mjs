@@ -46,6 +46,22 @@ const ROOT = resolve(HERE, "..", "..");
 const TOOLS = ["gh", "paseo", "git", "crontab", "claude"];
 const CASES = join(HERE, "cases");
 const GOLDEN = join(HERE, "golden");
+
+// The execution.md section the binary prints, by the rule in rust/factory/src/shared/guide.rs.
+function executionSection(heading) {
+  const level = heading.length - heading.replace(/^#+/, "").length;
+  const lines = readFileSync(join(ROOT, "skills/factory/references/execution.md"), "utf8").split(/\r?\n/);
+  const start = lines.indexOf(heading);
+  if (start < 0) return "";
+  const section = [heading];
+  for (const line of lines.slice(start + 1)) {
+    const hashes = line.length - line.replace(/^#+/, "").length;
+    if (hashes >= 1 && hashes <= level && line[hashes] === " ") break;
+    section.push(line);
+  }
+  while (section.length && section.at(-1).trim() === "") section.pop();
+  return section.join("\n") + "\n";
+}
 const REQUEST_HEADERS = [
   "content-type",
   "if-match",
@@ -574,6 +590,8 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
       [home, "{home}"],
       [root, "{tmp}"],
       [ROOT, "{root}"],
+      [executionSection("### Builder selection"), "{execution:builder-selection}\n"],
+      [executionSection("## Merging an APPROVE PR"), "{execution:merging-an-approve-pr}\n"],
     );
     const normalize = (data) => {
       for (const [from, to] of swaps) data = data.replaceAll(bytes(from), to);
