@@ -105,7 +105,7 @@ const snoozed = (j) =>
   Date.parse(j.snooze.until) > Date.now();
 
 // Ports the dashboard's waitsOnYou. Change both together.
-// An answered needs.md ask sets the answered: note. Change with the dashboard and shared/board.rs answered.
+// An answered needs.md ask sets the note "answered: waiting for pickup to resume this job". Change with the dashboard and shared/board.rs answered.
 export function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === "pr-open" && j.draft === true) return false;
