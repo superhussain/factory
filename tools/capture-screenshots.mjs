@@ -544,24 +544,30 @@ async function capture() {
         await go(page, `#/settings/${section}`);
         await page.waitForSelector(`#settings-${section}:not([hidden])`);
       });
-    await view("settings-hosts", async (page) => {
-      await go(page, "#/settings/hosts");
-      await page.waitForSelector('.host-card[data-id="studio-mac"]');
-      const fits = await page.evaluate(() => {
-        document.querySelector('.host-card[data-id="spare-pc"]').scrollIntoView({ block: "start" });
-        return [
-          '.host-card[data-id="spare-pc"] .host-dot.is-offline',
-          '.host-card[data-id="studio-mac"] .host-dot.is-online',
-        ].every((selector) => {
-          const { top, bottom } = document.querySelector(selector).getBoundingClientRect();
-          return top >= 0 && bottom <= innerHeight;
-        });
-      });
-      if (!fits)
-        throw new Error(
-          "settings-hosts: the spare-pc and studio-mac dots are not both in the viewport",
+    await view(
+      "settings-hosts",
+      async (page) => {
+        await go(page, "#/settings/hosts");
+        await page.waitForSelector('.host-card[data-id="studio-mac"]');
+        const fits = await page.evaluate(() =>
+          [
+            "#settings-page-heading",
+            '#settings-nav-hosts[aria-current="page"]',
+            '.host-card[data-id="spare-pc"] .host-dot.is-offline',
+            '.host-card[data-id="studio-mac"] .host-dot.is-online',
+          ].every((selector) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            return rect !== undefined && rect.top >= 0 && rect.bottom <= innerHeight;
+          }),
         );
-    });
+        if (!fits)
+          throw new Error(
+            "settings-hosts: the Settings heading, Hosts nav and both host dots are not all in the viewport",
+          );
+      },
+      { width: 1280, height: 960 },
+      { "/api/hosts": HOSTS.filter((h) => h.id === "spare-pc" || h.id === "studio-mac") },
+    );
     await view("settings-pipeline", async (page) => {
       await go(page, "#/settings/pipeline");
       await page.waitForFunction(
