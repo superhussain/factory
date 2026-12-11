@@ -17,6 +17,7 @@ import { startLocal } from "../../tools/local.mjs";
 import { browserExecutable } from "../support/browser-server.mjs";
 import { recordClip } from "../support/webm-clip.mjs";
 import { png } from "../support/png.mjs";
+import { PAGE_IMAGES } from "../support/page-images.mjs";
 import owned from "../support/owned-origin.cjs";
 import { clickNow } from "../support/board-ready.cjs";
 import { retryCapture } from "./capture-retry.mjs";
@@ -411,6 +412,11 @@ const CAPTURE_GROUNDING_FILES = {
   "pre-review.md": "PRE-REVIEW: FAIL\n\nThe synthetic pre-review.\n",
   "decision.md": "APPROVE\n\nThe synthetic decision.\n",
 };
+// Main's frame CSP at d7cdc2fc with no embed origins, served to the before side's page.
+const REFERENCE_HTML_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+  "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
+  "frame-ancestors 'self'";
 const CAPTURE_BACKLOG_CONTEXT = [
   "Recommend: approve",
   "",
@@ -725,6 +731,13 @@ async function capture(outdir, referencePath) {
       headers: { "Content-Type": "text/html", "If-None-Match": "*" },
       body: await readFile(new URL("../fixtures/walkthrough-map.html", import.meta.url), "utf8"),
     });
+    await fetch(origin + "/api/jobs/sample/130-ground-export/round-1/review-code.html", {
+      method: "PUT",
+      headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+      body: await readFile(new URL("../fixtures/page-images.html", import.meta.url), "utf8"),
+    });
+    for (const [name, bytes, type] of PAGE_IMAGES)
+      await put(origin, "/api/jobs/sample/130-ground-export/round-1/" + name, bytes, type);
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -780,6 +793,7 @@ async function capture(outdir, referencePath) {
     let tallAgentsBoard = false;
     let ideaFilesBoard = false;
     let videoBoard = false;
+    let referenceCsp = false;
     const failed = [];
     const onlyViews = process.env.FACTORY_CAPTURE_VIEWS?.split(",");
     const waitLiveDot = (page) =>
@@ -1185,6 +1199,21 @@ async function capture(outdir, referencePath) {
                     status: found ? 200 : 404,
                     contentType: found ? "application/json" : "text/plain",
                     body: found ? JSON.stringify({ jobs: [CAPTURE_ARCHIVED] }) : "not found",
+                  });
+                }
+                if (
+                  side === "before" &&
+                  referenceCsp &&
+                  target.pathname === "/jobs/sample/130-ground-export/round-1/review-code.html"
+                ) {
+                  const frame = await fetch(target.href, {
+                    headers: { "Sec-Fetch-Dest": "iframe" },
+                  });
+                  return request.respond({
+                    status: frame.status,
+                    contentType: "text/html",
+                    headers: { "Content-Security-Policy": REFERENCE_HTML_CSP },
+                    body: await frame.text(),
                   });
                 }
                 if (side === "before" && target.pathname === "/dashboard.html") {
@@ -2368,6 +2397,31 @@ async function capture(outdir, referencePath) {
     };
     await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
     await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
+    // The before side serves main's frame CSP, so its page shows the images broken.
+    const openPageImages = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/round-1/review-code";
+      });
+      await page.waitForSelector("#d-doc .html-stepper-bar button:last-child", { timeout: 30000 });
+      await page.click("#d-doc .html-stepper-bar button:last-child");
+      await page.waitForSelector("#d-doc .html-stepper-frame.loaded", { timeout: 30000 });
+      const frame = page
+        .frames()
+        .find((f) => f.url().split("#")[0].endsWith("/round-1/review-code.html"));
+      await frame.waitForFunction(
+        () => document.getElementById("img-probe").textContent.includes("fetch:"),
+        { timeout: 30000 },
+      );
+      await page.evaluate(() =>
+        document.querySelector("#d-doc .html-stepper").scrollIntoView({ block: "start" }),
+      );
+    };
+    referenceCsp = true;
+    try {
+      await view("html-page-images-1280", 1280, 900, "light", openPageImages);
+    } finally {
+      referenceCsp = false;
+    }
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");
