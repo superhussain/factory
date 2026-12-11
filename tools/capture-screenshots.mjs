@@ -467,20 +467,25 @@ async function capture() {
       },
       { width: 390, height: 844 },
     );
-    for (const [name, viewport] of [
-      ["retros-spend", undefined],
-      ["retros-spend-phone", { width: 390, height: 844 }],
+    for (const [name, viewport, target] of [
+      ["retros-spend", undefined, "pacing"],
+      ["retros-spend-phone", { width: 390, height: 844 }, "pacing-charts"],
     ])
       await view(
         name,
         async (page) => {
           await go(page, "#/retros");
           await page.waitForSelector("#spend-tables table");
-          await page.evaluate(() =>
-            (document.getElementById("pacing") ?? document.getElementById("spend")).scrollIntoView({
-              block: "start",
-            }),
-          );
+          await page.waitForSelector("#pacing-cycle-chart");
+          const fits = await page.evaluate((id) => {
+            document.getElementById(id).scrollIntoView({ block: "start" });
+            return (
+              document.getElementById("pacing-cycle-chart").getBoundingClientRect().bottom <=
+              innerHeight
+            );
+          }, target);
+          if (!fits)
+            throw new Error(`${name}: the Median cycle time chart ends below the viewport`);
         },
         viewport,
       );
