@@ -176,6 +176,8 @@ Each run, in order:
   dry run prints `would send answers <id> <project> to agent <agent>` or `would launch
   answers ...`. A second due job prints `wait answers <id> <project>: one answers launch
   per run`. This launch does not count against `--limit` or the in-flight cap.
+  A job still waiting on a human (`needs` set, or an unapproved human gate) is not
+  due and prints no line.
 - Babysit: right after the priority nudges, launches at most one `/factory babysit <id>`
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and
@@ -529,7 +531,8 @@ the job at `build` or `review`. Recover with `/factory rework`, or
 
 - Where the daemon runs, it pushes a changed job folder about 3 s after its
   last write. It pulls a job when its board row changes, unless a live
-  session here holds it. `pull` before editing, or the edit conflicts. Still
+  session here holds it; then it pulls only `answers.md`, once `needs` clears.
+  `pull` before editing, or the edit conflicts. Still
   run `push` after writing.
 - When a file changed both here and in R2, `push`, `pull`, `sync`, and `hold` keep
   the local file, save R2's copy beside it as `<file>.remote`, and exit 6 naming
