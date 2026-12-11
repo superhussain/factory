@@ -111,7 +111,7 @@ export function waitsOnYou(j) {
   if (j.stage === "pr-open" && j.draft === true) return false;
   if (snoozed(j)) return false;
   return (
-    (j.stage === "needs-human" && !/^answered:/.test(String(j.note ?? ""))) ||
+    (j.stage === "needs-human" && !String(j.note ?? "").startsWith("answered:")) ||
     asks(j.needs) ||
     (j.stage === "pr-open" && (j.escalated === true || /^escalated:/i.test(String(j.note ?? ""))))
   );

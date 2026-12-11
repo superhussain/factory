@@ -835,7 +835,7 @@ async function capture(outdir, referencePath) {
     // The needs-human answer view: its answers.md once PUT, and whether a board PATCH landed.
     let needsHumanBoard = false;
     let needsHumanAnswers = null;
-    let needsHumanCleared = false;
+    let needsHumanRow = null;
     let ideaFilesBoard = false;
     let videoBoard = false;
     let referenceCsp = false;
@@ -1036,14 +1036,16 @@ async function capture(outdir, referencePath) {
                     });
                   }
                   if (target.pathname === "/api/board" && request.method() === "PATCH") {
-                    needsHumanCleared = true;
+                    needsHumanRow = JSON.parse(request.postData()).rows.find(
+                      (r) => r.id === "005-needs-human",
+                    )?.row;
                     return request.respond({
                       status: 200,
                       contentType: "application/json",
                       body: "{}",
                     });
                   }
-                  if (needsHumanCleared && target.pathname === "/board.json") {
+                  if (needsHumanRow && target.pathname === "/board.json") {
                     const board = await fetch(target.href);
                     const body = await board.json();
                     return request.respond({
@@ -1054,8 +1056,7 @@ async function capture(outdir, referencePath) {
                         ...body,
                         jobs: body.jobs.map((j) => {
                           if (j.id !== "005-needs-human") return j;
-                          const { needs: _, ...cleared } = j;
-                          return cleared;
+                          return needsHumanRow;
                         }),
                       }),
                     });
@@ -3093,9 +3094,9 @@ async function capture(outdir, referencePath) {
     // Submitting the needs-human ask: the after side clears the board's needs, the before side keeps it.
     needsHumanBoard = true;
     try {
-      await view("needs-human-answered-1280", 1280, 900, "light", async (page) => {
+      await view("needs-human-answered-390", 390, 844, "light", async (page) => {
         needsHumanAnswers = null;
-        needsHumanCleared = false;
+        needsHumanRow = null;
         await page.evaluate(() => {
           location.hash = "#005-needs-human/needs";
         });
@@ -3108,6 +3109,26 @@ async function capture(outdir, referencePath) {
         );
         return clipOf(page, "#needs-form");
       });
+      await view("needs-human-answered-1280", 1280, 900, "light", async (page) => {
+        needsHumanAnswers = null;
+        needsHumanRow = null;
+        await page.evaluate(() => {
+          location.hash = "#005-needs-human/needs";
+        });
+        await page.waitForSelector("#needs-form fieldset.ask input", { timeout: 30000 });
+        await page.click("#needs-form fieldset.ask input");
+        await page.click("#ask-submit");
+        await page.waitForFunction(
+          () => /Saved to answers\.md/.test(document.getElementById("ask-status")?.textContent),
+          { timeout: 30000 },
+        );
+        return clipOf(page, "#needs-form");
+      });
+      const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
+      needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
+      await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
+        clipOf(page, '.col:has(.card[data-id="005-needs-human"])'),
+      );
     } finally {
       needsHumanBoard = false;
     }
