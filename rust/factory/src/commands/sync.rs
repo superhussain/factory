@@ -1704,6 +1704,12 @@ mod tests {
                 "conflict-build.walkthrough.html",
                 "conflict-2-build.walkthrough.html",
             ),
+            ("spec.html", "conflict-spec.html", "conflict-2-spec.html"),
+            (
+                "round-1/review-ui.html",
+                "round-1/conflict-review-ui.html",
+                "round-1/conflict-2-review-ui.html",
+            ),
             (
                 "round-1/review-ui.walkthrough.html",
                 "round-1/conflict-review-ui.walkthrough.html",

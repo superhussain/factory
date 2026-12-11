@@ -10,7 +10,7 @@ pub static JOB_ID: Pattern = Pattern::new(r"\w[\w.-]*", Flags::ASCII);
 pub static BACKLOG_PICK: Pattern = Pattern::new("backlog:[0-9a-f]{12}", Flags::NONE);
 pub static NEW_JOB_ID: Pattern = Pattern::new("[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*", Flags::NONE);
 pub static JOB_REL: Pattern = Pattern::new(
-    r"(?<![\w./-])(?:(round-\d+/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+/)?[\w-]+\.walkthrough\.html|walkthrough\.html)",
+    r"(?<![\w./-])(?:(round-\d+/)?[\w.-]+\.(md|png|jpe?g|gif|webp)|(round-\d+/)?[\w-]+(\.walkthrough)?\.html)",
     Flags::ASCII,
 );
 pub static PASEO_ID: Pattern = Pattern::new("[A-Za-z0-9_-]{1,64}", Flags::ASCII);
@@ -149,13 +149,22 @@ mod tests {
             "decision.walkthrough.html",
             "round-1/review-ui.walkthrough.html",
             "rework-2.walkthrough.html",
+            "spec.html",
+            "build.html",
+            "decision.html",
+            "round-1/review-ui.html",
+            "other.html",
+            "round-1/walkthrough.html",
         ] {
             assert!(JOB_REL.is_full(rel), "{rel}");
         }
         for rel in [
-            "round-1/walkthrough.html",
-            "other.html",
             "walkthrough.html.remote",
+            "spec.html.remote",
+            "a.b.html",
+            ".html",
+            "spec.htm",
+            "round-1/x/y.html",
             "a.svg",
             "a.b.walkthrough.html",
             ".walkthrough.html",
