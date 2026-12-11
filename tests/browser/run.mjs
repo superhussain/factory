@@ -412,7 +412,7 @@ const CAPTURE_GROUNDING_FILES = {
   "pre-review.md": "PRE-REVIEW: FAIL\n\nThe synthetic pre-review.\n",
   "decision.md": "APPROVE\n\nThe synthetic decision.\n",
 };
-// Main's frame CSP at d7cdc2fc with no embed origins, served to the before side's page.
+// Main's frame CSP before per-job img-src, with no embed origins.
 const REFERENCE_HTML_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
   "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
