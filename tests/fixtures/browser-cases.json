@@ -134,6 +134,7 @@
   "tests/browser/doc-job-link-focus.test.mjs",
   "tests/browser/step-stepper.test.mjs",
   "tests/browser/html-stepper.test.mjs",
+  "tests/browser/html-page.test.mjs",
   "tests/browser/walkthrough-map.test.mjs",
   "tests/browser/reassigned-links.test.mjs",
   "tests/browser/tracer-follow.test.mjs",

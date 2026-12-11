@@ -22,7 +22,7 @@ This page walks through every dashboard view with a made-up job, `051-sample-ret
 - The tabs are `idea`, `spec`, `build`, `pre-review`, `security`, `ux`, `ui`, `code`, `grounding`, `rework <n>`, `decision`, `needs`, `answers`, `scratchpad` and `audit`.
 - Each reviewer and grounding has one tab with a `Round N` section per round, oldest first.
 - `pre-review` shows the base branch's checks. Its chip reads `FAIL`, `PASS` or `NONE` from the file's first line. Review, grounding and decision tabs carry a chip from their newest first line too.
-- A page with a walkthrough shows an "Interactive walkthrough" bar with Show and Expand.
+- A page with an HTML file beside it opens on that file. Page and Markdown switch views, and Expand fills the window. Review and grounding rounds keep their Interactive walkthrough bar.
 - The Star button stars the job. Stars stay in this browser.
 - Babysit PR sits in the header and in the Job actions menu. It shows only for a `pr-open` job with a PR that is not paused, closing or a batch rider. It asks you to confirm. Then it sets the note `babysitting PR #<n>`, clears needs and escalation, and prioritizes pickup.
 - Open the Job actions menu with `A` or `.`.
@@ -87,7 +87,7 @@ Route `#/retros`, key `R`.
 
 - Findings over time sits above Retro runs. Each bar is one retro run, oldest on the left, stacked by finding category. Its height is the run's estimated tokens, each finding's count times its cost.
 - Select a bar to open that run. Its label reads the total, sessions, rejected count and each category's tokens.
-- On a phone with many runs, the bars scroll sideways and open on the newest run.
+- On a phone with many runs, the bars scroll sideways and open on the newest run. A line above them reads "Scroll left for older runs, back to Nov 1." until you scroll back to the oldest run.
 
 ![Findings over time on Retros](screenshots/retros-findings.png)
 
