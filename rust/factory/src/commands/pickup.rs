@@ -21,7 +21,7 @@ use serde_json::{json, Map, Number, Value};
 
 use crate::cli::Call;
 use crate::shared::board::{
-    draft_pr, dump_board, escalated, lead_of, load_board, patch_job, snoozed,
+    answered, draft_pr, dump_board, escalated, lead_of, load_board, patch_job, snoozed,
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{

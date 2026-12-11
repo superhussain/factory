@@ -11,7 +11,8 @@ use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::sync::{push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    draft_pr, dump_board, escalated, lead_of, load_board, patch_job, read_board, snoozed,
+    answered, draft_pr, dump_board, escalated, lead_of, load_board, patch_job, read_board, snoozed,
+    ANSWERED_NOTE,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
@@ -633,7 +634,7 @@ fn waits_on_you(j: &Value) -> bool {
     if draft_pr(j) || snoozed(j) {
         return false;
     }
-    get_str(j, "stage") == Some("needs-human")
+    get_str(j, "stage") == Some("needs-human") && !answered(j)
         || get_str(j, "needs").is_some_and(|n| !strip(n).is_empty())
         || get_str(j, "stage") == Some("pr-open") && escalated(j)
 }
@@ -4887,6 +4888,9 @@ fn needs_answer(home: &Path, job_id: &str, answers: &str, chat_file: &str) -> Re
         }
         let stamp = now();
         j.as_object_mut().unwrap().shift_remove("needs");
+        if get_str(j, "stage") == Some("needs-human") {
+            j["note"] = ANSWERED_NOTE.into();
+        }
         j["updated"] = Value::from(stamp.clone());
         data["updated"] = Value::from(stamp);
         Ok((Some(dump_board(&data)), "cleared"))
@@ -6804,6 +6808,15 @@ mod tests {
     #[test]
     fn draft_needs_human_stays_in_inbox() {
         assert_eq!(inbox_count(&[proto("needs-human", true)], ""), 1);
+    }
+
+    #[test]
+    fn answered_needs_human_leaves_inbox() {
+        let mut job =
+            json!({"id": "005-needs-human", "stage": "needs-human", "note": ANSWERED_NOTE});
+        assert_eq!(inbox_count(&[job.clone()], ""), 0);
+        job["needs"] = json!("pick again");
+        assert_eq!(inbox_count(&[job], ""), 1);
     }
 
     #[test]
