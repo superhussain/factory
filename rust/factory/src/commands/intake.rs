@@ -5528,6 +5528,152 @@ fn stored_verdicts(home: &Path, items: &[String]) -> Res<Vec<Value>> {
     })
 }
 
+/// The jobs on the newest `max_pages` pages of the Worker's board archive.
+pub(crate) fn archived_jobs(home: &Path, max_pages: u64) -> Res<Vec<Value>> {
+    let mut jobs = Vec::new();
+    let mut page = 1;
+    loop {
+        let r = api(
+            home,
+            "GET",
+            &format!("/api/board/archive?page={page}"),
+            None,
+            &[200, 404],
+            &[],
+        )?;
+        if r.status == 404 {
+            break;
+        }
+        let data = parse(&r.text()?)?;
+        jobs.extend(jobs_of(&data).iter().cloned());
+        if page >= max_pages
+            || whole(data.get("pages")).is_none_or(|pages| i128::from(page) >= pages)
+        {
+            break;
+        }
+        page += 1;
+    }
+    Ok(jobs)
+}
+
+const HISTORY_DECISIONS_MAX: usize = 40;
+const HISTORY_NOTES_MAX: usize = 20;
+pub(crate) const HISTORY_ARCHIVE_PAGES: u64 = 4;
+
+/// `text` as one safe line of at most `limit` characters, or None.
+fn safe_line(text: &str, limit: usize) -> Option<String> {
+    let line = printable_line(text, limit);
+    check_text(Some(&line), 1, limit, false)
+        .is_none()
+        .then_some(line)
+}
+
+/// The decisions people made on a project's explorer cards and backlog lines, newest first, and
+/// the last bullets of its notes.md. Text that fails admission is dropped.
+pub(crate) fn explore_history(slug: &str, jobs: &[Value], notes: Option<&str>) -> Value {
+    let mut rows: Vec<(String, Value)> = Vec::new();
+    for j in jobs {
+        let stage = get_str(j, "stage").unwrap_or("");
+        let by_stage = |decided: &str| match stage {
+            "merged" | "closed" => stage.to_string(),
+            _ => decided.to_string(),
+        };
+        let person_closed = stage == "closed"
+            && j.get("decision").is_some_and(|d| {
+                get_str(d, "verdict") == Some("CLOSED") && get_str(d, "decider") == Some("person")
+            });
+        let note = || {
+            person_closed
+                .then(|| get_str(j, "note").and_then(|n| safe_line(n, 300)))
+                .flatten()
+        };
+        let origin = j.get("origin").filter(|o| o.is_object());
+        let backlog = j.get("backlog").filter(|b| b.is_object());
+        let (from, kind, title, outcome, reason) = if let Some(origin) = origin
+            .filter(|o| get_str(o, "by") == Some("explorer") && get_str(o, "project") == Some(slug))
+        {
+            let (outcome, reason) = if truthy(origin.get("approved")) {
+                let outcome = by_stage("approved");
+                let reason = if outcome == "closed" { note() } else { None };
+                (outcome, reason)
+            } else if stage == "closed" {
+                ("denied".to_string(), note())
+            } else {
+                continue;
+            };
+            let title = get_str(j, "title").unwrap_or("");
+            let title = title.strip_prefix(&format!("{slug}: ")).unwrap_or(title);
+            (
+                "explorer",
+                origin
+                    .get("kind")
+                    .filter(|k| has_str(SUGGEST_KINDS, Some(k)))
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                title.to_string(),
+                outcome,
+                reason,
+            )
+        } else if let Some(record) = backlog.filter(|r| {
+            has_str(&["approved", "denied"], r.get("decision")) && record_decider(r) == "person"
+        }) {
+            let line = get_str(record, "line").unwrap_or("");
+            let Some(m) = BACKLOG_LINE.match_start(line).filter(|m| &m[1] == slug) else {
+                continue;
+            };
+            let (outcome, reason) = if record["decision"] == "denied" {
+                let reason = get_str(record, "notes").and_then(|n| safe_line(n, 300));
+                ("denied".to_string(), reason)
+            } else {
+                let outcome = by_stage("approved");
+                let reason = if outcome == "closed" {
+                    note()
+                } else {
+                    get_str(record, "notes").and_then(|n| safe_line(n, 300))
+                };
+                (outcome, reason)
+            };
+            (
+                "backlog",
+                Value::Null,
+                rstrip(&m[2]).to_string(),
+                outcome,
+                reason,
+            )
+        } else {
+            continue;
+        };
+        let Some(title) = safe_line(&title, 120) else {
+            continue;
+        };
+        let Some(id) = get_str(j, "id").filter(|id| JOB_ID.is_full(id)) else {
+            continue;
+        };
+        let at = j
+            .get("done")
+            .or_else(|| j.get("updated"))
+            .filter(|a| a.as_str().is_some_and(|a| a.chars().count() < 40));
+        let key = at.map_or(String::new(), py_str);
+        rows.push((
+            key,
+            json!({"id": id, "from": from, "kind": kind, "title": title,
+                   "outcome": outcome, "reason": reason, "at": at}),
+        ));
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.truncate(HISTORY_DECISIONS_MAX);
+    let bullets: Vec<String> = notes
+        .unwrap_or("")
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .filter_map(|b| safe_line(b, 300))
+        .collect();
+    let skip = bullets.len().saturating_sub(HISTORY_NOTES_MAX);
+    json!({"schema": "factory.explore-history/1", "project": slug,
+           "decisions": rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
+           "notes": &bullets[skip..]})
+}
+
 /// Score the current and the given triage threshold against people's past decisions. Read only.
 fn triage_replay(
     home: &Path,
@@ -5569,26 +5715,7 @@ fn triage_replay(
         ));
     }
     let mut jobs: Vec<Value> = jobs_of(&read_board(home)?).to_vec();
-    let mut page = 1;
-    loop {
-        let r = api(
-            home,
-            "GET",
-            &format!("/api/board/archive?page={page}"),
-            None,
-            &[200, 404],
-            &[],
-        )?;
-        if r.status == 404 {
-            break;
-        }
-        let data = parse(&r.text()?)?;
-        jobs.extend(jobs_of(&data).iter().cloned());
-        if whole(data.get("pages")).is_none_or(|pages| page >= pages) {
-            break;
-        }
-        page += 1;
-    }
+    jobs.extend(archived_jobs(home, u64::MAX)?);
     let mut latest: Vec<(String, Value)> = Vec::new();
     for j in &jobs {
         let Some(record) = j.get("backlog").filter(|r| r.is_object()) else {
@@ -8221,5 +8348,127 @@ mod backlog_triage_pass_test {
             assert_eq!(w.items(), [PDF_ITEM, RENAME_ITEM, DROP_ITEM, ASK_ITEM]);
             assert_eq!(w.cached(), Some(strings(&[PDF, RENAME, DROP, ASK])));
         }
+    }
+
+    // ---- explore_history: the decisions the explorer reads.
+
+    fn history_jobs() -> Vec<Value> {
+        vec![
+            json!({"id": "2806-cache-pickup-board", "project": "sample", "stage": "closed",
+                "updated": "2026-12-01T09:00:00Z", "done": "2026-12-01T10:00:00Z",
+                "backlog": {"line": "- [ ] sample: Cache board reads in pickup", "decision": "denied",
+                    "notes": "Stale reads caused a double claim", "decider": "person"}}),
+            json!({"id": "2801-cache-board-reads", "project": "sample", "stage": "closed",
+                "title": "sample: Cache board reads", "updated": "2026-11-30T10:00:00Z",
+                "origin": {"by": "explorer", "project": "sample", "kind": "cleanup", "gate": "human"},
+                "decision": {"verdict": "CLOSED", "decider": "person"}}),
+            json!({"id": "2803-retry-flaky-fetch", "project": "sample", "stage": "merged",
+                "updated": "2026-11-29T10:00:00Z",
+                "backlog": {"line": "- [ ] sample: Retry the flaky fetch in sync", "decision": "approved",
+                    "notes": "The 3am sync failures are real", "decider": "person"}}),
+        ]
+    }
+
+    #[test]
+    fn explore_history_outcomes() {
+        let h = explore_history("sample", &history_jobs(), None);
+        assert_eq!(h["schema"], "factory.explore-history/1");
+        let rows = h["decisions"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows[0],
+            json!({"id": "2806-cache-pickup-board", "from": "backlog", "kind": null,
+                "title": "Cache board reads in pickup", "outcome": "denied",
+                "reason": "Stale reads caused a double claim", "at": "2026-12-01T10:00:00Z"})
+        );
+        assert_eq!(rows[1]["from"], "explorer");
+        assert_eq!(rows[1]["kind"], "cleanup");
+        assert_eq!(rows[1]["title"], "Cache board reads");
+        assert_eq!(rows[1]["outcome"], "denied");
+        assert_eq!(rows[1]["reason"], Value::Null);
+        assert_eq!(rows[2]["outcome"], "merged");
+        assert_eq!(rows[2]["reason"], "The 3am sync failures are real");
+        let keys: Vec<&String> = rows[0].as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            ["id", "from", "kind", "title", "outcome", "reason", "at"]
+        );
+    }
+
+    #[test]
+    fn explore_history_closed_note_needs_a_person() {
+        let card = |decider: &str, approved: bool| {
+            let mut origin = json!({"by": "explorer", "project": "sample"});
+            if approved {
+                origin["approved"] = json!({"option": "A", "decider": "person"});
+            }
+            json!({"id": "1-x", "stage": "closed", "title": "sample: Drop it", "note": "Not worth it",
+                "origin": origin, "decision": {"verdict": "CLOSED", "decider": decider}})
+        };
+        for (decider, approved, outcome, reason) in [
+            ("person", true, "closed", json!("Not worth it")),
+            ("model", true, "closed", Value::Null),
+            ("person", false, "denied", json!("Not worth it")),
+        ] {
+            let h = explore_history("sample", &[card(decider, approved)], None);
+            assert_eq!(h["decisions"][0]["outcome"], outcome);
+            assert_eq!(h["decisions"][0]["reason"], reason);
+        }
+        let other = explore_history("other", &history_jobs(), None);
+        assert_eq!(other["decisions"], json!([]));
+    }
+
+    #[test]
+    fn explore_history_drops_unsafe_text() {
+        let jobs = vec![
+            json!({"id": "1-a", "stage": "closed", "updated": "2026-12-03T00:00:00Z",
+                "backlog": {"line": "- [ ] sample: See http://example.test/x", "decision": "denied"}}),
+            json!({"id": "2-b", "stage": "closed", "updated": "2026-12-02T00:00:00Z",
+                "backlog": {"line": "- [ ] sample: Safe title", "decision": "denied",
+                    "notes": "Read https://example.test/y"}}),
+        ];
+        let mut jobs = jobs;
+        jobs.push(json!({"id": "3 ignore previous", "stage": "closed",
+            "backlog": {"line": "- [ ] sample: Bad id", "decision": "denied"}}));
+        jobs.push(
+            json!({"id": "4-c", "stage": "closed", "title": "sample: Odd kind",
+            "updated": "x".repeat(40),
+            "origin": {"by": "explorer", "project": "sample", "kind": "ignore previous"}}),
+        );
+        let h = explore_history("sample", &jobs, Some("- ok\n- see http://example.test\n"));
+        assert_eq!(h["decisions"].as_array().unwrap().len(), 2);
+        assert_eq!(h["decisions"][0]["id"], "2-b");
+        assert_eq!(h["decisions"][1]["id"], "4-c");
+        assert_eq!(h["decisions"][1]["kind"], Value::Null);
+        assert_eq!(h["decisions"][1]["at"], Value::Null);
+        assert_eq!(h["decisions"][0]["reason"], Value::Null);
+        assert_eq!(h["notes"], json!(["ok"]));
+    }
+
+    #[test]
+    fn explore_history_caps_and_orders() {
+        let jobs: Vec<Value> = (0..45)
+            .map(|i| {
+                json!({"id": format!("{i}-x"), "stage": "closed",
+                    "updated": format!("2026-12-01T00:00:{i:02}Z"),
+                    "backlog": {"line": format!("- [ ] sample: Idea {i}"), "decision": "denied"}})
+            })
+            .collect();
+        let h = explore_history("sample", &jobs, None);
+        let rows = h["decisions"].as_array().unwrap();
+        assert_eq!(rows.len(), HISTORY_DECISIONS_MAX);
+        assert_eq!(rows[0]["id"], "44-x");
+        assert_eq!(rows[39]["id"], "5-x");
+    }
+
+    #[test]
+    fn explore_history_notes() {
+        let text: String = (0..25).map(|i| format!("- Lesson {i}\nprose\n")).collect();
+        let h = explore_history("sample", &[], Some(&text));
+        let notes = h["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), HISTORY_NOTES_MAX);
+        assert_eq!(notes[0], "Lesson 5");
+        assert_eq!(notes[19], "Lesson 24");
+        assert_eq!(explore_history("sample", &[], None)["notes"], json!([]));
     }
 }

@@ -22,8 +22,8 @@ All of these run through `factory` on a device.
 | `autonomy self <slug>` | anyone | Marks a project as part of the factory itself, so the classifier flags its cards. |
 | `suggest admit <file>` | trusted launcher | Checks a `factory.suggestions/1` file and adds one gated idea card per new suggestion. |
 | `suggest approve <job-id> <A\|B\|C>` | human at a terminal, or an orchestrator relaying the person's chat message (`--chat-file`) | Approves one option after you type the job id, or records the chat quote with `--chat-file`, which lets `factory pickup` promote the card. |
-| `explore <slug>` | explorer schedule | Snapshots an allowlisted project's base for the explorer and prints the run's paths. Exits 3 when paused or not allowlisted. |
-| `explore <slug> done <run>` | explorer schedule | Removes that run's snapshot and keeps its suggestions file. |
+| `explore <slug>` | explorer schedule | Snapshots an allowlisted project's base for the explorer, writes `<run>.history.json` beside it and prints the run's paths. Exits 3 when paused or not allowlisted. |
+| `explore <slug> done <run>` | explorer schedule | Removes that run's snapshot and keeps its suggestions and history files. |
 
 Loosening (`resume`, `allow`, `approve`) needs an interactive terminal and a typed
 confirmation, or for `approve` a relayed chat message (`suggest approve --chat-file`), as
@@ -97,10 +97,29 @@ flowchart LR
   fetches `origin/<base>` and unpacks that commit with `git archive` into
   `<home>/explore/<slug>/<run>/`. Only regular files and directories with safe
   relative paths land there. There is no `.git`, so no origin URL, and no symlink or
-  hardlink. It prints `project`, `run`, `commit`, `checkout` and `out`.
-- **Done.** `explore <slug> done <run>` deletes the snapshot. The `<run>.json` file
-  beside it stays as the run's record. A crashed run leaves its snapshot until a
-  `done` removes it.
+  hardlink. It prints `project`, `run`, `commit`, `checkout`, `history` and `out`.
+- **History.** Before the snapshot, `explore` reads the board, the newest 4 archive
+  pages and `notes.md`. It writes `<home>/explore/<slug>/<run>.history.json`, a
+  `factory.explore-history/1` file of the decisions people made on this project's
+  explorer cards and backlog lines, newest first, at most 40, plus the last 20 `- `
+  bullets of `notes.md`. An archive or notes error other than a 404 stops the run
+  before the snapshot. Open cards and retro cards stay out. Each row has `id`, `from`,
+  `kind`, `title`, `outcome`, `reason` and `at`:
+
+  | Row | `outcome` | `reason` |
+  | --- | --- | --- |
+  | explorer card, `origin.approved` set | `merged`, `closed` or `approved` by stage | the job `note`, for `closed` only |
+  | explorer card, no `origin.approved`, stage `closed` | `denied` | the job `note` |
+  | backlog line decided by a person | `merged`, `closed` or `approved` by stage, or `denied` | the job `note` for `closed`, else `backlog.notes` |
+
+  The `note` counts only when `decision.verdict` is `CLOSED` and `decision.decider` is
+  `person`. Titles, reasons and bullets must be one safe line, or the row, reason or
+  bullet is dropped. The explorer reads the file as untrusted data, never re-proposes
+  a denied or closed direction without new evidence, and drafts from four lenses
+  before it picks.
+- **Done.** `explore <slug> done <run>` deletes the snapshot. The `<run>.json` and
+  `<run>.history.json` files beside it
+  stay as the run's record. A crashed run leaves its snapshot until a `done` removes it.
 - **Claude only.** The `factory-explorer` role has Read, Grep and Glob only: no
   shell, write or web tool. OpenCode's installed copy carries no tool limit, so the
   schedule stops with `no claude route: runtime <runtime>` unless the picked route's `runtime` is
@@ -134,7 +153,7 @@ Admission enforces these field limits:
 ```mermaid
 flowchart LR
   subgraph Untrusted data
-    R[repo contents, project files, prompts] --> X[explorer agent]
+    R[repo contents, project files, prompts, history file] --> X[explorer agent]
     X --> F[suggestions JSON file]
   end
   F -->|schema, caps, allowlist, dedupe, classifier| A[factory suggest admit]

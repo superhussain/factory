@@ -339,6 +339,10 @@ fn explorer_role_and_schedule() {
         "\ntools: Read, Grep, Glob\n",
     );
     has(&role_text("factory-explorer.md"), r#"{"none": true}"#);
+    all(
+        &role_text("factory-explorer.md"),
+        &["history", "unconventional", "denied"],
+    );
     let schedule = skill("schedules/explore.md");
     all(
         &schedule,
@@ -350,6 +354,7 @@ fn explorer_role_and_schedule() {
             "no claude route: runtime <runtime>",
             "If `runtime` is not `claude`",
             "factory-explorer",
+            "history",
         ],
     );
     let approve: Vec<&str> = schedule
