@@ -88,7 +88,7 @@ Route `#/retros`, key `R`.
 
 ![Findings over time on Retros](screenshots/retros-findings.png)
 
-- Retro runs are listed below the flags.
+- A section nav on the left jumps to Pacing, Cost per merged PR, Findings over time, Retro runs or Red flags. Each section heading folds its section, and the browser remembers the fold. Red flags sits last and shows its open count beside the heading.
 
 ## Jump to job
 
