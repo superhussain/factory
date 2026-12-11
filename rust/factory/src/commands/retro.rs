@@ -57,11 +57,23 @@ const RETRO_INJECTED: &[&str] = &[
     "Your Claude usage limit has reset",
     "This session is being continued from a previous conversation",
 ];
-const RETRO_ENV_NOISE: &[(&str, &str)] = &[
-    ("winsize_crash", "undefined method `winsize'"),
-    ("command_not_found", "command not found: "),
-    ("zsh_no_matches", "no matches found: "),
-    ("node_crash", "Node.js v"),
+static RETRO_ENV_NOISE: [(&str, Pattern); 4] = [
+    (
+        "winsize_crash",
+        Pattern::new(
+            r"^\S+\.rb:\d+:in [^\n]*undefined method [`']winsize'",
+            Flags::M,
+        ),
+    ),
+    (
+        "command_not_found",
+        Pattern::new(r"^(?:zsh|\(eval\))(?::\d+)?: command not found: ", Flags::M),
+    ),
+    (
+        "zsh_no_matches",
+        Pattern::new(r"^(?:zsh|\(eval\))(?::\d+)?: no matches found: ", Flags::M),
+    ),
+    ("node_crash", Pattern::new(r"^Node\.js v\d", Flags::M)),
 ];
 pub(crate) static RETRO_POLLS: [(&str, Pattern); 3] = [
     (
@@ -750,8 +762,10 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
     let (mut denials, mut blocked_sleep, mut denial_patterns) = (0i64, 0i64, Map::new());
     let mut noise = [0i64; 4];
     for (i, (name, inp, text, is_error)) in results.iter().enumerate() {
-        for (n, (_, needle)) in RETRO_ENV_NOISE.iter().enumerate() {
-            noise[n] += i64::from(text.contains(needle));
+        if name == "Bash" {
+            for (n, (_, p)) in RETRO_ENV_NOISE.iter().enumerate() {
+                noise[n] += i64::from(p.search(text).is_some());
+            }
         }
         if !is_error {
             continue;
@@ -925,7 +939,7 @@ fn rows_in(root: &Path, host: &str, home: &str, cutoff: f64) -> Vec<Value> {
                 for (key, _) in RETRO_TOKENS {
                     add(&mut t["tokens"], key, &d["tokens"][key]);
                 }
-                for (key, _) in RETRO_ENV_NOISE {
+                for (key, _) in RETRO_ENV_NOISE.iter() {
                     add(&mut row["env_noise"], key, &d["env_noise"][key]);
                 }
             }
@@ -4502,6 +4516,10 @@ mod tests {
             ("RETRO_POLLS[0]", &RETRO_POLLS[0].1),
             ("RETRO_POLLS[1]", &RETRO_POLLS[1].1),
             ("RETRO_POLLS[2]", &RETRO_POLLS[2].1),
+            ("RETRO_ENV_NOISE[0]", &RETRO_ENV_NOISE[0].1),
+            ("RETRO_ENV_NOISE[1]", &RETRO_ENV_NOISE[1].1),
+            ("RETRO_ENV_NOISE[2]", &RETRO_ENV_NOISE[2].1),
+            ("RETRO_ENV_NOISE[3]", &RETRO_ENV_NOISE[3].1),
             ("HOST_NAME", &HOST_NAME),
             ("RUN_TAG", &RUN_TAG),
             ("SIGNATURE", &SIGNATURE),
