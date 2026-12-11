@@ -3094,9 +3094,12 @@ async function capture(outdir, referencePath) {
     // Submitting the needs-human ask: the after side clears the board's needs, the before side keeps it.
     needsHumanBoard = true;
     try {
-      await view("needs-human-answered-390", 390, 844, "light", async (page) => {
+      // Reset before a fresh load, so the board the page reads holds no row from the other side.
+      const answerNeedsHuman = async (page) => {
         needsHumanAnswers = null;
         needsHumanRow = null;
+        await page.reload({ waitUntil: "networkidle0" });
+        await page.waitForSelector(".card");
         await page.evaluate(() => {
           location.hash = "#005-needs-human/needs";
         });
@@ -3104,26 +3107,15 @@ async function capture(outdir, referencePath) {
         await page.click("#needs-form fieldset.ask input");
         await page.click("#ask-submit");
         await page.waitForFunction(
-          () => /Saved to answers\.md/.test(document.getElementById("ask-status")?.textContent),
+          () =>
+            document.getElementById("ask-status")?.textContent ===
+            "Saved to answers.md. This job is no longer waiting on you.",
           { timeout: 30000 },
         );
         return clipOf(page, "#needs-form");
-      });
-      await view("needs-human-answered-1280", 1280, 900, "light", async (page) => {
-        needsHumanAnswers = null;
-        needsHumanRow = null;
-        await page.evaluate(() => {
-          location.hash = "#005-needs-human/needs";
-        });
-        await page.waitForSelector("#needs-form fieldset.ask input", { timeout: 30000 });
-        await page.click("#needs-form fieldset.ask input");
-        await page.click("#ask-submit");
-        await page.waitForFunction(
-          () => /Saved to answers\.md/.test(document.getElementById("ask-status")?.textContent),
-          { timeout: 30000 },
-        );
-        return clipOf(page, "#needs-form");
-      });
+      };
+      await view("needs-human-answered-390", 390, 844, "light", answerNeedsHuman);
+      await view("needs-human-answered-1280", 1280, 900, "light", answerNeedsHuman);
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>

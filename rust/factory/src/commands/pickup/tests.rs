@@ -6468,6 +6468,19 @@ mod backpressure_test {
     }
 
     #[test]
+    fn test_answered_needs_human_does_not_count() {
+        let fx = setup();
+        let mut jobs = waiting_jobs(4, "alpha");
+        jobs.push(
+            json!({"id": "206-answered", "stage": "needs-human", "project": "alpha",
+                         "note": crate::shared::board::ANSWERED_NOTE}),
+        );
+        board(&fx, jobs);
+        let lines = dry(&fx);
+        assert!(lines[0].starts_with("would launch 120-add-csv-export alpha on primary: "));
+    }
+
+    #[test]
     fn test_view_threshold() {
         let fx = setup();
         board(&fx, waiting_jobs(4, "alpha"));
