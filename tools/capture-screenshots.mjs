@@ -4,7 +4,7 @@
 // theme, and no reference page. Never part of CI: run manually with
 // `node tools/capture-screenshots.mjs` to rewrite docs/screenshots/{board,idea-entry,
 // project-settings,inbox,notifications,retros-red-flags,retros-red-flags-phone,retros-spend,
-// retros-spend-phone,retros-findings,retros-findings-phone,settings-notifications,settings-display,
+// retros-spend-phone,retros-findings,retros-findings-phone,retros-findings-30-phone,settings-notifications,settings-display,
 // settings-hosts,settings-pipeline,board-phone,board-needs-you-phone,idea-attachment}.png.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
@@ -189,6 +189,12 @@ const RETROS = [
     ["reviewer-rules", 4, 5000, "Reviewers flag the same style nit"],
   ]),
 ];
+const RETROS_30 = Array.from({ length: 30 }, (_, i) => {
+  const n = String(30 - i).padStart(2, "0");
+  return retroRun(`202611${n}T090000Z-r${30 - i}`, "2026-11-01", "2026-11-07", 3, 0, [
+    ["tool-economy", 10 + i, 250, "Shell alias fails outside a terminal"],
+  ]);
+});
 
 // GET answers for routes a fresh local Worker has no data for.
 const STUBS = {
@@ -478,9 +484,10 @@ async function capture() {
         },
         viewport,
       );
-    for (const [name, viewport] of [
-      ["retros-findings", undefined],
-      ["retros-findings-phone", { width: 390, height: 844 }],
+    for (const [name, viewport, retros] of [
+      ["retros-findings", undefined, RETROS],
+      ["retros-findings-phone", { width: 390, height: 844 }, RETROS],
+      ["retros-findings-30-phone", { width: 390, height: 844 }, RETROS_30],
     ])
       await view(
         name,
@@ -495,7 +502,7 @@ async function capture() {
           );
         },
         viewport,
-        { "/api/retros": RETROS },
+        { "/api/retros": retros },
       );
     for (const section of ["notifications", "display"])
       await view(`settings-${section}`, async (page) => {
