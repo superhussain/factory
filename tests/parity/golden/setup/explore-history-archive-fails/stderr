@@ -1,0 +1,1 @@
+GET {api}/api/board/archive?page=1 returned 500: boom

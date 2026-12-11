@@ -5,7 +5,7 @@
 // `node tools/capture-screenshots.mjs` to rewrite docs/screenshots/{board,idea-entry,
 // project-settings,inbox,notifications,retros-red-flags,retros-red-flags-phone,retros-spend,
 // retros-spend-phone,settings-notifications,settings-display,settings-hosts,settings-pipeline,board-phone,
-// idea-attachment}.png.
+// board-needs-you-phone,idea-attachment}.png.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { prepareAssets } from "./assets.mjs";
@@ -459,6 +459,17 @@ async function capture() {
       await page.waitForSelector('#pipeline-pickup-hosts input[value="lab-linux"]');
     });
     await view("board-phone", async () => {}, { width: 390, height: 844 });
+    await view(
+      "board-needs-you-phone",
+      async (page) => {
+        await page.evaluate(() =>
+          document
+            .querySelector('.column-toggle[data-stage="needs-you"]')
+            .scrollIntoView({ block: "start" }),
+        );
+      },
+      { width: 390, height: 844 },
+    );
     const brief = persistDir + "brief.pdf";
     await writeFile(brief, "%PDF-1.4\n%%EOF\n");
     await view("idea-attachment", async (page) => {

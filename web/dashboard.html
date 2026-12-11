@@ -692,6 +692,11 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .chip.CHANGES { background: var(--changes-bg); color: var(--changes-fg); font-weight: 600; }
   .chip.SKIPPED { background: transparent; color: var(--pending-fg); outline: 1px dashed var(--pending-fg); outline-offset: -1px; }
   .chip.unverified { background: transparent; color: var(--changes-fg); outline: 1px solid var(--changes-fg); outline-offset: -1px; }
+  .chip.stage-steps { display: inline-flex; align-items: center; gap: 5px; }
+  .chip.stage-steps .steps { display: inline-flex; gap: 2px; }
+  .chip.stage-steps i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--pending-fg); }
+  .chip.stage-steps i.done { background: var(--pending-fg); }
+  .chip.stage-steps i.here { background: var(--alert); box-shadow: none; }
 
   .detail {
     position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--drawer-w, 760px), 100%);
@@ -2566,6 +2571,16 @@ function duplicateOf(j) {
   return j.stage === 'idea' && typeof id === 'string' && id !== j.id ? id : null;
 }
 
+// A needs-you card's stage chip: five dots for the pipeline with the paused stage filled, or the plain chip for a stage outside it.
+const NEEDS_STEPS = ['spec', 'build', 'review', 'approve', 'pr-open'];
+function stageSteps(stage) {
+  const at = NEEDS_STEPS.indexOf(stage);
+  if (at < 0) return '<span class="chip">' + esc(stage) + '</span>';
+  const dots = NEEDS_STEPS.map((_, i) => '<i class="' + (i < at ? 'done' : i === at ? 'here' : 'todo') + '"></i>').join('');
+  return '<span class="chip stage-steps" title="' + esc('Paused at ' + stage + ', step ' + (at + 1) + ' of ' + NEEDS_STEPS.length) + '">' +
+    '<span class="steps" aria-hidden="true">' + dots + '</span>' + esc(stage) + '</span>';
+}
+
 // The link and the actions trigger sit beside the button, not inside it, so a click on them never reaches the card handler.
 // Each on-board ref and rider also gets a visually hidden stand-in link after the actions trigger, named for this card, so Tab reaches it.
 // A needs-you card shows its real stage and the ask, which is needs when set and the note otherwise. A rider's batch note is left out, and a rider with no ask says it waits on its lead, which its ref row names.
@@ -2581,7 +2596,7 @@ function card(j, inNeeds, archived = false) {
   const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
-    (inNeeds ? '<span class="chip">' + esc(j.stage) + '</span>' : '') +
+    (inNeeds ? stageSteps(j.stage) : '') +
     (j.stage === 'pr-open' && j.draft === true ? '<span class="chip draft" title="Draft PR, not meant to merge yet. It skips Needs you until its draft flag is cleared.">Draft</span>' : '') +
     (j.paused?.at ? '<span class="chip">Paused</span>' : '') +
     (j.close?.at && !TERMINAL.includes(j.stage) ? '<span class="chip">Closing</span>' : '') +
