@@ -300,6 +300,19 @@ test("inbox page", { timeout: 180000 }, async (t) => {
         ["4", "Backlog decision", "Cache the sample report"],
         ["5", "Backlog decision", "Trim the export columns"],
       ]);
+      const icons = await page.$$eval("#inbox-list .inbox-item", (items) =>
+        items.map((item) => {
+          const icon = item.querySelector(".inbox-kind svg.inbox-icon");
+          return [icon.dataset.kind, icon.getAttribute("aria-hidden")];
+        }),
+      );
+      assert.deepEqual(icons, [
+        ["ask", "true"],
+        ["pr", "true"],
+        ["human", "true"],
+        ["backlog", "true"],
+        ["backlog", "true"],
+      ]);
       const metas = await page.$$eval("#inbox-list .inbox-meta", (els) =>
         els.map((el) => el.textContent),
       );

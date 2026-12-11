@@ -39,7 +39,7 @@ const stepper = (page, id) =>
       .map((n) => n.textContent)
       .join(""),
     sr: chip.querySelector(".sr-only").textContent,
-    title: chip.title,
+    title: chip.hasAttribute("title"),
   }));
 
 test("stage steps", { timeout: 120000 }, async () => {
@@ -64,14 +64,14 @@ test("stage steps", { timeout: 120000 }, async () => {
       hidden: "true",
       visible: "build",
       sr: ", step 2 of 5",
-      title: "Paused at build, step 2 of 5",
+      title: false,
     });
     assert.deepEqual(await stepper(page, "042-sample-export"), {
       dots: ["done", "done", "done", "done", "here"],
       hidden: "true",
       visible: "pr-open",
       sr: ", step 5 of 5",
-      title: "Paused at pr-open, step 5 of 5",
+      title: false,
     });
     assert.equal(
       await page.$eval(
