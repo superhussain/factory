@@ -39,9 +39,9 @@ const WEEKS = [
 const LOADED = "All projects, last 8 weeks, by the UTC Monday each job finished.";
 const LABELS = ["Sep 28", "Oct 5", "12", "19", "26", "Nov 2", "9", "16"];
 
-// Every Pacing SVG scales by width only, its labels compute 12px, and (on a phone) no two
-// labels in one chart overlap.
-async function assertLabels(page, phone) {
+// Every Pacing SVG scales by width only, its labels compute 12px, and no two labels in one
+// chart overlap.
+async function assertLabels(page) {
   const charts = await page.$$eval("svg.pacing-svg", (svgs) =>
     svgs.map((svg) => ({
       viewBox: svg.getAttribute("viewBox"),
@@ -67,7 +67,6 @@ async function assertLabels(page, phone) {
       chart.labels.map((label) => label.size),
       LABELS.map(() => "12px"),
     );
-    if (!phone) continue;
     const boxes = chart.labels.toSorted((a, b) => a.left - b.left);
     for (let i = 1; i < boxes.length; i++)
       assert.ok(
@@ -76,6 +75,45 @@ async function assertLabels(page, phone) {
       );
   }
 }
+
+// Shown value labels in one chart never intersect, and the current week's value always shows.
+async function assertValues(page) {
+  const charts = await page.$$eval("svg.pacing-svg", (svgs) =>
+    svgs.map((svg) =>
+      [...svg.querySelectorAll("text.pacing-value")].map((text) => {
+        const box = text.getBoundingClientRect();
+        return {
+          text: text.textContent,
+          thinned: text.classList.contains("is-thinned"),
+          left: box.left,
+          right: box.right,
+          top: box.top,
+          bottom: box.bottom,
+        };
+      }),
+    ),
+  );
+  for (const values of charts) {
+    if (!values.length) continue;
+    assert.equal(values.at(-1).thinned, false, `${values.at(-1).text} is hidden`);
+    const shown = values.filter((value) => !value.thinned);
+    for (let i = 0; i < shown.length; i++)
+      for (let j = i + 1; j < shown.length; j++) {
+        const [a, b] = [shown[i], shown[j]];
+        assert.ok(
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+          `${a.text} overlaps ${b.text}`,
+        );
+      }
+  }
+}
+
+const fitted = (page) =>
+  page.waitForFunction(() =>
+    [...document.querySelectorAll("svg.pacing-svg")].every(
+      (svg) => svg.dataset.fitWidth === String(Math.round(svg.getBoundingClientRect().width)),
+    ),
+  );
 
 async function withSpend(viewport, run) {
   await prepareAssets();
@@ -130,6 +168,7 @@ test(
   async () => {
     await withSpend({ width: 1440, height: 900 }, async ({ page, answer, open }) => {
       await open("All projects");
+      await fitted(page);
       const shown = await page.$eval("#pacing", (section) => ({
         previous: section.previousElementSibling?.id ?? null,
         next: section.nextElementSibling.id,
@@ -177,6 +216,17 @@ test(
         JSON.stringify(boxes),
       );
       assert.ok(boxes[2].top > boxes[0].top, JSON.stringify(boxes));
+      const gridWidth = await page.$eval(
+        "#pacing-charts",
+        (grid) => grid.getBoundingClientRect().width,
+      );
+      assert.equal(Math.round(boxes[2].width), Math.round(gridWidth));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = "1000px"));
+      const wide = await page.$$eval("#pacing-charts svg", (svgs) =>
+        svgs.map((svg) => svg.getBoundingClientRect().top),
+      );
+      assert.equal(new Set(wide).size, 1, JSON.stringify(wide));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = ""));
 
       const bars = await page.$eval("#pacing-merged-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,
@@ -214,6 +264,7 @@ test(
         ]),
         segments: figure.querySelectorAll("line.pacing-line").length,
         values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(cost.caption, "Tokens per merged PR");
       assert.equal(
@@ -227,7 +278,8 @@ test(
       ]);
       assert.equal(cost.segments, 5);
       assert.deepEqual(cost.values, ["350k", "350k", "350k", "320k", "300k", "300k", "400k"]);
-      await assertLabels(page, false);
+      assert.equal(cost.note, "Week of 2026-11-16: 400,000 tokens per merged PR");
+      await assertLabels(page);
 
       const cycle = await page.$eval("#pacing-cycle-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,
@@ -238,6 +290,7 @@ test(
         ]),
         segments: figure.querySelectorAll("line.pacing-line").length,
         values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(cycle.caption, "Median cycle time");
       assert.equal(
@@ -251,6 +304,11 @@ test(
       ]);
       assert.equal(cycle.segments, 3);
       assert.deepEqual(cycle.values, ["5.0 h", "6.0 h", "7.0 h", "8.0 h", "5.5 h", "2.1 d"]);
+      assert.equal(cycle.note, "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs");
+      assert.equal(
+        await page.$$eval("#pacing-merged-chart p.pacing-chart-note", (notes) => notes.length),
+        0,
+      );
       assert.deepEqual(
         await page.$$eval("#pacing-charts > *", (charts) => charts.map((c) => c.id)),
         ["pacing-merged-chart", "pacing-cost-chart", "pacing-cycle-chart"],
@@ -261,9 +319,11 @@ test(
       const unrecorded = await page.$eval("#pacing-cycle-chart", (figure) => ({
         points: figure.querySelectorAll("circle.pacing-point").length,
         label: figure.querySelector("svg").getAttribute("aria-label"),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(unrecorded.points, 0);
       assert.equal(unrecorded.label.match(/none recorded/g).length, 8);
+      assert.equal(unrecorded.note, "Week of 2026-11-16: none recorded");
 
       answer.rows = [ROWS[0], ROWS[1]];
       await open("All projects");
@@ -303,8 +363,55 @@ test(
 test("the pacing section fits a phone without sideways scroll", { timeout: 120000 }, async () => {
   await withSpend({ width: 390, height: 844 }, async ({ page, open }) => {
     await open("All projects");
+    await fitted(page);
     const fits = await page.$eval("#pacing", (s) => s.scrollWidth <= s.clientWidth);
     assert.equal(fits, true);
-    await assertLabels(page, true);
+    await assertLabels(page);
+    await assertValues(page);
+  });
+});
+
+const firstLabels = (page) =>
+  page.$$eval("text.pacing-label.is-first", (texts) =>
+    texts.map((text) => ({
+      edge: text.classList.contains("is-edge"),
+      anchor: getComputedStyle(text).textAnchor,
+    })),
+  );
+
+test("pacing week labels and values do not overlap at 900 px", { timeout: 120000 }, async () => {
+  await withSpend({ width: 900, height: 900 }, async ({ page, open }) => {
+    await open("All projects");
+    await fitted(page);
+    await assertLabels(page);
+    await assertValues(page);
+    const first = await firstLabels(page);
+    assert.equal(first.length, 3);
+    assert.deepEqual(
+      first,
+      first.map(() => ({ edge: false, anchor: "middle" })),
+    );
+  });
+});
+
+test("pacing fits a 200 px chart", { timeout: 120000 }, async () => {
+  await withSpend({ width: 390, height: 844 }, async ({ page, open }) => {
+    await open("All projects");
+    await page.evaluate(() => {
+      document.getElementById("pacing-charts").style.width = "200px";
+    });
+    await fitted(page);
+    await assertValues(page);
+    const thinned = await page.$$eval(
+      "#pacing-cycle-chart text.pacing-value.is-thinned",
+      (texts) => texts.length,
+    );
+    assert.ok(thinned >= 1, `thinned ${thinned}`);
+    const first = await firstLabels(page);
+    assert.equal(first.length, 3);
+    assert.ok(
+      first.every((label) => label.edge),
+      JSON.stringify(first),
+    );
   });
 });

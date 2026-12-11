@@ -1093,7 +1093,10 @@ async function browserTest(url) {
           "- [x] sample: Third synthetic item (004-third-synthetic-item)",
         ),
     );
-    assert.equal(await page.$eval("#column-cards-backlog .empty", (e) => e.textContent), "none");
+    assert.equal(
+      await page.$eval("#column-cards-backlog .empty", (e) => e.textContent),
+      "Nothing here",
+    );
     assert.deepEqual(dialogs, []);
     console.log(
       "PASS backlog browser deny: closed jobs with trimmed notes and without notes, lines checked off, last deny closes the drawer",

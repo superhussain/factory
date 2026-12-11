@@ -228,9 +228,11 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-pace.is-above { background: var(--pass-bg); color: var(--pass-fg); }
   .pacing-pace.is-below { background: var(--changes-bg); color: var(--changes-fg); }
   .pacing-pace.is-at { background: var(--accent-soft); color: var(--accent); }
-  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
+  .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 16px; container: pacing-charts / inline-size; }
+  @container pacing-charts (656px <= width < 992px) { .pacing-chart:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .pacing-chart-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
   .pacing-svg { display: block; width: 100%; height: 150px; overflow: visible; }
   .pacing-bar { fill: var(--accent); opacity: .45; }
   .pacing-bar.is-current { opacity: 1; }
@@ -239,13 +241,16 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
   .pacing-value { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
-  .pacing-label.is-first { text-anchor: start; } /* first label starts at the chart edge so it clears the second on phones */
+  .pacing-label.is-edge { text-anchor: start; } /* set by pacingFit only when a centred first label would clip or touch the second */
+  .pacing-value.is-thinned { visibility: hidden; }
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
-  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
-  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
+  .settings-page .retro-trend-run:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
   .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
   .retro-trend-seg { display: block; flex: none; }
@@ -260,6 +265,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-cat-information-access { background: var(--ref-fg); }
   .retro-cat-permissions { background: var(--alert); }
   #spend { container: spend / inline-size; }
+  .spend-expected { margin-bottom: 4px; }
+  .spend-expected-bar { height: 6px; max-width: 320px; margin: 0 0 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .spend-expected-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
   @container spend (max-width: 640px) {
     #spend thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -305,6 +313,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   #inbox-list { list-style: none; margin: 0; padding: 0; }
   .inbox-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .inbox-kind { font-size: 11px; font-weight: 600; }
+  .inbox-kind .inbox-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
@@ -470,6 +479,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .hosts-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
   .host-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; container-type: inline-size; }
   .host-card h4 { display: inline; margin: 0 8px 0 0; }
+  .host-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--muted); }
+  .host-dot.is-online { background: var(--ok); }
   .host-id { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .host-badge { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .host-seen, .host-card p { font-size: 12px; color: var(--muted); margin: 6px 0; }
@@ -2654,7 +2665,7 @@ function stageSteps(stage) {
   const at = NEEDS_STEPS.indexOf(stage);
   if (at < 0) return '<span class="chip">' + esc(stage) + '</span>';
   const dots = NEEDS_STEPS.map((_, i) => '<i class="' + (i < at ? 'done' : i === at ? 'here' : 'todo') + '"></i>').join('');
-  return '<span class="chip stage-steps" title="' + esc('Paused at ' + stage + ', step ' + (at + 1) + ' of ' + NEEDS_STEPS.length) + '">' +
+  return '<span class="chip stage-steps">' +
     '<span class="steps" aria-hidden="true">' + dots + '</span>' + esc(stage) +
     '<span class="sr-only">, step ' + (at + 1) + ' of ' + NEEDS_STEPS.length + '</span></span>';
 }
@@ -4197,7 +4208,12 @@ function renderSpend() {
     if (!expected) return [cell('h4', slug), wrap];
     const line = cell('p', 'This week: ' + num(expected.tokens) + ' of ' + num(expected.weekly_tokens) + ' expected tokens (' + expected.percent + '%).');
     line.className = 'muted spend-expected';
-    return [cell('h4', slug), line, wrap];
+    const bar = document.createElement('div'), fill = document.createElement('span');
+    bar.className = 'spend-expected-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    fill.style.width = Math.min(100, Math.max(0, expected.percent)) + '%';
+    bar.append(fill);
+    return [cell('h4', slug), line, bar, wrap];
   }));
   renderPacing();
 }
@@ -4265,7 +4281,7 @@ function pacingBarChart(weeks) {
     const slot = 8 + i * 38, height = w.merged / max * 104;
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : slot + 19), y: 138 });
+    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(slot + 19), 'data-x': pacingX(slot + 19), y: 138 });
     title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
@@ -4286,7 +4302,7 @@ function pacingLineChart(weeks, chart) {
   figure.id = chart.id;
   caption.textContent = chart.caption;
   const points = weeks.map((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(cx), 'data-x': pacingX(cx), y: 138 });
     label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
     return w[chart.key] === null ? null : { w, cx, cy: 120 - w[chart.key] / max * 104 };
@@ -4303,9 +4319,35 @@ function pacingLineChart(weeks, chart) {
     point.append(title);
     svg.append(point, value);
   }
-  figure.append(caption, svg);
+  const latest = weeks[7], note = document.createElement('p');
+  note.className = 'pacing-chart-note';
+  note.textContent = latest[chart.key] === null ? 'Week of ' + latest.week + ': ' + chart.none : chart.title(latest);
+  figure.append(caption, svg, note);
   return figure;
 }
+
+// Fit one Pacing chart to its drawn width. The first week label is centred under its bar and moves to the
+// chart edge only when centred it would clip or touch the second label. A value label that would touch the
+// next kept value to its right is hidden, so the current week's value always shows.
+function pacingFit(svg) {
+  const [first, second] = svg.querySelectorAll('text.pacing-label');
+  first.classList.remove('is-edge');
+  first.setAttribute('x', first.dataset.x);
+  const a = first.getBBox();
+  if (a.x < 0 || a.x + a.width > second.getBBox().x) {
+    first.classList.add('is-edge');
+    first.setAttribute('x', '0');
+  }
+  let kept = null;
+  for (const value of [...svg.querySelectorAll('text.pacing-value')].reverse()) {
+    value.classList.remove('is-thinned');
+    const b = value.getBBox();
+    if (kept && b.x + b.width + 2 > kept.x && b.y < kept.y + kept.height && kept.y < b.y + b.height) value.classList.add('is-thinned');
+    else kept = b;
+  }
+  svg.dataset.fitWidth = String(Math.round(svg.getBoundingClientRect().width));
+}
+let pacingObserver;
 
 function renderPacing() {
   const rows = spend ?? [];
@@ -4348,6 +4390,9 @@ function renderPacing() {
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
     title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
+  pacingObserver ??= new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
+  pacingObserver.disconnect();
+  for (const svg of $('pacing-charts').querySelectorAll('svg.pacing-svg')) pacingObserver.observe(svg);
 }
 
 const RETRO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -4414,6 +4459,7 @@ function renderRetroTrend() {
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
+  bars.style.minWidth = (runs.length * 26 - 2) + 'px';
   bars.setAttribute('aria-label', 'Retro runs, oldest first');
   bars.append(...runs.map((run, i) => {
     const { total, tokens } = totals[i], li = document.createElement('li');
@@ -4444,7 +4490,10 @@ function renderRetroTrend() {
     }
     return li;
   }));
-  chart.replaceChildren(legend, bars);
+  const scroll = el('div', 'retro-trend-scroll');
+  scroll.append(bars);
+  chart.replaceChildren(legend, scroll);
+  scroll.scrollLeft = scroll.scrollWidth;
   retroTrendDrawn = drawn;
 }
 
@@ -4583,6 +4632,16 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
+// Kind icons for four Inbox kinds, drawn on a 16 unit grid in the chip's text color.
+const INBOX_ICON_PATHS = {
+  ask: '<circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.5 1.8c-.5.2-.7.6-.7 1.1v.3M8 11.5v.01"/>',
+  pr: '<path d="M8 13V3M4 7l4-4 4 4"/>',
+  human: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/>',
+  backlog: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+};
+const inboxIcon = (kind) => INBOX_ICON_PATHS[kind]
+  ? '<svg class="inbox-icon" data-kind="' + kind + '" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' + INBOX_ICON_PATHS[kind] + '</svg>'
+  : '';
 const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', flag: 'Red flag', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
@@ -4773,7 +4832,7 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
+      '<div><span class="chip inbox-kind">' + inboxIcon(kind) + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
       '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
@@ -6006,6 +6065,7 @@ function hostCard(h) {
   };
   const li = make('li', {className:'host-card'});
   li.dataset.id = h.id;
+  if (h.state !== 'retired') li.append(make('span', {className:'host-dot ' + (h.status && !h.offline ? 'is-online' : 'is-offline'), ariaHidden:'true'}));
   li.append(make('h4', {textContent:h.label}), make('code', {className:'host-id', textContent:h.id}), make('span', {className:'host-badge', textContent:HOST_STATES[h.state] ?? h.state}));
   if (h.max_inflight === 0 && h.state !== 'retired') li.append(make('span', {className:'host-badge', textContent:'Paused'}));
   if (h.state !== 'retired')
@@ -6308,7 +6368,7 @@ function renderBoard() {
       ' column" aria-expanded="' + !collapsed[i] + '" aria-controls="column-cards-' + s + '"><span>' + label + '</span><span>' + count +
       '</span><span aria-hidden="true">' + (collapsed[i] ? '+' : '−') + '</span></button>' + (collapsed[i] ? '' : more) +
       '</h2><div class="cards" id="column-cards-' + s + '"' + (collapsed[i] ? ' hidden' : '') + '>' +
-      (list.length ? list.map((j, k) => s === 'backlog' ? backlogCard(j, k === 0) : card(j, s === 'needs-you')).join('') : '<div class="empty">none</div>') +
+      (list.length ? list.map((j, k) => s === 'backlog' ? backlogCard(j, k === 0) : card(j, s === 'needs-you')).join('') : '<div class="empty">Nothing here</div>') +
       (TERMINAL.includes(s) ? archiveSection(s) : '') + '</div></section>';
   }).join('');
   if (focusRaw !== undefined) focusBacklogControl(focusRaw);
