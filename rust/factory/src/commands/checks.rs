@@ -1787,6 +1787,17 @@ fn pr_merge_run(
     let field = |key: &str| printable_line(&str_or_empty(view.get(key)), 255);
     let (mergeable, status) = (field("mergeable"), field("mergeStateStatus"));
     let state = field("state");
+    if let Some(c) = checked
+        .filter(|c| state == "MERGED" && field("baseRefName") == base && *c == field("headRefOid"))
+    {
+        return pr_status(
+            out,
+            number,
+            "merged",
+            format!("head {}; already merged", &c[..12]),
+            0,
+        );
+    }
     if state != "OPEN" {
         return Err(fail(format!("{pr} is {state}, not OPEN"), 4));
     }
@@ -1859,16 +1870,18 @@ fn pr_merge_run(
             stderr,
             ..
         }) => {
-            // gh merges on GitHub before it deletes the local branch, so a checked-out branch
-            // fails only that last step. Read the PR again to tell that from a refused merge.
-            if stderr.contains("failed to delete local branch") {
-                let merged = loads(&gh_answer(h.gh(&args), "gh api graphql")?)
-                    .ok()
-                    .is_some_and(|v| v.get("state").and_then(Value::as_str) == Some("MERGED"));
-                if merged {
-                    let detail = format!("head {}; local branch left for cleanup", &sha[..12]);
-                    return done(out, "merged", detail, 0);
-                }
+            // gh merges on GitHub before its local branch steps, which fail on a detached HEAD
+            // or a checked-out branch, so read the PR again.
+            let merged = gh_answer(h.gh(&args), "gh api graphql")
+                .ok()
+                .and_then(|s| loads(&s).ok())
+                .is_some_and(|v| {
+                    v.get("state").and_then(Value::as_str) == Some("MERGED")
+                        && v.get("headRefOid").and_then(Value::as_str) == Some(sha.as_str())
+                });
+            if merged {
+                let detail = format!("head {}; local branch left for cleanup", &sha[..12]);
+                return done(out, "merged", detail, 0);
             }
             let first = printable_line(stderr.lines().next().unwrap_or(""), 500);
             let detail = if first.is_empty() {
@@ -4041,6 +4054,55 @@ mod tests {
     }
 
     #[test]
+    fn merge_detached_head_merged() {
+        let merged = with(mergeability("MERGEABLE", "CLEAN"), "state", "MERGED".into());
+        let mut fake = merge_fake(
+            vec![mergeability("MERGEABLE", "CLEAN"), merged],
+            reply(
+                1,
+                "",
+                "could not determine current branch: failed to run git: not on any branch\n",
+            ),
+        );
+        let detail = "head a1a1a1a1a1a1; local branch left for cleanup";
+        assert_eq!(run_merge(&mut fake), got(0, &line("merged", detail), ""));
+        assert_eq!((fake.count("graphql"), merges(&fake)), (2, 1));
+    }
+
+    #[test]
+    fn merge_failed_merged_other_head_refuses() {
+        let merged = with(mergeability("MERGEABLE", "CLEAN"), "state", "MERGED".into());
+        let mut fake = merge_fake(
+            vec![
+                mergeability("MERGEABLE", "CLEAN"),
+                with(merged, "headRefOid", MOVED_HEAD.into()),
+            ],
+            reply(1, "", LOCAL_BRANCH),
+        );
+        let detail =
+            "failed to delete local branch factory/2590-x: cannot delete branch used by worktree";
+        assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+        assert_eq!(fake.count("graphql"), 2);
+    }
+
+    #[test]
+    fn merge_failed_reread_fails_refuses() {
+        let mut fake = Fake::default()
+            .on(
+                &["api", "graphql", "-f", PR_MERGE_QUERY],
+                vec![
+                    ok(&mergeability("MERGEABLE", "CLEAN").to_string()),
+                    timeout(),
+                ],
+            )
+            .on(&["pr", "merge"], vec![reply(1, "", LOCAL_BRANCH)]);
+        let detail =
+            "failed to delete local branch factory/2590-x: cannot delete branch used by worktree";
+        assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+        assert_eq!(fake.count("graphql"), 2);
+    }
+
+    #[test]
     fn merge_refused_without_stderr_names_exit_code() {
         let mut fake = merge_fake(vec![mergeability("MERGEABLE", "CLEAN")], reply(1, "", ""));
         let detail = "gh pr merge exited 1";
@@ -4116,14 +4178,38 @@ mod tests {
 
     #[test]
     fn merge_not_open_exits_4() {
+        let merged = with(mergeability("UNKNOWN", "UNKNOWN"), "state", "MERGED".into());
+        for (read, state) in [
+            (
+                with(mergeability("UNKNOWN", "UNKNOWN"), "state", "CLOSED".into()),
+                "CLOSED",
+            ),
+            (
+                with(merged.clone(), "headRefOid", MOVED_HEAD.into()),
+                "MERGED",
+            ),
+            (
+                with(merged, "baseRefName", "factory/041-parent".into()),
+                "MERGED",
+            ),
+        ] {
+            let mut fake = merge_fake(vec![read], ok(""));
+            let err = format!("{PR} is {state}, not OPEN\n");
+            assert_eq!(run_merge(&mut fake), got(4, "", &err));
+            assert_eq!(
+                (fake.count("graphql"), fake.now, merges(&fake)),
+                (1, 0.0, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn merge_already_merged_reports_merged() {
         let read = with(mergeability("UNKNOWN", "UNKNOWN"), "state", "MERGED".into());
         let mut fake = merge_fake(vec![read], ok(""));
-        let err = format!("{PR} is MERGED, not OPEN\n");
-        assert_eq!(run_merge(&mut fake), got(4, "", &err));
-        assert_eq!(
-            (fake.count("graphql"), fake.now, merges(&fake)),
-            (1, 0.0, 0)
-        );
+        let detail = "head a1a1a1a1a1a1; already merged";
+        assert_eq!(run_merge(&mut fake), got(0, &line("merged", detail), ""));
+        assert_eq!((fake.count("graphql"), merges(&fake)), (1, 0));
     }
 
     #[test]
