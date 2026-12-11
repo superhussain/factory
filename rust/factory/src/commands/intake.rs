@@ -5528,6 +5528,32 @@ fn stored_verdicts(home: &Path, items: &[String]) -> Res<Vec<Value>> {
     })
 }
 
+/// The jobs on the newest `max_pages` pages of the Worker's board archive.
+pub(crate) fn archived_jobs(home: &Path, max_pages: u64) -> Res<Vec<Value>> {
+    let mut jobs = Vec::new();
+    let mut page = 1;
+    loop {
+        let r = api(
+            home,
+            "GET",
+            &format!("/api/board/archive?page={page}"),
+            None,
+            &[200, 404],
+            &[],
+        )?;
+        if r.status == 404 {
+            break;
+        }
+        let data = parse(&r.text()?)?;
+        jobs.extend(jobs_of(&data).iter().cloned());
+        if page >= max_pages || whole(data.get("pages")).is_none_or(|pages| i128::from(page) >= pages) {
+            break;
+        }
+        page += 1;
+    }
+    Ok(jobs)
+}
+
 /// Score the current and the given triage threshold against people's past decisions. Read only.
 fn triage_replay(
     home: &Path,
@@ -5569,26 +5595,7 @@ fn triage_replay(
         ));
     }
     let mut jobs: Vec<Value> = jobs_of(&read_board(home)?).to_vec();
-    let mut page = 1;
-    loop {
-        let r = api(
-            home,
-            "GET",
-            &format!("/api/board/archive?page={page}"),
-            None,
-            &[200, 404],
-            &[],
-        )?;
-        if r.status == 404 {
-            break;
-        }
-        let data = parse(&r.text()?)?;
-        jobs.extend(jobs_of(&data).iter().cloned());
-        if whole(data.get("pages")).is_none_or(|pages| page >= pages) {
-            break;
-        }
-        page += 1;
-    }
+    jobs.extend(archived_jobs(home, u64::MAX)?);
     let mut latest: Vec<(String, Value)> = Vec::new();
     for j in &jobs {
         let Some(record) = j.get("backlog").filter(|r| r.is_object()) else {
