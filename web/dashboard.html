@@ -2606,7 +2606,7 @@ function stageSteps(stage) {
   const at = NEEDS_STEPS.indexOf(stage);
   if (at < 0) return '<span class="chip">' + esc(stage) + '</span>';
   const dots = NEEDS_STEPS.map((_, i) => '<i class="' + (i < at ? 'done' : i === at ? 'here' : 'todo') + '"></i>').join('');
-  return '<span class="chip stage-steps" title="' + esc('Paused at ' + stage + ', step ' + (at + 1) + ' of ' + NEEDS_STEPS.length) + '">' +
+  return '<span class="chip stage-steps">' +
     '<span class="steps" aria-hidden="true">' + dots + '</span>' + esc(stage) +
     '<span class="sr-only">, step ' + (at + 1) + ' of ' + NEEDS_STEPS.length + '</span></span>';
 }
