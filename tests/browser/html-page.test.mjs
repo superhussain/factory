@@ -112,7 +112,7 @@ test("an HTML page opens as the page, with Page and Markdown modes", async () =>
         { expanded: false, focused: true, text: "Expand" },
       );
 
-      // 3. Escape pressed inside the walkthrough-map frame collapses it too.
+      // Escape pressed inside the walkthrough-map frame collapses it too.
       const expanded = () =>
         page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded"));
       await page.click("#d-doc .html-page-expand");
@@ -131,7 +131,7 @@ test("an HTML page opens as the page, with Page and Markdown modes", async () =>
         true,
       );
 
-      // 3. The close message from the dashboard window itself leaves the box expanded.
+      // The close message from the dashboard window itself leaves the box expanded.
       // The second message arrives after onPageClose has handled the first.
       await page.click("#d-doc .html-page-expand");
       await page.evaluate(
