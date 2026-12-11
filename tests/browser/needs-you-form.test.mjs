@@ -219,9 +219,10 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await t.test("needs-human clears needs", async () => {
       await fillAndSubmit("009-human/needs");
       await page.waitForFunction(
-        () => /Saved to answers\.md at /.test(document.getElementById("d-doc").textContent),
+        () => !document.getElementById("ask-status").textContent.startsWith("Saving"),
         wait,
       );
+      assert.equal(await status(), "Saved to answers.md. This job is no longer waiting on you.");
       const j = await boardJob(origin, "009-human");
       assert.equal(j.stage, "needs-human");
       assert.equal("needs" in j, false);
