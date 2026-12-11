@@ -148,15 +148,19 @@ const IMAGE_HEADERS = { "Content-Security-Policy": "default-src 'none'; sandbox"
 // A job's HTML pages are agent-written HTML and script. The sandbox CSP gives each an
 // opaque origin wherever it loads, so it can't read cookies, storage or the dashboard, and
 // default-src 'none' stops every fetch, image, font and frame it might request.
-const HTML_CSP =
+// img-src adds only this job's own folder, so a page shows the job's images and nothing else.
+const htmlCsp = (imageBase) =>
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-  "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
+  `style-src 'unsafe-inline'; img-src data: ${imageBase}; base-uri 'none'; form-action 'none'; ` +
   "frame-ancestors 'self'";
+const jobImageBase = (request, key) =>
+  new URL(request.url).origin + "/" + key.split("/", 3).join("/") + "/";
 // A browser checks frame-ancestors against every ancestor, so an HTML page inside a dashboard
 // that Paseo frames lists the same embed origins the dashboard does.
 // no-transform stops Cloudflare's edge rewriting the HTML, which would drop the ETag a device pull needs.
-const htmlHeaders = (embedOrigins) => ({
-  "Content-Security-Policy": HTML_CSP + embedOrigins.map((origin) => " " + origin).join(""),
+const htmlHeaders = (embedOrigins, imageBase) => ({
+  "Content-Security-Policy":
+    htmlCsp(imageBase) + embedOrigins.map((origin) => " " + origin).join(""),
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store, no-transform",
 });
@@ -458,7 +462,12 @@ function frameOnly(key) {
 function getJobFile(request, env, principal, key) {
   if (key.endsWith(".html"))
     return frameLoad(request, principal)
-      ? getFile(env, key, "text/html", htmlHeaders(env.config.embed_origins))
+      ? getFile(
+          env,
+          key,
+          "text/html",
+          htmlHeaders(env.config.embed_origins, jobImageBase(request, key)),
+        )
       : frameOnly(key);
   const type = imageType(key);
   return type ? getFile(env, key, type, IMAGE_HEADERS) : getFile(env, key, "text/markdown");
