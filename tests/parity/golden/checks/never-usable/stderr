@@ -1,2 +1,3 @@
+{execution:merging-an-approve-pr}
 warning: gh api graphql gave no usable check list (exited 1 with no check list)
 gh api graphql never gave a usable check list
