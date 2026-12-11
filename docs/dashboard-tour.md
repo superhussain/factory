@@ -87,7 +87,7 @@ Route `#/retros`, key `R`.
 
 - Findings over time sits above Retro runs. Each bar is one retro run, oldest on the left, stacked by finding category. Its height is the run's estimated tokens, each finding's count times its cost.
 - Select a bar to open that run. Its label reads the total, sessions, rejected count and each category's tokens.
-- On a phone with many runs, the bars scroll sideways and open on the newest run.
+- On a phone with many runs, the bars scroll sideways and open on the newest run. A line above them reads "Scroll left for older runs, back to Nov 1." until you scroll back to the oldest run.
 
 ![Findings over time on Retros](screenshots/retros-findings.png)
 
