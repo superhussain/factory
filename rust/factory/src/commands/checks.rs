@@ -1787,6 +1787,17 @@ fn pr_merge_run(
     let field = |key: &str| printable_line(&str_or_empty(view.get(key)), 255);
     let (mergeable, status) = (field("mergeable"), field("mergeStateStatus"));
     let state = field("state");
+    if let Some(c) = checked
+        .filter(|c| state == "MERGED" && field("baseRefName") == base && *c == field("headRefOid"))
+    {
+        return pr_status(
+            out,
+            number,
+            "merged",
+            format!("head {}; already merged", &c[..12]),
+            0,
+        );
+    }
     if state != "OPEN" {
         return Err(fail(format!("{pr} is {state}, not OPEN"), 4));
     }
@@ -1859,16 +1870,18 @@ fn pr_merge_run(
             stderr,
             ..
         }) => {
-            // gh merges on GitHub before it deletes the local branch, so a checked-out branch
-            // fails only that last step. Read the PR again to tell that from a refused merge.
-            if stderr.contains("failed to delete local branch") {
-                let merged = loads(&gh_answer(h.gh(&args), "gh api graphql")?)
-                    .ok()
-                    .is_some_and(|v| v.get("state").and_then(Value::as_str) == Some("MERGED"));
-                if merged {
-                    let detail = format!("head {}; local branch left for cleanup", &sha[..12]);
-                    return done(out, "merged", detail, 0);
-                }
+            // gh merges on GitHub before its local branch steps, which fail on a detached HEAD
+            // or a checked-out branch, so read the PR again.
+            let merged = gh_answer(h.gh(&args), "gh api graphql")
+                .ok()
+                .and_then(|s| loads(&s).ok())
+                .is_some_and(|v| {
+                    v.get("state").and_then(Value::as_str) == Some("MERGED")
+                        && v.get("headRefOid").and_then(Value::as_str) == Some(sha.as_str())
+                });
+            if merged {
+                let detail = format!("head {}; local branch left for cleanup", &sha[..12]);
+                return done(out, "merged", detail, 0);
             }
             let first = printable_line(stderr.lines().next().unwrap_or(""), 500);
             let detail = if first.is_empty() {
@@ -4171,7 +4184,10 @@ mod tests {
                 with(mergeability("UNKNOWN", "UNKNOWN"), "state", "CLOSED".into()),
                 "CLOSED",
             ),
-            (with(merged.clone(), "headRefOid", MOVED_HEAD.into()), "MERGED"),
+            (
+                with(merged.clone(), "headRefOid", MOVED_HEAD.into()),
+                "MERGED",
+            ),
             (
                 with(merged, "baseRefName", "factory/041-parent".into()),
                 "MERGED",
