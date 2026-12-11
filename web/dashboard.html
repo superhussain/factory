@@ -310,6 +310,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   #inbox-list { list-style: none; margin: 0; padding: 0; }
   .inbox-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
   .inbox-kind { font-size: 11px; font-weight: 600; }
+  .inbox-kind .inbox-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .inbox-triage { font-size: 11px; font-weight: 600; margin-left: 6px; }
   .inbox-triage.meets { background: var(--pass-bg); color: var(--pass-fg); }
   .inbox-triage.below, .inbox-triage.deny { background: var(--changes-bg); color: var(--changes-fg); }
@@ -4528,6 +4529,16 @@ function inboxRoute() {
 function inboxSplit() { return drawerReturn === '#/inbox' && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null; }
 function inboxShown() { return inboxRoute() !== null || inboxSplit(); }
 
+// Kind icons for four Inbox kinds, drawn on a 16 unit grid in the chip's text color.
+const INBOX_ICON_PATHS = {
+  ask: '<circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.5 1.8c-.5.2-.7.6-.7 1.1v.3M8 11.5v.01"/>',
+  pr: '<path d="M8 13V3M4 7l4-4 4 4"/>',
+  human: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/>',
+  backlog: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+};
+const inboxIcon = (kind) => INBOX_ICON_PATHS[kind]
+  ? '<svg class="inbox-icon" data-kind="' + kind + '" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' + INBOX_ICON_PATHS[kind] + '</svg>'
+  : '';
 const INBOX_LABELS = { ask: 'Question', pr: 'Escalated PR', spec: 'Spec approval', human: 'Needs recovery', flag: 'Red flag', proposal: 'Pipeline proposal', backlog: 'Backlog decision' };
 
 function inboxKind(j) {
@@ -4718,7 +4729,7 @@ function renderInboxPage() {
           link(href, kind === 'spec' ? 'Open spec' : 'Open job');
     }
     return '<li class="inbox-item"' + (i === current ? ' aria-current="true"' : '') + '><span class="inbox-rank">' + (i + 1) + '</span>' +
-      '<div><span class="chip inbox-kind">' + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
+      '<div><span class="chip inbox-kind">' + inboxIcon(kind) + INBOX_LABELS[kind] + '</span>' + chip + '<p class="inbox-title">' + esc(title) + '</p>' + why +
       '<p class="inbox-meta">' + meta.map(esc).join(' · ') + '</p>' + extra + '</div>' +
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
