@@ -263,6 +263,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-cat-permissions { background: var(--alert); }
   #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
+  .spend-expected { margin-bottom: 4px; }
+  .spend-expected-bar { height: 6px; max-width: 320px; margin: 0 0 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .spend-expected-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
   @container spend (max-width: 640px) {
     #spend thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -4110,7 +4113,12 @@ function renderSpend() {
     if (!expected) return [cell('h4', slug), wrap];
     const line = cell('p', 'This week: ' + num(expected.tokens) + ' of ' + num(expected.weekly_tokens) + ' expected tokens (' + expected.percent + '%).');
     line.className = 'muted spend-expected';
-    return [cell('h4', slug), line, wrap];
+    const bar = document.createElement('div'), fill = document.createElement('span');
+    bar.className = 'spend-expected-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    fill.style.width = Math.min(100, Math.max(0, expected.percent)) + '%';
+    bar.append(fill);
+    return [cell('h4', slug), line, bar, wrap];
   }));
   renderPacing();
 }
