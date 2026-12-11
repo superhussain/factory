@@ -126,7 +126,7 @@ test(
         days: [...section.querySelectorAll(".retro-trend-day")].map((span) => span.textContent),
       }));
       assert.equal(shown.previous, "spend");
-      assert.equal(shown.next, "retros-runs-heading");
+      assert.equal(shown.next, "retro-runs");
       assert.equal(shown.heading, "Findings over time");
       assert.equal(shown.status, LOADED);
       assert.deepEqual(shown.legend, CATEGORIES);

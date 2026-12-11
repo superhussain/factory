@@ -131,7 +131,7 @@ test(
     await withSpend({ width: 1440, height: 900 }, async ({ page, answer, open }) => {
       await open("All projects");
       const shown = await page.$eval("#pacing", (section) => ({
-        previous: section.previousElementSibling.id,
+        previous: section.previousElementSibling?.id ?? null,
         next: section.nextElementSibling.id,
         heading: section.querySelector("h3").textContent,
         status: section.querySelector("#pacing-status").textContent,
@@ -140,7 +140,7 @@ test(
         ),
         chip: section.querySelector(".pacing-card-value .chip.pacing-pace").className,
       }));
-      assert.equal(shown.previous, "audit-flags");
+      assert.equal(shown.previous, null);
       assert.equal(shown.next, "spend");
       assert.equal(shown.heading, "Pacing");
       assert.equal(shown.status, LOADED);

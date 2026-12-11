@@ -95,9 +95,12 @@ test(
         };
         const read = () =>
           page.$eval("#audit-flags", (section) => ({
-            next: section.nextElementSibling.id,
-            afterNext: section.nextElementSibling.nextElementSibling.id,
-            previous: section.previousElementSibling.querySelector("h2")?.id,
+            next: section.nextElementSibling,
+            previous: section.previousElementSibling.id,
+            open: section.querySelector("#audit-flags-open-count").textContent,
+            severityChips: [...section.querySelectorAll("#audit-flags-rows .audit-sev")].map(
+              (chip) => [...chip.classList].find((c) => c.startsWith("is-")),
+            ),
             heading: section.querySelector("h3").textContent,
             status: section.querySelector("#audit-flags-status").textContent,
             hidden: section.querySelector("#audit-flags-wrap").hidden,
@@ -133,9 +136,16 @@ test(
           }));
 
         let shown = await open("5 flagged");
-        assert.equal(shown.previous, "retros-page-heading");
-        assert.equal(shown.next, "pacing");
-        assert.equal(shown.afterNext, "spend");
+        assert.equal(shown.previous, "retro-runs");
+        assert.equal(shown.next, null);
+        assert.equal(shown.open, "5 open");
+        assert.deepEqual(shown.severityChips, [
+          "is-low",
+          "is-high",
+          "is-low",
+          "is-untriaged",
+          "is-untriaged",
+        ]);
         assert.equal(shown.heading, "Red flags");
         assert.equal(
           shown.status,
@@ -392,7 +402,7 @@ test(
         await page.click("#audit-flags-show-acked");
         await waitStatus("2 flagged calls");
         assert.match(await status(), /1 acknowledged call shown\.$/);
-        assert.deepEqual(await trs(), ["acked", "", ""]);
+        assert.deepEqual(await trs(), ["is-high acked", "", ""]);
         assert.equal(
           await page.$eval(
             "tr.acked .btn",

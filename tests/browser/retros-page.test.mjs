@@ -292,6 +292,62 @@ test("retros page", { timeout: 180000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    await t.test("sections fold, remember the fold and jump from the section nav", async () => {
+      const { page } = await openPage("#/retros", { width: 1440, height: 900 });
+      await page.waitForSelector("#retros-list .retro-finding", wait);
+      assert.deepEqual(await page.$$eval(".retros-sections > *", (els) => els.map((el) => el.id)), [
+        "pacing",
+        "spend",
+        "retro-trend",
+        "retro-runs",
+        "audit-flags",
+      ]);
+      const state = (id) =>
+        page.$eval(
+          `#${id}`,
+          (section, id) => ({
+            expanded: section.querySelector(".retros-fold-toggle").getAttribute("aria-expanded"),
+            hidden: document.getElementById(id + "-body").hidden,
+          }),
+          id,
+        );
+      await page.click("#spend .retros-fold-toggle");
+      assert.deepEqual(await state("spend"), { expanded: "false", hidden: true });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector("#retros-list .retro-finding", wait);
+      assert.deepEqual(await state("spend"), { expanded: "false", hidden: true });
+      await page.click("#spend .retros-fold-toggle");
+      assert.deepEqual(await state("spend"), { expanded: "true", hidden: false });
+      assert.equal(
+        await page.$eval("#spend", (el) => {
+          const gap =
+            el.getBoundingClientRect().top -
+            document.getElementById("pacing").getBoundingClientRect().bottom;
+          return gap;
+        }),
+        20,
+      );
+      await page.click("#retro-runs .retros-fold-toggle");
+      assert.equal((await state("retro-runs")).hidden, true);
+      await page.click('#retros-nav button[data-section="retro-runs"]');
+      assert.equal((await state("retro-runs")).hidden, false);
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.activeElement.closest("#retro-runs") !== null &&
+            document.activeElement.classList.contains("retros-fold-toggle"),
+        ),
+        true,
+      );
+      assert.ok(await page.$eval("#retro-runs", (el) => el.getBoundingClientRect().top <= 40));
+      await page.click("#retro-runs .retros-fold-toggle");
+      await page.evaluate(() => {
+        location.hash = "#/retros/20261112T090000Z-a1b2c3";
+      });
+      await page.waitForFunction(() => !document.getElementById("retro-runs-body").hidden, wait);
+      await page.browserContext().close();
+    });
+
     await t.test("a finding that did not stick says so", async () => {
       const { page } = await openPage("#/retros");
       await page.waitForSelector("#retros-list .retro-finding", wait);
@@ -828,8 +884,9 @@ test("retros page", { timeout: 180000 }, async (t) => {
         await page.$eval(
           "#retros-status",
           (el) =>
-            el.previousElementSibling.matches("h3#retros-runs-heading") &&
-            el.previousElementSibling.textContent,
+            el.parentElement.id === "retro-runs-body" &&
+            el.parentElement.firstElementChild === el &&
+            document.querySelector("#retros-runs-heading").textContent,
         ),
         "Retro runs",
       );
