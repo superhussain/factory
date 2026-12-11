@@ -24,6 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 
+use crate::commands::daemon_fast::FastLane;
 use crate::commands::mirror::Mirror;
 use crate::commands::sync::{locally_synced, pull_job_files, push_job, walk};
 use crate::shared::consts::{IDEA, JOB_REL, TERMINAL};
@@ -84,6 +85,8 @@ pub struct JobSync {
     jobs: BTreeMap<String, Job>,
     /// The mirror version the rows came from.
     etag: String,
+    /// The fast lane a pull that gets answers.md kicks, so pickup wakes the answered job.
+    kick: Option<FastLane>,
 }
 
 /// The row as compared between versions: `claim.seen` moves on every heartbeat, which changes
@@ -148,6 +151,7 @@ impl JobSync {
             home: home.to_path_buf(),
             jobs: BTreeMap::new(),
             etag: String::new(),
+            kick: None,
         }
     }
 
@@ -222,6 +226,11 @@ impl JobSync {
                         if !got.is_empty() {
                             log(&format!("job sync {key}: pulled {}", got.join(", ")));
                         }
+                        if got.iter().any(|name| name == "answers.md") {
+                            if let Some(kick) = &self.kick {
+                                kick.kick();
+                            }
+                        }
                         // The rest of the summary: unpushed files and conflicts.
                         if let Some((_, rest)) = line.split_once(", ") {
                             log(&format!("job sync {key}: {rest}"));
@@ -287,8 +296,10 @@ pub fn spawn(
     mirror: Arc<Mirror>,
     stop: fn() -> Option<&'static str>,
     log: Arc<dyn Fn(&str) + Send + Sync>,
+    kick: Option<FastLane>,
 ) -> JoinHandle<()> {
     let mut sync = JobSync::new(home);
+    sync.kick = kick;
     std::thread::spawn(move || {
         let mut scanned: Option<Instant> = None;
         while stop().is_none() {
@@ -646,6 +657,24 @@ mod tests {
         sync.rows(&[row("closed", "t1")], t0);
         assert!(sync.jobs.is_empty());
         assert!(lines.lock().unwrap()[1].contains("pull failed"));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn pull_of_answers_kicks_pickup() {
+        let (origin, _seen) = serve(vec![
+            (200, r#"[{"name":"answers.md","etag":"\"a1\""}]"#, vec![]),
+            (200, "Pick: CSV\n", vec![("ETag", "\"a1\"")]),
+        ]);
+        let home = with_job("job-sync-answers-kick", &origin);
+        let mut sync = JobSync::new(&home);
+        let (ran, runs) = std::sync::mpsc::channel();
+        sync.kick = Some(FastLane::new(move || ran.send(()).unwrap()));
+        let (_, log) = logger();
+        let t0 = Instant::now();
+        sync.rows(&[row("needs-human", "t1")], t0);
+        sync.run_due(t0, &log, &|| false);
+        runs.recv_timeout(Duration::from_secs(5)).unwrap();
         fs::remove_dir_all(home).unwrap();
     }
 

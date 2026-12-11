@@ -6736,11 +6736,11 @@ async function saveAnswers(j, f, answersFile, answers) {
   } catch {
     return { saved: false, message: 'Could not confirm the save. Your answers are kept. Check the answers tab before you submit again.' };
   }
-  let boardError;
-  if (j.stage !== 'needs-human' && String(j.needs ?? '').includes('#' + id + '/needs')) {
-    try { await casBoard((b) => clearNeeds(b, id, isoNow())); } catch (e) { boardError = e; }
+  let boardError, cleared = false;
+  if (String(j.needs ?? '').includes('#' + id + '/needs')) {
+    try { cleared = await casBoard((b) => clearNeeds(b, id, isoNow())) === 'cleared'; } catch (e) { boardError = e; }
   }
-  return { saved: true, boardError };
+  return { saved: true, boardError, cleared };
 }
 
 async function submitNeeds() {
@@ -6765,6 +6765,7 @@ async function submitNeeds() {
       }
       submit.focus();
       if (result.boardError) $('ask-status').textContent = 'Saved to answers.md, but the board still shows this job waiting on you (' + result.boardError.message + '). Submit again to retry.';
+      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = 'Saved to answers.md. This job is no longer waiting on you.';
       return;
     }
     message = result.message;
@@ -8955,10 +8956,10 @@ function assignProject(board, id, project, now, registeredProjects) {
   return null;
 }
 
-// Clears an answered needs.md ask. A needs-human job keeps it until the human recovers it.
+// Clears an answered needs.md ask at any stage, so pickup wakes the job.
 function clearNeeds(board, id, now) {
   const j = board.jobs.find((x) => x.id === id);
-  if (!j || j.stage === 'needs-human' || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
+  if (!j || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
   delete j.needs;
   j.updated = board.updated = now;
   return 'cleared';
