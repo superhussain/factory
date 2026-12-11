@@ -50,7 +50,9 @@ const GOLDEN = join(HERE, "golden");
 // The execution.md section the binary prints, by the rule in rust/factory/src/shared/guide.rs.
 function executionSection(heading) {
   const level = heading.length - heading.replace(/^#+/, "").length;
-  const lines = readFileSync(join(ROOT, "skills/factory/references/execution.md"), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(ROOT, "skills/factory/references/execution.md"), "utf8").split(
+    /\r?\n/,
+  );
   const start = lines.indexOf(heading);
   if (start < 0) return "";
   const section = [heading];
