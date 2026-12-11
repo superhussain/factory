@@ -57,11 +57,23 @@ const RETRO_INJECTED: &[&str] = &[
     "Your Claude usage limit has reset",
     "This session is being continued from a previous conversation",
 ];
-const RETRO_ENV_NOISE: &[(&str, &str)] = &[
-    ("winsize_crash", "undefined method `winsize'"),
-    ("command_not_found", "command not found: "),
-    ("zsh_no_matches", "no matches found: "),
-    ("node_crash", "Node.js v"),
+static RETRO_ENV_NOISE: [(&str, Pattern); 4] = [
+    (
+        "winsize_crash",
+        Pattern::new(
+            r"^\S+\.rb:\d+:in [^\n]*undefined method [`']winsize'",
+            Flags::M,
+        ),
+    ),
+    (
+        "command_not_found",
+        Pattern::new(r"^(?:zsh|\(eval\))(?::\d+)?: command not found: ", Flags::M),
+    ),
+    (
+        "zsh_no_matches",
+        Pattern::new(r"^(?:zsh|\(eval\))(?::\d+)?: no matches found: ", Flags::M),
+    ),
+    ("node_crash", Pattern::new(r"^Node\.js v\d", Flags::M)),
 ];
 pub(crate) static RETRO_POLLS: [(&str, Pattern); 3] = [
     (
@@ -750,8 +762,10 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
     let (mut denials, mut blocked_sleep, mut denial_patterns) = (0i64, 0i64, Map::new());
     let mut noise = [0i64; 4];
     for (i, (name, inp, text, is_error)) in results.iter().enumerate() {
-        for (n, (_, needle)) in RETRO_ENV_NOISE.iter().enumerate() {
-            noise[n] += i64::from(text.contains(needle));
+        if name == "Bash" {
+            for (n, (_, p)) in RETRO_ENV_NOISE.iter().enumerate() {
+                noise[n] += i64::from(p.search(text).is_some());
+            }
         }
         if !is_error {
             continue;
@@ -925,7 +939,7 @@ fn rows_in(root: &Path, host: &str, home: &str, cutoff: f64) -> Vec<Value> {
                 for (key, _) in RETRO_TOKENS {
                     add(&mut t["tokens"], key, &d["tokens"][key]);
                 }
-                for (key, _) in RETRO_ENV_NOISE {
+                for (key, _) in RETRO_ENV_NOISE.iter() {
                     add(&mut row["env_noise"], key, &d["env_noise"][key]);
                 }
             }
@@ -4502,6 +4516,10 @@ mod tests {
             ("RETRO_POLLS[0]", &RETRO_POLLS[0].1),
             ("RETRO_POLLS[1]", &RETRO_POLLS[1].1),
             ("RETRO_POLLS[2]", &RETRO_POLLS[2].1),
+            ("RETRO_ENV_NOISE[0]", &RETRO_ENV_NOISE[0].1),
+            ("RETRO_ENV_NOISE[1]", &RETRO_ENV_NOISE[1].1),
+            ("RETRO_ENV_NOISE[2]", &RETRO_ENV_NOISE[2].1),
+            ("RETRO_ENV_NOISE[3]", &RETRO_ENV_NOISE[3].1),
             ("HOST_NAME", &HOST_NAME),
             ("RUN_TAG", &RUN_TAG),
             ("SIGNATURE", &SIGNATURE),
@@ -4940,7 +4958,7 @@ mod tests {
                     true,
                     0,
                 ),
-                result("a1", "zsh: no matches found: *.png", true, 1),
+                result("a1", "zsh: no matches found: *.png", true, 2),
             ],
         );
         assert_eq!(
@@ -4960,15 +4978,64 @@ mod tests {
         );
         fs::write(
             projects.join(SLUG).join("s1/subagents/agent-b2.jsonl"),
-            dumps(
-                &result("x", "undefined method `winsize' for nil", true, 0),
-                DEFAULT,
-            ) + "\n",
+            dumps(&assistant("x", &[bash("ls")]), DEFAULT)
+                + "\n"
+                + &dumps(
+                    &result(
+                        "x",
+                        "/var/lib/gems/2.7.0/gems/colorls-1.4.3/lib/colorls/core.rb:31:in `initialize': undefined method `winsize' for nil",
+                        true,
+                        0,
+                    ),
+                    DEFAULT,
+                )
+                + "\n",
         )
         .unwrap();
         assert_eq!(
             digest_of(&projects, 1.0)[0]["env_noise"]["winsize_crash"],
             1
+        );
+    }
+
+    #[test]
+    fn digest_env_noise_ignores_pattern_strings() {
+        let scan = scan_of(
+            &projects("noise"),
+            &[
+                assistant(
+                    "a1",
+                    &[
+                        ("Read", json!({"file_path": "retro.rs"})),
+                        bash("grep -n 'found: ' retro.rs"),
+                        bash("ls x*; foo; node x.js"),
+                    ],
+                ),
+                result(
+                    "a1",
+                    r#"    ("command_not_found", "command not found: "),
+    ("node_crash", "Node.js v"),"#,
+                    false,
+                    0,
+                ),
+                result(
+                    "a1",
+                    r#"62:    ("zsh_no_matches", "no matches found: "),
+61:    ("command_not_found", "command not found: "),"#,
+                    false,
+                    1,
+                ),
+                result(
+                    "a1",
+                    "/var/lib/gems/2.7.0/gems/colorls-1.4.3/lib/colorls/core.rb:31:in `initialize': undefined method `winsize' for nil:NilClass (NoMethodError)\n(eval):1: command not found: foo\nzsh:1: no matches found: x*\nNode.js v24.14.0",
+                    true,
+                    2,
+                ),
+            ],
+        );
+        assert_eq!(
+            scan["env_noise"],
+            json!({"winsize_crash": 1, "command_not_found": 1, "zsh_no_matches": 1, "node_crash": 1})
         );
     }
 
