@@ -1,6 +1,6 @@
-// A job's walkthrough.html shows as a bar above the spec stepper, and build.walkthrough.html on
-// the build tab. Each loads, only on Show, in a sandboxed frame with an opaque origin and no
-// network. "### Step N. Title" runs also become steppers, and an arrow from a link in a step
+// A job's walkthrough.html is the spec page, and build.walkthrough.html the build page. Each
+// loads on open in a sandboxed frame with an opaque origin and no network. A review round's
+// walkthrough keeps its bar and loads only on Show. "### Step N. Title" runs also become steppers, and an arrow from a link in a step
 // hands focus to the new pill. node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -119,6 +119,7 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
         id: "001-walkthrough",
         project: "sample",
         stage: "build",
+        rounds: [{ security: "SKIPPED", ux: "SKIPPED", ui: "PASS", code: "SKIPPED" }],
         title: "Synthetic walkthrough",
         updated: "2026-01-01T00:00:00Z",
       },
@@ -132,7 +133,13 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
     ]);
     for (const [path, body, type] of [
       ["001-walkthrough/spec.md", SPEC_DOC, "text/markdown"],
-      ["001-walkthrough/build.md", "# Build\n\nNo walkthrough here.\n", "text/markdown"],
+      ["001-walkthrough/build.md", "# Build\n\nBuild page.\n", "text/markdown"],
+      [
+        "001-walkthrough/round-1/review-ui.md",
+        "PASS\n\nThe synthetic UI review.\n",
+        "text/markdown",
+      ],
+      ["001-walkthrough/round-1/review-ui.walkthrough.html", MAP_HTML, "text/html"],
       ["001-walkthrough/walkthrough.html", WALK_HTML, "text/html"],
       ["001-walkthrough/build.walkthrough.html", MAP_HTML, "text/html"],
       ["002-plain/spec.md", STEPTHRU_DOC, "text/markdown"],
@@ -182,47 +189,12 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       // 0. The frame loads under a controlling service worker.
       await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
       await page.waitForSelector('.card[data-id="001-walkthrough"]');
-      await clickNow(page, '.card[data-id="001-walkthrough"]');
-      await page.waitForSelector("#d-doc .stepper");
-      await page.waitForSelector("#d-doc .html-stepper");
 
-      // 1. One bar, right before the stepper, collapsed with no frame.
-      const bar = await page.evaluate(() => ({
-        bars: document.querySelectorAll("#d-doc .html-stepper").length,
-        beforeStepper:
-          document.querySelector("#d-doc .stepper").previousElementSibling ===
-          document.querySelector("#d-doc .html-stepper"),
-        name: document.querySelector("#d-doc .html-stepper-name").textContent,
-        frames: document.querySelectorAll("#d-doc iframe").length,
-      }));
-      assert.deepEqual(bar, {
-        bars: 1,
-        beforeStepper: true,
-        name: "Interactive walkthrough",
-        frames: 0,
-      });
-      assert.deepEqual(await page.evaluate(toggleState), {
-        text: "Show",
-        label: "Show walkthrough",
-        expanded: "false",
-      });
-
-      // 2. The bar holds the name and Show, and no link.
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelector("#d-doc .html-stepper-bar").children].map((c) => c.tagName),
-        ),
-        ["SPAN", "BUTTON"],
-      );
-      assert.equal(
-        await page.evaluate(() => document.querySelectorAll("#d-doc .html-stepper-bar a").length),
-        0,
-      );
-
-      // 3. Show says it is loading and hides the frame until it loads. Then the sandboxed
-      // frame shows, and the probe finds every door shut.
+      // 1. The spec opens on its page. The frame loads on open, says it is loading and stays
+      // hidden until it loads. Then the sandboxed frame shows, and the probe finds every
+      // door shut.
       hold = true;
-      await page.click("#d-doc .html-stepper-bar button:last-child");
+      await clickNow(page, '.card[data-id="001-walkthrough"]');
       const until = Date.now() + 10000;
       while (!held) {
         if (Date.now() > until)
@@ -231,14 +203,14 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       }
       assert.deepEqual(
         await page.evaluate(() => {
-          const loading = document.querySelector("#d-doc .html-stepper-loading");
+          const loading = document.querySelector("#d-doc .html-page-loading");
           return {
             text: loading.textContent,
             role: loading.getAttribute("role"),
             visibility: getComputedStyle(document.querySelector("#d-doc iframe")).visibility,
           };
         }),
-        { text: "Loading walkthrough…", role: "status", visibility: "hidden" },
+        { text: "Loading page…", role: "status", visibility: "hidden" },
       );
       hold = false;
       held.continue();
@@ -247,20 +219,9 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
         await page.evaluate(() => document.querySelector("#d-doc iframe").getAttribute("sandbox")),
         "allow-scripts",
       );
-      assert.deepEqual(await page.evaluate(toggleState), {
-        text: "Hide",
-        label: "Hide walkthrough",
-        expanded: "true",
-      });
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelector("#d-doc .html-stepper-bar").children].map((c) => c.tagName),
-        ),
-        ["SPAN", "BUTTON", "BUTTON"],
-      );
       assert.equal(await frame.$eval("#probe", (p) => p.textContent), PROBE);
       assert.equal(await frame.$eval("#title", (t) => t.textContent), "Where the page opens");
-      await page.waitForFunction(() => !document.querySelector("#d-doc .html-stepper-loading"));
+      await page.waitForFunction(() => !document.querySelector("#d-doc .html-page-loading"));
       assert.equal(
         await page.evaluate(() =>
           document.querySelector("#d-doc iframe").classList.contains("loaded"),
@@ -269,12 +230,12 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       );
       assert.equal(
         await page.evaluate(
-          () => document.querySelector("#d-doc .html-stepper-view").getBoundingClientRect().height,
+          () => document.querySelector("#d-doc .html-page-view").getBoundingClientRect().height,
         ),
-        720,
+        765,
       );
 
-      // 4. The probe's fetch never left, and the page came with the sandbox CSP.
+      // 2. The probe's fetch never left, and the page came with the sandbox CSP.
       assert.deepEqual(
         requests.filter((u) => u.includes("/api/probe-from-walkthrough")),
         [],
@@ -284,39 +245,23 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       assert.equal(served.headers()["content-security-policy"], CSP);
       assert.equal(served.headers()["content-type"], "text/html; charset=utf-8");
 
-      // 5. The page's own script runs: Next moves to its step 2.
+      // 3. The page's own script runs: Next moves to its step 2.
       await frame.click("#next");
       assert.equal(await frame.$eval("#title", (t) => t.textContent), "The Worker decides");
 
-      // 5b. Every fixture step fits the 720px frame without scrolling.
+      // 3b. Every fixture step fits the frame without scrolling.
       for (let k = 0; k < 4; k++) {
         await frame.click(`#pills button:nth-child(${k + 1})`);
         const height = await frame.evaluate(() => document.documentElement.scrollHeight);
-        assert.ok(height <= 720, `step ${k + 1} is ${height}px tall`);
+        assert.ok(height <= 765, `step ${k + 1} is ${height}px tall`);
       }
 
-      // 6. Hide drops the frame.
-      await page.click("#d-doc .html-stepper-bar button:last-child");
-      assert.equal(await page.evaluate(() => document.querySelectorAll("#d-doc iframe").length), 0);
-      assert.equal((await page.evaluate(toggleState)).text, "Show");
-      assert.equal((await page.evaluate(toggleState)).label, "Show walkthrough");
-
-      // 7. build.md carries its own bar, and Show frames build.walkthrough.html sandboxed.
+      // 4. build.md opens on build.walkthrough.html, in a sandboxed frame.
       await page.click('.tab[data-name="build.md"]');
-      await page.waitForFunction(
-        () => document.querySelector("#d-doc h1")?.textContent === "Build",
-      );
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelectorAll(".html-stepper-name")].map((n) => n.textContent),
-        ),
-        ["Interactive walkthrough"],
-      );
-      await page.click("#d-doc .html-stepper-bar button:last-child");
-      await page.waitForSelector("#d-doc .html-stepper-frame.loaded");
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
       assert.deepEqual(
         await page.evaluate(() => {
-          const frame = document.querySelector("#d-doc .html-stepper-frame");
+          const frame = document.querySelector("#d-doc .html-page-frame");
           return {
             build: frame.src.split("#")[0].endsWith("/build.walkthrough.html"),
             sandbox: frame.getAttribute("sandbox"),
@@ -329,7 +274,68 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
         await page.screenshot({ path: join(captureDir, "build-tab.png") });
       }
 
-      // 7b. Expand fills the viewport less 12px a side without reloading the frame, and
+      // 5. A round page keeps its bar: one bar after the round heading, collapsed with no
+      // frame, holding the name and Show, and no link.
+      await page.click('.tab[data-name="review-ui.md"]');
+      await page.waitForSelector("#d-doc .html-stepper");
+      const bar = await page.evaluate(() => ({
+        bars: document.querySelectorAll("#d-doc .html-stepper").length,
+        afterHead:
+          document.querySelector("#d-doc .html-stepper").previousElementSibling ===
+          document.querySelector("#d-doc .round-head"),
+        name: document.querySelector("#d-doc .html-stepper-name").textContent,
+        frames: document.querySelectorAll("#d-doc iframe").length,
+        children: [...document.querySelector("#d-doc .html-stepper-bar").children].map(
+          (c) => c.tagName,
+        ),
+        links: document.querySelectorAll("#d-doc .html-stepper-bar a").length,
+      }));
+      assert.deepEqual(bar, {
+        bars: 1,
+        afterHead: true,
+        name: "Interactive walkthrough",
+        frames: 0,
+        children: ["SPAN", "BUTTON"],
+        links: 0,
+      });
+      assert.deepEqual(await page.evaluate(toggleState), {
+        text: "Show",
+        label: "Show walkthrough",
+        expanded: "false",
+      });
+
+      // 6. Show frames review-ui.walkthrough.html sandboxed.
+      await page.click("#d-doc .html-stepper-bar button:last-child");
+      await page.waitForSelector("#d-doc .html-stepper-frame.loaded");
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const frame = document.querySelector("#d-doc .html-stepper-frame");
+          return {
+            round: frame.src.split("#")[0].endsWith("/review-ui.walkthrough.html"),
+            sandbox: frame.getAttribute("sandbox"),
+          };
+        }),
+        { round: true, sandbox: "allow-scripts" },
+      );
+      assert.deepEqual(await page.evaluate(toggleState), {
+        text: "Hide",
+        label: "Hide walkthrough",
+        expanded: "true",
+      });
+      assert.deepEqual(
+        await page.evaluate(() =>
+          [...document.querySelector("#d-doc .html-stepper-bar").children].map((c) => c.tagName),
+        ),
+        ["SPAN", "BUTTON", "BUTTON"],
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.querySelector("#d-doc .html-stepper-view").getBoundingClientRect().height,
+        ),
+        720,
+      );
+
+      // 6b. Expand fills the viewport less 12px a side without reloading the frame, and
       // Escape collapses it while the drawer stays open.
       await page.evaluate(() => {
         window.expandFrame = document.querySelector("#d-doc .html-stepper-frame");
@@ -349,7 +355,6 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
             pressed: expand.getAttribute("aria-pressed"),
             focused: document.activeElement === expand,
             sameFrame: frame === window.expandFrame,
-            build: frame.src.split("#")[0].endsWith("/build.walkthrough.html"),
           };
         }),
         {
@@ -360,7 +365,6 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
           pressed: null,
           focused: true,
           sameFrame: true,
-          build: true,
         },
       );
       if (captureDir) await page.screenshot({ path: join(captureDir, "expanded.png") });
@@ -389,11 +393,17 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
         },
       );
 
-      // 8. The spec's bar keeps its own state, and ArrowRight from the link in step 1 moves
-      // focus to pill 2, which shows a focus ring.
-      await page.click('.tab[data-name="spec.md"]');
-      await page.waitForSelector("#d-doc .stepper");
+      // 7. Hide drops the frame.
+      await page.click("#d-doc .html-stepper-bar button:last-child");
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#d-doc iframe").length), 0);
       assert.equal((await page.evaluate(toggleState)).text, "Show");
+      assert.equal((await page.evaluate(toggleState)).label, "Show walkthrough");
+
+      // 8. The spec's Markdown mode shows the stepper, and ArrowRight from the link in
+      // step 1 moves focus to pill 2, which shows a focus ring.
+      await page.click('.tab[data-name="spec.md"]');
+      await page.click("#d-doc .html-page-modes button:nth-child(2)");
+      await page.waitForSelector("#d-doc .stepper");
       await page.focus("#d-doc .step-panel a");
       await page.keyboard.press("ArrowRight");
       const focus = await page.evaluate(() => {
@@ -425,7 +435,7 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
           "Step 1: The request",
       );
       const plain = await page.evaluate(() => ({
-        bars: document.querySelectorAll(".html-stepper").length,
+        bars: document.querySelectorAll(".html-stepper, .html-page").length,
         steppers: document.querySelectorAll("#d-doc .stepper").length,
         labels: [...document.querySelectorAll("#d-doc .step-pill")].map((b) =>
           b.getAttribute("aria-label"),
@@ -466,18 +476,14 @@ test("walkthrough.html embeds sandboxed above the stepper, and Step headings ste
       await tab.setViewport({ width: 1440, height: 900 });
       if (captureDir) await tab.screenshot({ path: join(captureDir, "403-tab.png") });
       await Promise.all([tab.waitForNavigation(), tab.click("a")]);
-      await tab.waitForSelector("#d-doc .html-stepper");
+      await tab.waitForSelector("#d-doc .html-page-frame");
       assert.equal(await tab.evaluate(() => location.hash), "#001-walkthrough/spec");
-      assert.equal(
-        await tab.$eval("#d-doc .html-stepper-bar button", (b) => b.textContent),
-        "Show",
-      );
       if (captureDir) await tab.screenshot({ path: join(captureDir, "link-opens-job.png") });
 
       // 12. At 390px the bar stays on one row.
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
       await page.evaluate(() => {
-        location.hash = "001-walkthrough";
+        location.hash = "001-walkthrough/review-ui";
       });
       await page.waitForSelector("#d-doc .html-stepper");
       const centers = await page.evaluate(() =>

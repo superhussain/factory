@@ -411,10 +411,7 @@ test("paseo embed", { timeout: 180000 }, async (t) => {
         await childFrame(walk).evaluate(() => {
           location.hash = "#045-sample-walkthrough/spec";
         });
-        const show = await childFrame(walk).waitForSelector(
-          '#d-doc .html-stepper-bar button[aria-label="Show walkthrough"]',
-        );
-        await show.click();
+        await childFrame(walk).waitForSelector("#d-doc .html-page-frame.loaded");
         let text = null;
         const deadline = Date.now() + 10000;
         while (text === null && Date.now() < deadline) {
