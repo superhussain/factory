@@ -112,6 +112,39 @@ test("an HTML page opens as the page, with Page and Markdown modes", async () =>
         { expanded: false, focused: true, text: "Expand" },
       );
 
+      // Escape pressed inside the walkthrough-map frame collapses it too.
+      const expanded = () =>
+        page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded"));
+      await page.click("#d-doc .html-page-expand");
+      const frame = page
+        .frames()
+        .find((f) => !f.detached && f.url().split("#")[0].endsWith("/001-page/walkthrough.html"));
+      await frame.click("#doc-title");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => !document.querySelector("#d-doc .html-page").classList.contains("expanded"),
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.activeElement === document.querySelector("#d-doc .html-page-expand"),
+        ),
+        true,
+      );
+
+      // The close message from the dashboard window itself leaves the box expanded.
+      // The second message arrives after onPageClose has handled the first.
+      await page.click("#d-doc .html-page-expand");
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            addEventListener("message", (e) => e.data === "done" && resolve());
+            window.postMessage({ type: "factory-page-close", v: 1 }, "*");
+            window.postMessage("done", "*");
+          }),
+      );
+      assert.equal(await expanded(), true);
+      await page.click("#d-doc .html-page-expand");
+
       // 2. Markdown shows the markdown and stepper. Page brings the frame back.
       await page.click("#d-doc .html-page-modes button:nth-child(2)");
       await page.waitForSelector("#d-doc .stepper");

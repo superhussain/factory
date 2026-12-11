@@ -848,6 +848,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .html-page { border: 1px solid var(--line); border-radius: 12px; padding: 8px 16px; margin: 0 0 1em; }
   .html-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .html-page-modes { display: flex; gap: 8px; margin-right: auto; }
+  .html-page-modes .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .html-page-modes .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .html-page-view { position: relative; height: max(420px, 85dvh); margin-top: 8px; }
   .html-page-loading { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
@@ -7315,6 +7316,7 @@ function addHtmlPage(root, live, f, pages, shown) {
     b.type = 'button';
     b.className = 'btn';
     b.textContent = c.text;
+    b.dataset.mode = c.file ? 'html' : 'md';
     b.setAttribute('aria-pressed', String(c.file === shown));
     b.addEventListener('click', () => {
       if (c.file === shown) return;
@@ -7372,6 +7374,14 @@ function addHtmlPage(root, live, f, pages, shown) {
   }
   root.prepend(box);
 }
+
+// Escape inside a page frame posts factory-page-close. Only the frame's own expanded box collapses.
+function onPageClose(e) {
+  if (e.data?.type !== 'factory-page-close' || e.data.v !== 1) return;
+  const frame = [...document.querySelectorAll('.html-page-frame')].find((x) => x.contentWindow === e.source);
+  frame?.closest('.html-page.expanded')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+}
+window.addEventListener('message', onPageClose);
 
 // A page's HTML. A merged page renders each round under a Round N heading, oldest first,
 // with relative images resolving against that round's own file.
