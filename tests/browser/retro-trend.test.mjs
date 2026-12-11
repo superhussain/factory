@@ -174,6 +174,10 @@ test(
       await page.focus("#retro-trend li:nth-child(2) a.retro-trend-run");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => location.hash === "#/retros/20261111T090000Z-b2c3d4");
+      await page.waitForFunction(
+        () => document.activeElement?.id === "retro-h-20261111T090000Z-b2c3d4",
+        { timeout: 5000 },
+      );
       await page.evaluate(() => {
         location.hash = "#/retros";
       });

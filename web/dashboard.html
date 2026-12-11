@@ -239,7 +239,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
-  .pacing-label.is-first { text-anchor: start; } /* starts at the chart edge so "Sep 28" clears "Oct 5" on phones */
+  .pacing-value { paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+  .pacing-label.is-first { text-anchor: start; } /* first label starts at the chart edge so it clears the second on phones */
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
@@ -4273,7 +4274,8 @@ function renderRetroTrend() {
     retroTrendDrawn = null;
     return;
   }
-  if (retroTrendDrawn === retros) return;
+  const drawn = JSON.stringify(retros);
+  if (retroTrendDrawn === drawn) return;
   const num = (n) => n.toLocaleString('en-US');
   const el = (tag, className) => {
     const node = document.createElement(tag);
@@ -4289,7 +4291,7 @@ function renderRetroTrend() {
     return li;
   }));
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
-  const max = Math.max(...totals.map((t) => t.total));
+  const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
   bars.setAttribute('aria-label', 'Retro runs, oldest first');
   bars.append(...runs.map((run, i) => {
@@ -4322,7 +4324,7 @@ function renderRetroTrend() {
     return li;
   }));
   chart.replaceChildren(legend, bars);
-  retroTrendDrawn = retros;
+  retroTrendDrawn = drawn;
 }
 
 function renderRetrosPage() {
@@ -4377,7 +4379,7 @@ function renderRetrosPage() {
     const meta = [esc(run.host), esc(retroDay(run.from)) + ' to ' + esc(retroDay(run.to)), run.sessions + (run.sessions === 1 ? ' session' : ' sessions')]
       .concat(run.rejected ? [run.rejected + ' rejected'] : []).concat('<code>' + esc(run.run) + '</code>').join(' · ');
     return '<section class="settings-section retro-run" id="retro-run-' + esc(run.run) + '" aria-labelledby="retro-h-' + esc(run.run) + '">' +
-      '<div class="retro-head"><div><h3 id="retro-h-' + esc(run.run) + '">' + esc(retroWhen(run.run)) + '</h3><p class="retro-run-meta">' + meta + '</p>' +
+      '<div class="retro-head"><div><h3 id="retro-h-' + esc(run.run) + '" tabindex="-1">' + esc(retroWhen(run.run)) + '</h3><p class="retro-run-meta">' + meta + '</p>' +
       '<p class="retro-summary">' + summary + '</p></div></div>' +
       '<div class="retro-findings-head" aria-hidden="true"><span>#</span><span>Finding</span><span>Share of estimated cost</span><span>Card</span></div>' +
       '<ol class="retro-findings">' + items + '</ol>' + loose + '</section>';
@@ -4387,6 +4389,8 @@ function renderRetrosPage() {
   if (target && target !== retrosScrolled && document.getElementById(target)) {
     retrosScrolled = target;
     document.getElementById(target).scrollIntoView({ block: 'center' });
+    // A trend bar sits far above its run, so focus follows the scroll.
+    if (document.activeElement?.classList.contains('retro-trend-run')) $('retro-h-' + route.run).focus({ preventScroll: true });
   }
 }
 
