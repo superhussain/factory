@@ -239,6 +239,25 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+  .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
+  .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
+  .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
+  @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
+  .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
+  .retro-trend-seg { display: block; flex: none; }
+  .retro-trend-day { position: absolute; top: 100%; margin-top: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .retro-trend-day.is-first { left: 0; }
+  .retro-trend-day.is-last { right: 0; }
+  .retro-cat-navigation { background: var(--info); }
+  .retro-cat-automated-checks { background: var(--pass-fg); }
+  .retro-cat-reviewer-rules { background: var(--accent); }
+  .retro-cat-steering { background: var(--changes-fg); }
+  .retro-cat-tool-economy { background: var(--host-fg); }
+  .retro-cat-information-access { background: var(--ref-fg); }
+  .retro-cat-permissions { background: var(--alert); }
   #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
@@ -1400,6 +1419,7 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
   </section>
   <section class="settings-section" id="pacing" aria-labelledby="pacing-heading"><h3 id="pacing-heading">Pacing</h3><p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div></section>
   <section class="settings-section" id="spend" aria-labelledby="spend-heading"><h3 id="spend-heading">Cost per merged PR</h3><p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div></section>
+  <section class="settings-section" id="retro-trend" aria-labelledby="retro-trend-heading"><h3 id="retro-trend-heading">Findings over time</h3><p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div></section>
   <h3 class="retros-runs-heading" id="retros-runs-heading">Retro runs</h3>
   <p class="muted" id="retros-status" role="status"></p>
   <div id="retros-list"></div>
@@ -4214,9 +4234,85 @@ const retroRef = (id) => /^\d+/.exec(id)?.[0] ?? id;
 const retroShort = (title) => title.length > 24 ? title.slice(0, 23) + '…' : title;
 const RETRO_CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 
+// Findings over time: one stacked bar of estimated finding tokens per retro run, oldest first.
+const RETRO_TREND_CATEGORIES = ['navigation', 'automated-checks', 'reviewer-rules', 'steering', 'tool-economy', 'information-access', 'permissions'];
+const RETRO_TREND_LOADED = 'Estimated tokens per retro run: each finding\'s count times its cost, stacked by category. Oldest run on the left. Select a bar to open its run.';
+let retroTrendDrawn = null;
+
+function retroTrendTotals(run) {
+  const tokens = RETRO_TREND_CATEGORIES.map((category) => run.findings
+    .filter((f) => f.category === category)
+    .reduce((sum, f) => sum + f.count * f.cost, 0));
+  return { total: tokens.reduce((a, b) => a + b, 0), tokens };
+}
+
+function renderRetroTrend() {
+  const chart = $('retro-trend-chart');
+  $('retro-trend-status').textContent = retrosFailed ? 'Could not load findings. Reload to try again.'
+    : retros === null ? 'Loading findings\u2026'
+    : !retros.length ? 'No retro runs yet.'
+    : RETRO_TREND_LOADED;
+  if (retrosFailed || !retros?.length) {
+    chart.replaceChildren();
+    retroTrendDrawn = null;
+    return;
+  }
+  if (retroTrendDrawn === retros) return;
+  const num = (n) => n.toLocaleString('en-US');
+  const el = (tag, className) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    return node;
+  };
+  const legend = el('ul', 'retro-trend-legend');
+  legend.setAttribute('aria-label', 'Finding categories');
+  legend.append(...RETRO_TREND_CATEGORIES.map((category) => {
+    const li = document.createElement('li'), swatch = el('span', 'retro-trend-swatch retro-cat-' + category);
+    swatch.setAttribute('aria-hidden', 'true');
+    li.append(swatch, category);
+    return li;
+  }));
+  const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
+  const max = Math.max(...totals.map((t) => t.total));
+  const bars = el('ol', 'retro-trend-bars');
+  bars.setAttribute('aria-label', 'Retro runs, oldest first');
+  bars.append(...runs.map((run, i) => {
+    const { total, tokens } = totals[i], li = document.createElement('li');
+    const link = el('a', 'retro-trend-run'), stack = el('span', 'retro-trend-stack');
+    const parts = RETRO_TREND_CATEGORIES.map((category, k) => [category, tokens[k]]).filter(([, n]) => n > 0);
+    const label = retroWhen(run.run) + ': ' + num(total) + ' estimated tokens, ' + run.sessions + (run.sessions === 1 ? ' session, ' : ' sessions, ')
+      + run.rejected + ' rejected. ' + parts.map(([category, n]) => category + ' ' + num(n)).join(', ') + '.';
+    link.setAttribute('href', '#/retros/' + run.run);
+    link.setAttribute('data-run', run.run);
+    link.setAttribute('aria-label', label);
+    link.setAttribute('title', label);
+    stack.style.height = (total / max * 100).toFixed(2) + '%';
+    stack.append(...parts.map(([category, n]) => {
+      const seg = el('span', 'retro-trend-seg retro-cat-' + category);
+      seg.setAttribute('data-category', category);
+      seg.setAttribute('data-tokens', String(n));
+      seg.style.height = (n / total * 100).toFixed(2) + '%';
+      return seg;
+    }));
+    link.append(stack);
+    li.append(link);
+    const edge = i === 0 ? 'is-first' : runs.length > 1 && i === runs.length - 1 ? 'is-last' : '';
+    if (edge) {
+      const day = el('span', 'retro-trend-day ' + edge);
+      day.setAttribute('aria-hidden', 'true');
+      day.textContent = retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
+      li.append(day);
+    }
+    return li;
+  }));
+  chart.replaceChildren(legend, bars);
+  retroTrendDrawn = retros;
+}
+
 function renderRetrosPage() {
   const route = retrosShown();
   if (!route) return;
+  renderRetroTrend();
   $('retros-status').textContent = retrosFailed ? 'Could not load retros. Reload to try again.'
     : retros?.length === 0 ? 'No retro runs yet. Each retro admit uploads its findings here.' : '';
   // Statuses read the board and the backlog, so no row is drawn before both are in.
