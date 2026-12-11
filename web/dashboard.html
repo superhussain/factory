@@ -247,6 +247,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
   .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-more { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .retro-trend-more[hidden] { display: none; }
   .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
   .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
@@ -4458,6 +4460,7 @@ function renderRetroTrend() {
     li.append(swatch, category);
     return li;
   }));
+  const dayOf = (run) => retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
@@ -4487,15 +4490,20 @@ function renderRetroTrend() {
     if (edge) {
       const day = el('span', 'retro-trend-day ' + edge);
       day.setAttribute('aria-hidden', 'true');
-      day.textContent = retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
+      day.textContent = dayOf(run);
       li.append(day);
     }
     return li;
   }));
   const scroll = el('div', 'retro-trend-scroll');
   scroll.append(bars);
-  chart.replaceChildren(legend, scroll);
+  const more = el('p', 'retro-trend-more');
+  more.textContent = 'Scroll left for older runs, back to ' + dayOf(runs[0]) + '.';
+  const cue = () => { more.hidden = scroll.scrollLeft < 1; };
+  scroll.addEventListener('scroll', cue);
+  chart.replaceChildren(legend, more, scroll);
   scroll.scrollLeft = scroll.scrollWidth;
+  cue();
   retroTrendDrawn = drawn;
 }
 
