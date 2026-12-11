@@ -8,7 +8,7 @@ pub(super) const RESUME_NOTICE: &str =
     "A person resumed pickup for factory job {id}. Continue with the next step now.";
 
 static ANSWERS_LINE: Pattern = Pattern::new(
-    r"For needs\.md sha256 [0-9a-f]{12}, submitted (\S+) from",
+    r"For needs\.md sha256 ([0-9a-f]{12}), submitted (\S+) from",
     Re::ASCII,
 );
 
@@ -25,7 +25,7 @@ pub(super) fn own_claim_tag(home: &Path, j: &Value, device: &str, agent: &str) -
 }
 
 /// The newest `at` of the job's agents rows with one of roles, "" when none.
-fn newest_row_at<'a>(j: &'a Value, roles: &[&str]) -> &'a str {
+pub(super) fn newest_row_at<'a>(j: &'a Value, roles: &[&str]) -> &'a str {
     j["agents"]
         .as_array()
         .into_iter()
@@ -49,13 +49,27 @@ pub(super) fn steer_due(j: &Value) -> bool {
         && newest.is_some_and(|at| at > newest_row_at(j, &["build", "steer"]))
 }
 
-/// The submitted stamp of the job's local answers.md, or None.
-pub(super) fn answers_stamp(home: &Path, j: &Value) -> Option<String> {
+/// The job folder, needs.md sha and submitted stamp of the job's local answers.md, or None.
+fn answers_line(home: &Path, j: &Value) -> Option<(PathBuf, String, String)> {
     let folder = safe_job_folder(home, get_str(j, "project")?, get_str(j, "id")?).ok()?;
     let text = fs::read_to_string(folder.join("answers.md")).ok()?;
     let found = text.lines().find_map(|l| ANSWERS_LINE.match_start(l))?;
-    let stamp = found.get(1)?.as_str();
-    STEER_AT.is_full(stamp).then(|| stamp.to_string())
+    let (sha12, stamp) = (found.get(1)?.as_str(), found.get(2)?.as_str());
+    STEER_AT
+        .is_full(stamp)
+        .then(|| (folder, sha12.to_string(), stamp.to_string()))
+}
+
+/// The submitted stamp of the job's local answers.md, or None.
+pub(super) fn answers_stamp(home: &Path, j: &Value) -> Option<String> {
+    answers_line(home, j).map(|(_, _, stamp)| stamp)
+}
+
+/// The submitted stamp of the job's local answers.md when it answers the local needs.md, or None.
+pub(super) fn answered_stamp(home: &Path, j: &Value) -> Option<String> {
+    let (folder, sha12, stamp) = answers_line(home, j)?;
+    let needs = fs::read(folder.join("needs.md")).ok()?;
+    (crate::shared::project::sha(&needs)[..12] == sha12).then_some(stamp)
 }
 
 /// <home>/paused-stops/<job-id>, the marker that this host's pickup stopped the job's agent on a pause.
