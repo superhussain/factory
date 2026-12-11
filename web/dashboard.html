@@ -232,13 +232,13 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
   .pacing-chart { margin: 0; min-width: 0; }
   .pacing-chart figcaption { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-  .pacing-svg { display: block; width: 100%; height: auto; }
+  .pacing-svg { display: block; width: 100%; height: 150px; overflow: visible; }
   .pacing-bar { fill: var(--accent); opacity: .45; }
   .pacing-bar.is-current { opacity: 1; }
   .pacing-average { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
   .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .pacing-point { fill: var(--accent); }
-  .pacing-value, .pacing-label { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+  .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
@@ -4118,26 +4118,40 @@ function svgEl(tag, attrs) {
   return el;
 }
 
+// x in percent of the chart width, from 320 design units, so text keeps its CSS size at any width.
+const pacingX = (u) => (u / 3.2).toFixed(3) + '%';
+// "Oct 5" for the first week and each new month, else the day number.
+function pacingWeekLabel(weeks, i) {
+  const date = new Date(weeks[i].week + 'T00:00:00Z');
+  return i === 0 || weeks[i].week.slice(5, 7) !== weeks[i - 1].week.slice(5, 7)
+    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    : String(date.getUTCDate());
+}
+// 400000 reads 400k, 1250000 reads 1.3M.
+function pacingShort(n) {
+  return Math.round(n / 1000) >= 1000 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
+}
+
 function pacingBarChart(weeks) {
   const merged = weeks.map((w) => w.merged), max = Math.max(1, ...merged);
   const average = merged.slice(0, 7).reduce((a, b) => a + b, 0) / 7, y = 120 - average / max * 104;
   const figure = document.createElement('figure'), caption = document.createElement('figcaption');
-  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg', 'aria-label': 'Merged PRs per week, last 8 weeks: ' + merged.join(', ') });
+  const svg = svgEl('svg', { width: '100%', height: 150, role: 'img', class: 'pacing-svg', 'aria-label': 'Merged PRs per week, last 8 weeks: ' + merged.join(', ') });
   figure.className = 'pacing-chart';
   figure.id = 'pacing-merged-chart';
   caption.textContent = 'Merged PRs per week';
   weeks.forEach((w, i) => {
     const slot = 8 + i * 38, height = w.merged / max * 104;
-    const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: slot + 7, y: 120 - height, width: 24, height, 'data-week': w.week, 'data-value': w.merged });
-    const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: slot + 19, y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label', x: slot + 19, y: 138 });
+    const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
+    const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
+    const label = svgEl('text', { class: 'pacing-label', x: pacingX(slot + 19), y: 138 });
     title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
-    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    label.textContent = pacingWeekLabel(weeks, i);
     bar.append(title);
     svg.append(bar, value, label);
   });
-  svg.append(svgEl('line', { class: 'pacing-average', x1: 8, x2: 312, y1: y, y2: y }));
+  svg.append(svgEl('line', { class: 'pacing-average', x1: pacingX(8), x2: pacingX(312), y1: y, y2: y }));
   figure.append(caption, svg);
   return figure;
 }
@@ -4146,28 +4160,29 @@ function pacingLineChart(weeks) {
   const num = (n) => n.toLocaleString('en-US');
   const values = weeks.map((w) => w.perPr).filter((v) => v !== null), max = values.length ? Math.max(...values) : 1;
   const figure = document.createElement('figure'), caption = document.createElement('figcaption');
-  const svg = svgEl('svg', { viewBox: '0 0 320 150', role: 'img', class: 'pacing-svg',
+  const svg = svgEl('svg', { width: '100%', height: 150, role: 'img', class: 'pacing-svg',
     'aria-label': 'Tokens per merged PR per week, last 8 weeks: ' + weeks.map((w) => w.perPr === null ? 'none merged' : num(w.perPr)).join(', ') });
-  const path = svgEl('path', { class: 'pacing-line' });
   figure.className = 'pacing-chart';
   figure.id = 'pacing-cost-chart';
   caption.textContent = 'Tokens per merged PR';
-  svg.append(path);
-  let d = '', move = true;
-  weeks.forEach((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label', x: cx, y: 138 });
-    label.textContent = new Date(w.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const points = weeks.map((w, i) => {
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label', x: pacingX(cx), y: 138 });
+    label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
-    if (w.perPr === null) { move = true; return; }
-    const cy = 120 - w.perPr / max * 104;
-    const point = svgEl('circle', { class: 'pacing-point', cx, cy, r: 3.5, 'data-week': w.week, 'data-value': w.perPr }), title = svgEl('title', {});
-    title.textContent = 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR';
-    point.append(title);
-    svg.append(point);
-    d += (d ? ' ' : '') + (move ? 'M' : 'L') + cx + ' ' + cy;
-    move = false;
+    return w.perPr === null ? null : { w, cx, cy: 120 - w.perPr / max * 104 };
   });
-  path.setAttribute('d', d);
+  points.forEach((p, i) => {
+    const prev = points[i - 1];
+    if (p && prev) svg.append(svgEl('line', { class: 'pacing-line', x1: pacingX(prev.cx), y1: prev.cy, x2: pacingX(p.cx), y2: p.cy }));
+  });
+  for (const { w, cx, cy } of points.filter(Boolean)) {
+    const point = svgEl('circle', { class: 'pacing-point', cx: pacingX(cx), cy, r: 3.5, 'data-week': w.week, 'data-value': w.perPr }), title = svgEl('title', {});
+    const value = svgEl('text', { class: 'pacing-value', x: pacingX(cx), y: cy - 8 });
+    title.textContent = 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR';
+    value.textContent = pacingShort(w.perPr);
+    point.append(title);
+    svg.append(point, value);
+  }
   figure.append(caption, svg);
   return figure;
 }
