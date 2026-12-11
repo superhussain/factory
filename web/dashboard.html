@@ -4257,11 +4257,13 @@ function svgEl(tag, attrs) {
 
 // x in percent of the chart width, from 320 design units, so text keeps its CSS size at any width.
 const pacingX = (u) => (u / 3.2).toFixed(3) + '%';
+// "Nov 16" from "2026-11-16", the one date format in the Pacing section.
+const pacingWeekDate = (week) => new Date(week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 // "Oct 5" for the first week and each new month, else the day number.
 function pacingWeekLabel(weeks, i) {
   const date = new Date(weeks[i].week + 'T00:00:00Z');
   return i === 0 || weeks[i].week.slice(5, 7) !== weeks[i - 1].week.slice(5, 7)
-    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    ? pacingWeekDate(weeks[i].week)
     : String(date.getUTCDate());
 }
 // 400000 reads 400k, 1250000 reads 1.3M.
@@ -4282,7 +4284,7 @@ function pacingBarChart(weeks) {
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
     const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(slot + 19), 'data-x': pacingX(slot + 19), y: 138 });
-    title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
+    title.textContent = 'Week of ' + pacingWeekDate(w.week) + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
     bar.append(title);
@@ -4321,7 +4323,7 @@ function pacingLineChart(weeks, chart) {
   }
   const latest = weeks[7], note = document.createElement('p');
   note.className = 'pacing-chart-note';
-  note.textContent = latest[chart.key] === null ? 'Week of ' + latest.week + ': ' + chart.none : chart.title(latest);
+  note.textContent = latest[chart.key] === null ? 'Week of ' + pacingWeekDate(latest.week) + ': ' + chart.none : chart.title(latest);
   figure.append(caption, svg, note);
   return figure;
 }
@@ -4380,15 +4382,15 @@ function renderPacing() {
     return div;
   };
   $('pacing-cards').replaceChildren(
-    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + new Date(now.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })),
+    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + pacingWeekDate(now.week)),
     card('Weekly average', average.toFixed(1), 'Merged PRs, previous 7 weeks'),
     card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
     card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
   );
   const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, short: pacingShort, none: 'none merged',
-    title: (w) => 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR' };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': ' + num(w.perPr) + ' tokens per merged PR' };
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
-    title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
   pacingObserver ??= new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
   pacingObserver.disconnect();
