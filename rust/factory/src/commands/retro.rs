@@ -4958,7 +4958,7 @@ mod tests {
                     true,
                     0,
                 ),
-                result("a1", "zsh: no matches found: *.png", true, 1),
+                result("a1", "zsh: no matches found: *.png", true, 2),
             ],
         );
         assert_eq!(
@@ -4978,10 +4978,18 @@ mod tests {
         );
         fs::write(
             projects.join(SLUG).join("s1/subagents/agent-b2.jsonl"),
-            dumps(
-                &result("x", "undefined method `winsize' for nil", true, 0),
-                DEFAULT,
-            ) + "\n",
+            dumps(&assistant("x", &[bash("ls")]), DEFAULT)
+                + "\n"
+                + &dumps(
+                    &result(
+                        "x",
+                        "/var/lib/gems/2.7.0/gems/colorls-1.4.3/lib/colorls/core.rb:31:in `initialize': undefined method `winsize' for nil",
+                        true,
+                        0,
+                    ),
+                    DEFAULT,
+                )
+                + "\n",
         )
         .unwrap();
         assert_eq!(
