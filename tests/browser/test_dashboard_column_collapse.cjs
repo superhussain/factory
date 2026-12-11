@@ -360,7 +360,7 @@ async function matrix(browser, origin, support, width, theme) {
     await click(page, "spec");
     await update(without);
     assert.equal(await state(page, "approve"), "true", "explicit expanded empty stays open");
-    assert.equal(await page.$eval(".col.approve .empty", (el) => el.textContent), "none");
+    assert.equal(await page.$eval(".col.approve .empty", (el) => el.textContent), "Nothing here");
     assert.equal(await state(page, "review"), "false", "untouched empty collapses");
     assert.equal(await state(page, "spec"), "false", "explicit collapsed empty");
     await update(
