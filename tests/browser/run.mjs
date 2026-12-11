@@ -767,7 +767,7 @@ async function capture(outdir, referencePath) {
       method: "PUT",
       headers: { "Content-Type": "text/html", "If-None-Match": "*" },
       body: await readFile(
-        new URL("../../skills/factory/references/page.html", import.meta.url),
+        new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
         "utf8",
       ),
     });
@@ -2536,21 +2536,6 @@ async function capture(outdir, referencePath) {
     };
     await view("html-round-page-1280", 1280, 900, "light", openRoundPage);
     await view("html-round-page-390", 390, 844, "dark", openRoundPage, true);
-    // Before is the decision page in Markdown mode, after is the page.html shell in Page mode.
-    const openPageKit = async (page, side) => {
-      await page.evaluate(() => {
-        location.hash = "#130-ground-export/decision";
-      });
-      await page.waitForSelector("#d-doc .html-page-frame.loaded", { timeout: 30000 });
-      if (side === "before") {
-        await page.click('#d-doc .html-page-modes [data-mode="md"]');
-        await page.waitForFunction(() => !document.querySelector("#d-doc .html-page-frame"), {
-          timeout: 30000,
-        });
-      }
-    };
-    await view("page-kit-1280", 1280, 900, "light", openPageKit);
-    await view("page-kit-390", 390, 844, "dark", openPageKit, true);
     const openTemplatePage = async (page) => {
       await page.evaluate(() => {
         location.hash = "#130-ground-export/pre-review";
@@ -2559,35 +2544,6 @@ async function capture(outdir, referencePath) {
     };
     await view("template-page-1280", 1280, 900, "light", openTemplatePage);
     await view("template-page-390", 390, 844, "dark", openTemplatePage, true);
-    // Display Dark, then a Criteria nav click. Before serves main's page.html, after the branch's.
-    const openPageKitNav = async (page, side) => {
-      await put(
-        origin,
-        "/api/jobs/sample/130-ground-export/decision.walkthrough.html",
-        await readFile(
-          side === "before"
-            ? process.env.FACTORY_CAPTURE_REFERENCE_PAGE
-            : new URL("../../skills/factory/references/page.html", import.meta.url),
-          "utf8",
-        ),
-        "text/html",
-      );
-      await page.evaluate(() => {
-        const select = document.getElementById("display-theme");
-        select.value = "dark";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await openPageKit(page, "after");
-      const frame = await page.waitForFrame(
-        (f) => new URL(f.url()).pathname.endsWith("/130-ground-export/decision.walkthrough.html"),
-        { timeout: 30000 },
-      );
-      await frame.click('.kit-nav a[href="#criteria"]');
-      await frame.waitForFunction(() => location.hash === "#criteria", { timeout: 30000 });
-    };
-    if (process.env.FACTORY_CAPTURE_REFERENCE_PAGE)
-      await view("page-kit-nav-1280", 1280, 900, "light", openPageKitNav);
-    else console.log("skip page-kit-nav-1280: FACTORY_CAPTURE_REFERENCE_PAGE is unset");
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");

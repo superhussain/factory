@@ -136,7 +136,6 @@
   "tests/browser/html-stepper.test.mjs",
   "tests/browser/html-page.test.mjs",
   "tests/browser/html-page-images.test.mjs",
-  "tests/browser/page-kit.test.mjs",
   "tests/browser/walkthrough-map.test.mjs",
   "tests/browser/reassigned-links.test.mjs",
   "tests/browser/tracer-follow.test.mjs",
