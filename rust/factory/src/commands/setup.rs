@@ -10,6 +10,7 @@ use std::process::Command;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
+use crate::commands::intake::{archived_jobs, explore_history, HISTORY_ARCHIVE_PAGES};
 use crate::commands::lookup::{main_checkout, remotes};
 use crate::commands::{catch_up, pickup};
 use crate::shared::board::read_board;
@@ -1322,7 +1323,8 @@ pub fn explore(call: &Call) -> Res<()> {
         println!("removed {}", target.display());
         return Ok(());
     }
-    let autonomy = load_autonomy(&read_board(&home)?);
+    let board = read_board(&home)?;
+    let autonomy = load_autonomy(&board);
     if autonomy["paused"] == true {
         return Err(fail("autonomy is paused; no explorer run", 3));
     }
@@ -1363,6 +1365,18 @@ pub fn explore(call: &Call) -> Res<()> {
             2,
         ));
     }
+    let mut jobs = board["jobs"].as_array().cloned().unwrap_or_default();
+    jobs.extend(archived_jobs(&home, HISTORY_ARCHIVE_PAGES)?);
+    let notes = api(
+        &home,
+        "GET",
+        &format!("/api/project-documents/{slug}/notes.md"),
+        None,
+        &[200, 404],
+        &[],
+    )?;
+    let notes = (notes.status == 200).then(|| notes.text().ok()).flatten();
+    let history = explore_history(slug, &jobs, notes.as_deref());
     let repo = Path::new(repo);
     origin_git(
         repo,
@@ -1382,12 +1396,26 @@ pub fn explore(call: &Call) -> Res<()> {
     )?;
     let run = run_tag();
     let checkout = folder.join(&run);
-    let out = folder.join(format!("{run}.json"));
     snapshot(repo, &commit, &checkout)?;
-    let printed = json!({"project": slug, "run": run, "commit": commit,
-        "checkout": checkout.display().to_string(), "out": out.display().to_string()});
+    let printed = write_explore_history(&folder, slug, &run, &commit, &history)?;
     println!("{}", dumps(&printed, INDENT2));
     Ok(())
+}
+
+/// Write `<run>.history.json` beside the checkout and return what `explore` prints.
+fn write_explore_history(
+    folder: &Path,
+    slug: &str,
+    run: &str,
+    commit: &str,
+    history: &Value,
+) -> Res<Value> {
+    let path = folder.join(format!("{run}.history.json"));
+    write_atomic(&path, format!("{}\n", dumps(history, INDENT2)).as_bytes())
+        .map_err(|e| os_fail(e, &path))?;
+    Ok(json!({"project": slug, "run": run, "commit": commit,
+        "checkout": folder.join(run).display().to_string(), "history": path.display().to_string(),
+        "out": folder.join(format!("{run}.json")).display().to_string()}))
 }
 
 /// Pair this device with a host a person added in Settings. The code goes only into the POST body.
@@ -1607,6 +1635,26 @@ mod tests {
         assert!(!dest.join("link").exists() && fs::symlink_metadata(dest.join("link")).is_err());
         assert!(!dest.join(".git").exists());
         assert!(!root.join("explore/sample/run-1.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn explore_history_file() {
+        let root = temp_dir("setup-explore-history");
+        let folder = root.join("explore/sample");
+        fs::create_dir_all(&folder).unwrap();
+        let history = json!({"schema": "factory.explore-history/1", "project": "sample",
+            "decisions": [], "notes": []});
+        let printed =
+            write_explore_history(&folder, "sample", "run-1", "abc123", &history).unwrap();
+        let keys: Vec<&String> = printed.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            ["project", "run", "commit", "checkout", "history", "out"]
+        );
+        let file = folder.join("run-1.history.json");
+        assert_eq!(printed["history"], file.display().to_string());
+        assert_eq!(loads(&fs::read_to_string(&file).unwrap()).unwrap(), history);
         fs::remove_dir_all(root).unwrap();
     }
 
