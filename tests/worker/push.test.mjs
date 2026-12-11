@@ -171,6 +171,21 @@ test("stalePushes pushes a 24-hour wait once, in its window", () => {
   assert.equal(stalePushes(jobs, at("06:40")).length, 0);
 });
 
+test("an answered needs-human job does not wait", () => {
+  const done = row("005-needs-human", "needs-human", {
+    note: "answered: waiting for pickup to resume this job",
+    updated: DAY_BEFORE,
+  });
+  const again = { ...done, needs: "pick again" };
+  assert.equal(waitsOnYou(done), false);
+  assert.equal(waitsOnYou(again), true);
+  assert.deepEqual(boardPushes([row("005-needs-human", "needs-human")], [done]), []);
+  assert.deepEqual(stalePushes([done], at("06:17")), []);
+  assert.deepEqual(boardPushes([done], [again]), [
+    { kind: "needs", id: "005-needs-human", title: "Synthetic 005-needs-human" },
+  ]);
+});
+
 test("snoozed PRs do not push", () => {
   const snooze = { until: "2999-01-01T00:00:00Z", at: DAY_BEFORE };
   const snoozed = row("042-sample-export", "pr-open", {

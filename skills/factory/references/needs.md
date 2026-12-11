@@ -3,8 +3,10 @@
 - When the ask is a decision, or steps for him to run, write `needs.md` in the job
 folder, `push` it, and set `needs` to `answer the questions at $DASHBOARD#<id>/needs`.
 Submitting the form saves `answers.md` and clears needs when it names `#<id>/needs`,
-at any stage, `needs-human` included, and the daemon wakes the job: the resume
-schedule picks up an in-flight job, and pickup's Answers wake runs `recover` on a
+at any stage, `needs-human` included. At `needs-human` it also sets the note
+`answered: waiting for pickup to resume this job`, so the job leaves Needs you until
+it asks again. The daemon wakes the job: the resume schedule picks up an in-flight
+job, and pickup's Answers wake runs `recover` on a
 `needs-human` one.
 The dashboard renders it as a form, or as numbered steps when it has no questions.
 Keep secrets out of it: the Worker serves it to anyone past Access. Use 1 to 4

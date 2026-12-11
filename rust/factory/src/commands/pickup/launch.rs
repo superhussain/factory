@@ -298,7 +298,7 @@ pub(super) fn waits_on_you(j: &Value) -> bool {
     if draft_pr(j) || snoozed(j) {
         return false;
     }
-    stage == Some("needs-human")
+    stage == Some("needs-human") && !answered(j)
         || get_str(j, "needs").is_some_and(|n| !strip(n).is_empty())
         || stage == Some("pr-open") && escalated(j)
 }

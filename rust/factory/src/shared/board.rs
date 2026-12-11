@@ -234,6 +234,15 @@ pub fn unchanged(rider: &Value, change: &Value) -> bool {
     })
 }
 
+/// The note a needs.md answer leaves on a needs-human row. Change with the dashboard and worker waitsOnYou.
+pub const ANSWERED_NOTE: &str = "answered: waiting for pickup to resume this job";
+
+/// True for a needs-human job whose needs.md ask was answered.
+pub fn answered(j: &Value) -> bool {
+    get_str(j, "stage") == Some("needs-human")
+        && get_str(j, "note").is_some_and(|n| n.starts_with("answered:"))
+}
+
 /// True for an escalated job, including ones from before the field that carry only the note prefix.
 pub fn escalated(j: &Value) -> bool {
     j.get("escalated") == Some(&Value::Bool(true))
@@ -257,6 +266,15 @@ pub fn snoozed(j: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answered_reads_the_note() {
+        let row = |stage: &str, note: &str| json!({"stage": stage, "note": note});
+        assert!(answered(&row("needs-human", ANSWERED_NOTE)));
+        assert!(!answered(&row("needs-human", "stalled")));
+        assert!(!answered(&row("build", ANSWERED_NOTE)));
+        assert!(!answered(&json!({"stage": "needs-human"})));
+    }
 
     #[test]
     fn merge_patch_drops_nulls() {
