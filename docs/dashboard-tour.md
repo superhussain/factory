@@ -77,6 +77,11 @@ Route `#/retros`, key `R`.
 - Acknowledge or Unacknowledge a row. Show acknowledged reveals the hidden rows.
 - Make an idea opens New idea, prefilled with the flag, target, job, host and agent.
 - A Backlog decision link appears when one exists.
+- Pacing sits above Cost per merged PR. Its cards show merged PRs this week so far against the average of the previous 7 weeks, tokens per merged PR, and the reverted share.
+- Two charts show merged PRs per week, with the average as a dashed line, and tokens per merged PR per week. Hover a bar or point for its week and value.
+
+![Pacing on Retros](screenshots/retros-spend.png)
+
 - Retro runs are listed below the flags.
 
 ## Jump to job
