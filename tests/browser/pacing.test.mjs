@@ -216,6 +216,17 @@ test(
         JSON.stringify(boxes),
       );
       assert.ok(boxes[2].top > boxes[0].top, JSON.stringify(boxes));
+      const gridWidth = await page.$eval(
+        "#pacing-charts",
+        (grid) => grid.getBoundingClientRect().width,
+      );
+      assert.equal(Math.round(boxes[2].width), Math.round(gridWidth));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = "1000px"));
+      const wide = await page.$$eval("#pacing-charts svg", (svgs) =>
+        svgs.map((svg) => svg.getBoundingClientRect().top),
+      );
+      assert.equal(new Set(wide).size, 1, JSON.stringify(wide));
+      await page.$eval("#pacing-charts", (grid) => (grid.style.width = ""));
 
       const bars = await page.$eval("#pacing-merged-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,
@@ -253,6 +264,7 @@ test(
         ]),
         segments: figure.querySelectorAll("line.pacing-line").length,
         values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(cost.caption, "Tokens per merged PR");
       assert.equal(
@@ -266,6 +278,7 @@ test(
       ]);
       assert.equal(cost.segments, 5);
       assert.deepEqual(cost.values, ["350k", "350k", "350k", "320k", "300k", "300k", "400k"]);
+      assert.equal(cost.note, "Week of 2026-11-16: 400,000 tokens per merged PR");
       await assertLabels(page);
 
       const cycle = await page.$eval("#pacing-cycle-chart", (figure) => ({
@@ -277,6 +290,7 @@ test(
         ]),
         segments: figure.querySelectorAll("line.pacing-line").length,
         values: [...figure.querySelectorAll("text.pacing-value")].map((text) => text.textContent),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(cycle.caption, "Median cycle time");
       assert.equal(
@@ -290,6 +304,11 @@ test(
       ]);
       assert.equal(cycle.segments, 3);
       assert.deepEqual(cycle.values, ["5.0 h", "6.0 h", "7.0 h", "8.0 h", "5.5 h", "2.1 d"]);
+      assert.equal(cycle.note, "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs");
+      assert.equal(
+        await page.$$eval("#pacing-merged-chart p.pacing-chart-note", (notes) => notes.length),
+        0,
+      );
       assert.deepEqual(
         await page.$$eval("#pacing-charts > *", (charts) => charts.map((c) => c.id)),
         ["pacing-merged-chart", "pacing-cost-chart", "pacing-cycle-chart"],
@@ -300,9 +319,11 @@ test(
       const unrecorded = await page.$eval("#pacing-cycle-chart", (figure) => ({
         points: figure.querySelectorAll("circle.pacing-point").length,
         label: figure.querySelector("svg").getAttribute("aria-label"),
+        note: figure.querySelector("p.pacing-chart-note")?.textContent,
       }));
       assert.equal(unrecorded.points, 0);
       assert.equal(unrecorded.label.match(/none recorded/g).length, 8);
+      assert.equal(unrecorded.note, "Week of 2026-11-16: none recorded");
 
       answer.rows = [ROWS[0], ROWS[1]];
       await open("All projects");

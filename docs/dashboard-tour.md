@@ -80,13 +80,14 @@ Route `#/retros`, key `R`.
 - Make an idea opens New idea, prefilled with the flag, target, job, host and agent.
 - A Backlog decision link appears when one exists.
 - Pacing sits above Cost per merged PR. Its cards show merged PRs this week so far against the average of the previous 7 weeks, tokens per merged PR, and the reverted share.
-- Three charts show merged PRs per week, with the average as a dashed line, tokens per merged PR per week, and the median cycle time per week. Cycle time runs from a job's first claim to the board recording its merge. Each bar and point shows its value, and hovering shows its week. Tokens read in thousands, so 400k is 400,000.
+- Three charts show merged PRs per week, with the average as a dashed line, tokens per merged PR per week, and the median cycle time per week. Cycle time runs from a job's first claim to the board recording its merge. Each bar and point shows its value, and hovering shows its week. Under each line chart, a note gives the latest week in full, such as the PR count behind a median. Tokens read in thousands, so 400k is 400,000.
 - A bar under each project's weekly token line fills to its share, up to 100%.
 
 ![Pacing on Retros](screenshots/retros-spend.png)
 
 - Findings over time sits above Retro runs. Each bar is one retro run, oldest on the left, stacked by finding category. Its height is the run's estimated tokens, each finding's count times its cost.
 - Select a bar to open that run. Its label reads the total, sessions, rejected count and each category's tokens.
+- On a phone with many runs, the bars scroll sideways and open on the newest run.
 
 ![Findings over time on Retros](screenshots/retros-findings.png)
 
