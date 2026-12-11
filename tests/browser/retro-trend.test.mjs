@@ -170,6 +170,7 @@ test(
         ],
       );
       assert.deepEqual(shown.days, ["Nov 10", "Nov 12"]);
+      assert.equal(await page.$eval("#retro-trend .retro-trend-more", (p) => p.hidden), true);
 
       await page.focus("#retro-trend li:nth-child(2) a.retro-trend-run");
       await page.keyboard.press("Enter");
@@ -237,6 +238,16 @@ test(
       assert.ok(shown.narrowest >= 24, `narrowest bar ${shown.narrowest}px`);
       assert.equal(shown.scrolls, true);
       assert.equal(shown.newestInView, true);
+      assert.deepEqual(
+        await page.$eval("#retro-trend .retro-trend-more", (p) => [p.hidden, p.textContent]),
+        [false, "Scroll left for older runs, back to Nov 1."],
+      );
+      await page.$eval("#retro-trend .retro-trend-scroll", (scroller) => {
+        scroller.scrollLeft = 0;
+      });
+      await page.waitForFunction(
+        () => document.querySelector("#retro-trend .retro-trend-more").hidden,
+      );
 
       await page.focus("#retro-trend li:last-child a.retro-trend-run");
       await page.keyboard.down("Shift");

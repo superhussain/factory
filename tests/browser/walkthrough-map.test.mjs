@@ -140,10 +140,7 @@ test("the walkthrough template draws the map, walks stages and renders each kind
       await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
       await page.waitForSelector('.card[data-id="001-walkthrough"]');
       await clickNow(page, '.card[data-id="001-walkthrough"]');
-      await page.waitForFunction(
-        () => document.querySelector("#d-doc h1")?.textContent === "Build",
-      );
-      await page.click("#d-doc .html-stepper-bar button:last-child");
+      await page.waitForSelector("#d-doc .html-page-frame.loaded");
       const frame = await mapFrame(page);
 
       // 1. Header and tabs.
@@ -298,7 +295,7 @@ test("the walkthrough template draws the map, walks stages and renders each kind
       await frame.click('#tabs [role="tab"]:nth-child(1)');
       const collapsed = await frame.evaluate(mapSizes);
       assert.ok(collapsed.fits && collapsed.label >= 10, JSON.stringify(collapsed));
-      await page.click("#d-doc .html-stepper-bar button:first-of-type");
+      await page.click("#d-doc .html-page-expand");
       await frame.waitForFunction(() => window.innerWidth > 720);
       assert.equal(await frame.evaluate(columns, ".step"), 2);
       const expanded = await frame.evaluate(mapSizes);
@@ -310,7 +307,7 @@ test("the walkthrough template draws the map, walks stages and renders each kind
       const wide = await frame.evaluate(vSizes);
       assert.deepEqual([wide.scrolls, wide.pairCols], [false, 2], JSON.stringify(wide));
       await frame.click('#tabs [role="tab"]:nth-child(1)');
-      await page.click("#d-doc .html-stepper-bar button:first-of-type");
+      await page.click("#d-doc .html-page-expand");
       await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
       await frame.waitForFunction(() => window.innerWidth <= 720);
       assert.deepEqual(
@@ -324,7 +321,7 @@ test("the walkthrough template draws the map, walks stages and renders each kind
       assert.ok(sizes.box >= 32, JSON.stringify(sizes));
       assert.ok(sizes.pageFits, "only the map scrolls sideways, not the page");
       if (captureDir) {
-        await page.evaluate(() => document.querySelector("#d-doc .html-stepper").scrollIntoView());
+        await page.evaluate(() => document.querySelector("#d-doc .html-page").scrollIntoView());
         await page.screenshot({ path: join(captureDir, "map-mobile.png") });
       }
 

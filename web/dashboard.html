@@ -247,6 +247,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
   .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-more { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .retro-trend-more[hidden] { display: none; }
   .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
   .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
@@ -852,6 +854,16 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .html-stepper-frame.loaded { visibility: visible; }
   .html-stepper.expanded { position: fixed; inset: 12px; z-index: 70; margin: 0; background: var(--panel); display: flex; flex-direction: column; }
   .html-stepper.expanded .html-stepper-view { flex: 1; height: auto; }
+  .html-page { border: 1px solid var(--line); border-radius: 12px; padding: 8px 16px; margin: 0 0 1em; }
+  .html-page-bar { display: flex; align-items: center; gap: 8px; }
+  .html-page-modes { display: flex; gap: 8px; margin-right: auto; }
+  .html-page-modes .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+  .html-page-view { position: relative; height: max(420px, 85dvh); margin-top: 8px; }
+  .html-page-loading { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .html-page-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 8px; visibility: hidden; }
+  .html-page-frame.loaded { visibility: visible; }
+  .html-page.expanded { position: fixed; inset: 12px; z-index: 70; margin: 0; background: var(--panel); display: flex; flex-direction: column; }
+  .html-page.expanded .html-page-view { flex: 1; height: auto; }
   .muted { color: var(--muted); }
   .assignment { padding: 12px 20px; flex: none; }
 
@@ -4257,11 +4269,13 @@ function svgEl(tag, attrs) {
 
 // x in percent of the chart width, from 320 design units, so text keeps its CSS size at any width.
 const pacingX = (u) => (u / 3.2).toFixed(3) + '%';
+// "Nov 16" from "2026-11-16", the one date format in the Pacing section.
+const pacingWeekDate = (week) => new Date(week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 // "Oct 5" for the first week and each new month, else the day number.
 function pacingWeekLabel(weeks, i) {
   const date = new Date(weeks[i].week + 'T00:00:00Z');
   return i === 0 || weeks[i].week.slice(5, 7) !== weeks[i - 1].week.slice(5, 7)
-    ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    ? pacingWeekDate(weeks[i].week)
     : String(date.getUTCDate());
 }
 // 400000 reads 400k, 1250000 reads 1.3M.
@@ -4282,7 +4296,7 @@ function pacingBarChart(weeks) {
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
     const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(slot + 19), 'data-x': pacingX(slot + 19), y: 138 });
-    title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
+    title.textContent = 'Week of ' + pacingWeekDate(w.week) + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
     bar.append(title);
@@ -4321,7 +4335,7 @@ function pacingLineChart(weeks, chart) {
   }
   const latest = weeks[7], note = document.createElement('p');
   note.className = 'pacing-chart-note';
-  note.textContent = latest[chart.key] === null ? 'Week of ' + latest.week + ': ' + chart.none : chart.title(latest);
+  note.textContent = latest[chart.key] === null ? 'Week of ' + pacingWeekDate(latest.week) + ': ' + chart.none : chart.title(latest);
   figure.append(caption, svg, note);
   return figure;
 }
@@ -4380,15 +4394,15 @@ function renderPacing() {
     return div;
   };
   $('pacing-cards').replaceChildren(
-    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + new Date(now.week + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })),
+    card('This week so far', [String(now.merged), ' ', chip], 'Merged PRs, week of ' + pacingWeekDate(now.week)),
     card('Weekly average', average.toFixed(1), 'Merged PRs, previous 7 weeks'),
     card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
     card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
   );
   const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, short: pacingShort, none: 'none merged',
-    title: (w) => 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR' };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': ' + num(w.perPr) + ' tokens per merged PR' };
   const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
-    title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
+    title: (w) => 'Week of ' + pacingWeekDate(w.week) + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
   $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
   pacingObserver ??= new ResizeObserver((entries) => entries.forEach((entry) => pacingFit(entry.target)));
   pacingObserver.disconnect();
@@ -4456,6 +4470,7 @@ function renderRetroTrend() {
     li.append(swatch, category);
     return li;
   }));
+  const dayOf = (run) => retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
@@ -4485,15 +4500,20 @@ function renderRetroTrend() {
     if (edge) {
       const day = el('span', 'retro-trend-day ' + edge);
       day.setAttribute('aria-hidden', 'true');
-      day.textContent = retroWhen(run.run).replace(/, \d{4}, \d\d:\d\d UTC$/, '');
+      day.textContent = dayOf(run);
       li.append(day);
     }
     return li;
   }));
   const scroll = el('div', 'retro-trend-scroll');
   scroll.append(bars);
-  chart.replaceChildren(legend, scroll);
+  const more = el('p', 'retro-trend-more');
+  more.textContent = 'Scroll left for older runs, back to ' + dayOf(runs[0]) + '.';
+  const cue = () => { more.hidden = scroll.scrollLeft < 1; };
+  scroll.addEventListener('scroll', cue);
+  chart.replaceChildren(legend, more, scroll);
   scroll.scrollLeft = scroll.scrollWidth;
+  cue();
   retroTrendDrawn = drawn;
 }
 
@@ -7008,6 +7028,7 @@ async function openJob(id) {
     activeFile = null;
     files = [];
     filesLoading = true;
+    pageView = 'html';
     $('d-tabs').innerHTML = '';
     setDocHtml('<p class="muted">loading files</p>');
     refreshPicker();
@@ -7335,9 +7356,92 @@ function addWalkthrough(root, live, page, after) {
   else at ? at.before(box) : root.prepend(box);
 }
 
+// A single page with an HTML file beside it shows that file as the page.
+let pageView = 'html';
+
+function htmlPageFor(f) {
+  if (f.parts || ['needs.md', 'audit.md', 'idea.md'].includes(f.name)) return null;
+  const file = walkthroughFor(f.name);
+  return walkthroughs.has(file) ? file : null;
+}
+
+// Page and Markdown modes. live is false in the swipe peek: the bar shows, the frame never loads.
+function addHtmlPage(root, live, f, file) {
+  const j = jobs.find((x) => x.id === openId);
+  const box = document.createElement('section');
+  box.className = 'html-page';
+  box.setAttribute('aria-label', 'HTML page');
+  const bar = document.createElement('div');
+  bar.className = 'html-page-bar';
+  const modes = document.createElement('div');
+  modes.className = 'html-page-modes';
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', 'Page view');
+  for (const [mode, text] of [['html', 'Page'], ['md', 'Markdown']]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = text;
+    b.dataset.mode = mode;
+    b.setAttribute('aria-pressed', String(pageView === mode));
+    b.addEventListener('click', () => {
+      if (pageView === mode) return;
+      pageView = mode;
+      renderDetail();
+      $('d-doc').querySelector('.html-page-modes [data-mode="' + mode + '"]')?.focus();
+    });
+    modes.append(b);
+  }
+  bar.append(modes);
+  box.append(bar);
+  if (pageView === 'html') {
+    if (live) {
+      const expand = document.createElement('button');
+      expand.type = 'button';
+      expand.className = 'btn html-page-expand';
+      const setExpanded = (on) => {
+        box.classList.toggle('expanded', on);
+        expand.textContent = on ? 'Collapse' : 'Expand';
+        expand.setAttribute('aria-label', on ? 'Collapse page' : 'Expand page');
+      };
+      setExpanded(false);
+      expand.addEventListener('click', () => {
+        setExpanded(!box.classList.contains('expanded'));
+        expand.focus();
+      });
+      box.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !box.classList.contains('expanded')) return;
+        e.stopPropagation();
+        setExpanded(false);
+        expand.focus();
+      });
+      bar.append(expand);
+    }
+    const view = document.createElement('div');
+    view.className = 'html-page-view';
+    if (live) {
+      const loading = document.createElement('p');
+      loading.className = 'html-page-loading';
+      loading.setAttribute('role', 'status');
+      loading.textContent = 'Loading page…';
+      const frame = document.createElement('iframe');
+      frame.className = 'html-page-frame';
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.referrerPolicy = 'no-referrer';
+      frame.title = 'HTML page: ' + label(f.name);
+      frame.dataset.key = openId + '/' + file;
+      frame.addEventListener('load', () => { frame.classList.add('loaded'); loading.remove(); }, { once: true });
+      frame.src = jobBase(j) + file + walkthroughHash();
+      view.append(loading, frame);
+    }
+    box.append(view);
+  }
+  root.prepend(box);
+}
+
 // One walkthrough bar per round of a merged page, each after its round heading.
 function addPageWalkthroughs(root, live, f) {
-  if (!f.parts) return addWalkthrough(root, live, f.name);
+  if (!f.parts) return;
   for (const part of f.parts) addWalkthrough(root, live, part.name, root.querySelector('.round-head[data-round="' + part.round + '"]'));
 }
 
@@ -7371,9 +7475,14 @@ function renderDetail() {
     docDir = new URL(jobBase(j), location.href).href;
     docBase = new URL(f.name, docDir).href;
   }
-  setDocHtml(f ? pageHtml(j, f) : '<p class="muted">No files yet.</p>');
-  buildSteppers($('d-doc'), openId + '/' + activeFile);
-  if (f && f.name !== 'needs.md') addPageWalkthroughs($('d-doc'), true, f);
+  const page = f && htmlPageFor(f);
+  const keep = page && pageView === 'html' && $('d-doc').querySelector('.html-page-frame')?.dataset.key === openId + '/' + page;
+  if (!keep) {
+    setDocHtml(!f ? '<p class="muted">No files yet.</p>' : page && pageView === 'html' ? '' : pageHtml(j, f));
+    buildSteppers($('d-doc'), openId + '/' + activeFile);
+    if (f && f.name !== 'needs.md') addPageWalkthroughs($('d-doc'), true, f);
+    if (page) addHtmlPage($('d-doc'), true, f, page);
+  }
   renderGallery(j, f);
   renderFiles(j, f);
   renderMermaid();
@@ -7908,11 +8017,13 @@ function swipePeek(s, to) {
   peek.style.height = $('d-doc').offsetHeight + 'px';
   const base = docBase;
   docBase = docDir ? new URL(f.name, docDir).href : null;
-  peek.innerHTML = pageHtml(j, f);
+  const page = htmlPageFor(f);
+  peek.innerHTML = page && pageView === 'html' ? '' : pageHtml(j, f);
   docBase = base;
   peek.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
   buildSteppers(peek, null);
   if (f.name !== 'needs.md') addPageWalkthroughs(peek, false, f);
+  if (page) addHtmlPage(peek, false, f, page);
   $('d-pager').append(peek);
   s.peek = peek;
 }
@@ -11690,7 +11801,7 @@ function applyDisplay() {
   if (theme === frameTheme) return;
   frameTheme = theme;
   // replace() swaps the fragment without a history entry, so Back cannot undo the theme.
-  for (const f of document.querySelectorAll('.html-stepper-frame')) f.contentWindow.location.replace(f.src.replace(/#.*$/, '') + walkthroughHash());
+  for (const f of document.querySelectorAll('.html-stepper-frame, .html-page-frame')) f.contentWindow.location.replace(f.src.replace(/#.*$/, '') + walkthroughHash());
 }
 // The board timer runs only while the live socket is closed. Hidden or unfocused windows
 // never poll unless notifications or sounds are on. Returning to the window refreshes at once.
