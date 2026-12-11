@@ -81,9 +81,10 @@ capture the URL the dev server prints.
 
 **Walkthrough.** When `<job folder>/walkthrough.html` exists, write
 `<job folder>/build.walkthrough.html` as the interactive walkthrough rules below say.
-Show what was built on the spec's running example: keep the spec's `MAP` unchanged
-and link each step to the parts it built, one step per task or group of tasks with the code it changed, then before against after
-with the values or screenshots you captured, then the verification results. Rewrite
+Show what was built on the spec's running example: keep the spec walkthrough's flow,
+lanes and matrix, mark each part a task built as `node new`, show before against after
+with the values or screenshots you captured, then put the verification results in the
+criteria table. Rewrite
 it each run so it matches the latest build.md section. Skip it when the spec has no
 `walkthrough.html`.
 
@@ -215,15 +216,15 @@ bullets under them without opening the diff.
 An interactive walkthrough is a self-contained HTML page beside its page:
 `walkthrough.html` for `spec.md`, and `<page>.walkthrough.html` for any other page,
 such as `build.walkthrough.html` or `round-1/review-ui.walkthrough.html`. Write one
-only where your role says so. Copy the factory skill's `references/walkthrough.html`
-and fill its `DOC`, `MAP` and `TABS` as `references/visuals.md` says. Your prompt
-gives both paths. Draw each step with one visual kind: a timeline, a heat grid,
-number cards, a status table, or an `html` pattern. Mark the running example as made
-up and every measured number as measured. HTML-escape all code and diff text, use
-synthetic or code-level values only, load nothing from outside the file, and keep it
-under 1 MiB. The dashboard runs it in a sandbox that blocks every network request and
-shows it on its page's tab. It adds to the page's markdown visuals and never replaces
-them.
+only where your role says so. Copy the factory skill's `references/walkthrough.html`,
+the page kit, and keep the components `references/visuals.md` lists for your role.
+Your prompt gives both paths. Replace every sample fact with your page's facts, keep
+the `kit:` comments, and ship static markup that reads fully with scripts off. Mark
+the running example as made up and every measured number as measured. HTML-escape all
+code and diff text, use synthetic or code-level values only, load nothing from outside
+the file, and keep it under 1 MiB. The dashboard runs it in a sandbox that blocks every
+network request and shows it on its page's tab. It adds to the page's markdown visuals
+and never replaces them.
 
 Save an image as a PNG, JPEG, GIF, or WebP next to your markdown file, with a short
 kebab-case name, and embed it with a relative path:
