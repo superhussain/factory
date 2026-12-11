@@ -57,6 +57,7 @@ Route `#/inbox`, key `I`.
 - Escalated PR rows offer "Babysit PR #<n>".
 - Review-only PR rows also offer "Snooze…". Pick 1 day, 1 week, 1 month or type a time, and the PR waits in PR open with a "Snoozed until" chip until then. The drawer and card menus offer Snooze… too, and Unsnooze on a snoozed PR.
 - `W` opens the next job waiting on you, oldest update first. There is no button for it. Use the key.
+- Question, Escalated PR, Needs recovery and Backlog decision chips each carry an icon.
 
 ## Notifications
 
@@ -80,6 +81,7 @@ Route `#/retros`, key `R`.
 - A Backlog decision link appears when one exists.
 - Pacing sits above Cost per merged PR. Its cards show merged PRs this week so far against the average of the previous 7 weeks, tokens per merged PR, and the reverted share.
 - Three charts show merged PRs per week, with the average as a dashed line, tokens per merged PR per week, and the median cycle time per week. Cycle time runs from a job's first claim to the board recording its merge. Each bar and point shows its value, and hovering shows its week. Tokens read in thousands, so 400k is 400,000.
+- A bar under each project's weekly token line fills to its share, up to 100%.
 
 ![Pacing on Retros](screenshots/retros-spend.png)
 
@@ -130,6 +132,7 @@ At 760 px wide or less:
 - Settings sections sit in a row that scrolls sideways.
 - Touch targets are 44 px.
 - Display, Install app adds the dashboard to the home screen where the browser allows.
+- An expanded column with no cards says "Nothing here".
 
 ## Settings
 
@@ -163,6 +166,7 @@ Route `#/settings/hosts`.
 - Add host, pair it with a one-time code, then Confirm.
 - Retire a host, or issue a New code.
 - Only active hosts pick up work.
+- A green dot before the name means the host checked in recently. A grey dot means it is offline or has not checked in yet.
 
 ### Display
 
@@ -175,6 +179,8 @@ Route `#/settings/display`.
 - Board columns, Card details, Job panel links and New idea project.
 - Reset and Install app.
 - These settings are saved in this browser only.
+
+![The board in the dark theme](screenshots/board-dark.png)
 
 ### Notifications
 
