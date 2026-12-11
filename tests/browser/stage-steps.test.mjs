@@ -34,7 +34,11 @@ const stepper = (page, id) =>
   page.$eval(`.card.needs-you[data-id="${id}"] .chip.stage-steps`, (chip) => ({
     dots: [...chip.querySelectorAll(".steps i")].map((i) => i.className),
     hidden: chip.querySelector(".steps").getAttribute("aria-hidden"),
-    text: chip.textContent,
+    visible: [...chip.childNodes]
+      .filter((n) => n.nodeType === 3)
+      .map((n) => n.textContent)
+      .join(""),
+    sr: chip.querySelector(".sr-only").textContent,
     title: chip.title,
   }));
 
@@ -58,13 +62,15 @@ test("stage steps", { timeout: 120000 }, async () => {
     assert.deepEqual(await stepper(page, "051-sample-retry"), {
       dots: ["done", "here", "todo", "todo", "todo"],
       hidden: "true",
-      text: "build",
+      visible: "build",
+      sr: ", step 2 of 5",
       title: "Paused at build, step 2 of 5",
     });
     assert.deepEqual(await stepper(page, "042-sample-export"), {
       dots: ["done", "done", "done", "done", "here"],
       hidden: "true",
-      text: "pr-open",
+      visible: "pr-open",
+      sr: ", step 5 of 5",
       title: "Paused at pr-open, step 5 of 5",
     });
     assert.equal(

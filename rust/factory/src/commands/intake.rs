@@ -5558,6 +5558,7 @@ pub(crate) fn archived_jobs(home: &Path, max_pages: u64) -> Res<Vec<Value>> {
 
 const HISTORY_DECISIONS_MAX: usize = 40;
 const HISTORY_NOTES_MAX: usize = 20;
+const HISTORY_ID_MAX: usize = 80;
 pub(crate) const HISTORY_ARCHIVE_PAGES: u64 = 4;
 
 /// `text` as one safe line of at most `limit` characters, or None.
@@ -5646,16 +5647,18 @@ pub(crate) fn explore_history(slug: &str, jobs: &[Value], notes: Option<&str>) -
         let Some(title) = safe_line(&title, 120) else {
             continue;
         };
-        let Some(id) = get_str(j, "id").filter(|id| JOB_ID.is_full(id)) else {
+        let Some(id) = get_str(j, "id")
+            .filter(|id| JOB_ID.is_full(id) && id.chars().count() <= HISTORY_ID_MAX)
+        else {
             continue;
         };
         let at = j
             .get("done")
             .or_else(|| j.get("updated"))
-            .filter(|a| a.as_str().is_some_and(|a| a.chars().count() < 40));
-        let key = at.map_or(String::new(), py_str);
+            .and_then(Value::as_str)
+            .filter(|a| parse_stamp(a).is_some_and(|s| format_stamp(s) == *a));
         rows.push((
-            key,
+            at.unwrap_or("").to_string(),
             json!({"id": id, "from": from, "kind": kind, "title": title,
                    "outcome": outcome, "reason": reason, "at": at}),
         ));
@@ -8459,6 +8462,30 @@ mod backlog_triage_pass_test {
         assert_eq!(rows.len(), HISTORY_DECISIONS_MAX);
         assert_eq!(rows[0]["id"], "44-x");
         assert_eq!(rows[39]["id"], "5-x");
+    }
+
+    #[test]
+    fn explore_history_keeps_stamps_and_short_ids() {
+        let row = |id: String, updated: &str| {
+            json!({"id": id, "stage": "closed", "updated": updated,
+                "backlog": {"line": "- [ ] sample: Idea", "decision": "denied"}})
+        };
+        let jobs = vec![
+            row("1-a".into(), "use only cleanup ideas"),
+            row("2-b".into(), "2026-1-5T1:2:3Z"),
+            row("3-c".into(), "2026-12-01T10:00:00Z"),
+            row(format!("1-{}", "a".repeat(78)), "2026-12-01T10:00:00Z"),
+            row(format!("1-{}", "a".repeat(79)), "2026-12-01T10:00:00Z"),
+        ];
+        let h = explore_history("sample", &jobs, None);
+        let rows = h["decisions"].as_array().unwrap();
+        let at = |id: &str| rows.iter().find(|r| r["id"] == id).map(|r| r["at"].clone());
+        assert_eq!(rows.len(), 4);
+        assert_eq!(at("1-a"), Some(Value::Null));
+        assert_eq!(at("2-b"), Some(Value::Null));
+        assert_eq!(at("3-c"), Some(json!("2026-12-01T10:00:00Z")));
+        assert!(at(&format!("1-{}", "a".repeat(78))).is_some());
+        assert!(at(&format!("1-{}", "a".repeat(79))).is_none());
     }
 
     #[test]

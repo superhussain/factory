@@ -168,6 +168,16 @@ test(
       ]);
       assert.equal(shown.chip, "chip pacing-pace is-above");
 
+      const boxes = await page.$$eval("#pacing-charts svg", (svgs) =>
+        svgs.map((svg) => svg.getBoundingClientRect()).map((r) => ({ width: r.width, top: r.top })),
+      );
+      assert.equal(boxes.length, 3);
+      assert.ok(
+        boxes.every((b) => b.width >= 320),
+        JSON.stringify(boxes),
+      );
+      assert.ok(boxes[2].top > boxes[0].top, JSON.stringify(boxes));
+
       const bars = await page.$eval("#pacing-merged-chart", (figure) => ({
         caption: figure.querySelector("figcaption").textContent,
         label: figure.querySelector("svg").getAttribute("aria-label"),
