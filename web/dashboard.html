@@ -247,6 +247,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
   .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-scroll.has-older { mask-image: linear-gradient(to right, transparent, #000 40px); }
   .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
   .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
@@ -4493,7 +4494,10 @@ function renderRetroTrend() {
   const scroll = el('div', 'retro-trend-scroll');
   scroll.append(bars);
   chart.replaceChildren(legend, scroll);
+  const syncOlder = () => scroll.classList.toggle('has-older', scroll.scrollLeft > 0);
+  scroll.addEventListener('scroll', syncOlder, { passive: true });
   scroll.scrollLeft = scroll.scrollWidth;
+  syncOlder();
   retroTrendDrawn = drawn;
 }
 
