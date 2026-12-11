@@ -68,7 +68,11 @@ function measure(page, id) {
     };
     return {
       chips: [...(tags?.querySelectorAll(".chip") ?? [])].map((c) => ({
-        text: c.textContent,
+        text: (() => {
+          const copy = c.cloneNode(true);
+          copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+          return copy.textContent;
+        })(),
         ...rect(c),
         clientWidth: c.clientWidth,
         scrollWidth: c.scrollWidth,
