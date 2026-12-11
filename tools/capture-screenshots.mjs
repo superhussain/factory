@@ -458,6 +458,9 @@ async function capture() {
             (cell) => cell.textContent === "example-host",
           ),
       );
+      await page.evaluate(() =>
+        document.getElementById("audit-flags").scrollIntoView({ block: "start" }),
+      );
     });
     await view(
       "retros-red-flags-phone",

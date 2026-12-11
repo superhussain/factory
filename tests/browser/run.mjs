@@ -2537,19 +2537,32 @@ async function capture(outdir, referencePath) {
       });
       if (await page.$("#audit-flags-heading")) {
         await page.waitForSelector("#audit-flags-rows tr");
-        await page.evaluate(() => {
-          if (innerWidth > 600)
-            return document
-              .getElementById("audit-flags-heading")
-              .scrollIntoView({ block: "start" });
-          document.getElementById("audit-flags-pager").scrollIntoView({ block: "end" });
-          const wrap = document.getElementById("audit-flags-wrap");
-          wrap.scrollLeft = wrap.scrollWidth;
-        });
+        await page.evaluate(() =>
+          document.getElementById("audit-flags-heading").scrollIntoView({ block: "start" }),
+        );
       }
     };
     flagsHosts = true;
     try {
+      const openRetrosTop = async (page, _side, fold = false) => {
+        await page.evaluate(() => (location.hash = "#/retros"));
+        await page.waitForFunction(() => {
+          const status = document.getElementById("retros-status").textContent;
+          return status && !status.startsWith("Loading");
+        });
+        if (fold)
+          for (const id of ["pacing", "spend"]) {
+            const toggle = await page.$(`#${id} .retros-fold-toggle`);
+            if (toggle) await toggle.click();
+          }
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => scrollTo(0, 0));
+      };
+      await view("retros-top-desktop", 1440, 900, "light", openRetrosTop);
+      await view("retros-top-mobile", 390, 844, "dark", openRetrosTop);
+      await view("retros-folded-desktop", 1440, 900, "light", (page, side) =>
+        openRetrosTop(page, side, true),
+      );
       await view("retros-flags-desktop", 1440, 900, "light", openRetrosFlags);
       await view("retros-flags-mobile", 390, 844, "dark", openRetrosFlags);
       await view("retros-flags-acked-desktop", 1440, 900, "light", async (page, side) => {
