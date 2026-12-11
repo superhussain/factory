@@ -38,6 +38,7 @@ const WEEKS = [
 ];
 const LOADED = "All projects, last 8 weeks, by the UTC Monday each job finished.";
 const LABELS = ["Sep 28", "Oct 5", "12", "19", "26", "Nov 2", "9", "16"];
+const DATES = ["Sep 28", "Oct 5", "Oct 12", "Oct 19", "Oct 26", "Nov 2", "Nov 9", "Nov 16"];
 
 // Every Pacing SVG scales by width only, its labels compute 12px, and no two labels in one
 // chart overlap.
@@ -250,7 +251,7 @@ test(
           week,
           String(merged[i]),
           i === 7,
-          `Week of ${week}: ${merged[i]} merged PR${merged[i] === 1 ? "" : "s"}`,
+          `Week of ${DATES[i]}: ${merged[i]} merged PR${merged[i] === 1 ? "" : "s"}`,
         ]),
       );
       assert.equal(bars.averages, 1);
@@ -274,11 +275,11 @@ test(
       assert.equal(cost.points.length, 7);
       assert.deepEqual(cost.points.at(-1), [
         "2026-11-16",
-        "Week of 2026-11-16: 400,000 tokens per merged PR",
+        "Week of Nov 16: 400,000 tokens per merged PR",
       ]);
       assert.equal(cost.segments, 5);
       assert.deepEqual(cost.values, ["350k", "350k", "350k", "320k", "300k", "300k", "400k"]);
-      assert.equal(cost.note, "Week of 2026-11-16: 400,000 tokens per merged PR");
+      assert.equal(cost.note, "Week of Nov 16: 400,000 tokens per merged PR");
       await assertLabels(page);
 
       const cycle = await page.$eval("#pacing-cycle-chart", (figure) => ({
@@ -300,11 +301,11 @@ test(
       assert.equal(cycle.points.length, 6);
       assert.deepEqual(cycle.points.at(-1), [
         "2026-11-16",
-        "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs",
+        "Week of Nov 16: median 2.1 d from start to merge, 2 PRs",
       ]);
       assert.equal(cycle.segments, 3);
       assert.deepEqual(cycle.values, ["5.0 h", "6.0 h", "7.0 h", "8.0 h", "5.5 h", "2.1 d"]);
-      assert.equal(cycle.note, "Week of 2026-11-16: median 2.1 d from start to merge, 2 PRs");
+      assert.equal(cycle.note, "Week of Nov 16: median 2.1 d from start to merge, 2 PRs");
       assert.equal(
         await page.$$eval("#pacing-merged-chart p.pacing-chart-note", (notes) => notes.length),
         0,
@@ -323,7 +324,7 @@ test(
       }));
       assert.equal(unrecorded.points, 0);
       assert.equal(unrecorded.label.match(/none recorded/g).length, 8);
-      assert.equal(unrecorded.note, "Week of 2026-11-16: none recorded");
+      assert.equal(unrecorded.note, "Week of Nov 16: none recorded");
 
       answer.rows = [ROWS[0], ROWS[1]];
       await open("All projects");
