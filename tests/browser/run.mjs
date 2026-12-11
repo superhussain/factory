@@ -389,6 +389,8 @@ const CAPTURE_MERGED = Array.from({ length: 30 }, (_, n) => {
 const CAPTURE_BOARD = [...CAPTURE_JOBS, ...CAPTURE_MERGED];
 const CAPTURE_GROUNDING_FILES = {
   "spec.md": "# Synthetic grounded export\n\nCapture fixture content, not real job data.\n",
+  "round-1/review-ui.md": "PASS\n\nThe synthetic round 1 UI review.\n",
+  "round-2/review-ui.md": "PASS\n\nThe synthetic round 2 UI review.\n",
   "round-1/review-code.md":
     "CHANGES\n\nThe synthetic code review.\n\n## Findings\n\nSynthetic finding.\n",
   "round-1/grounding.md": [
@@ -720,11 +722,20 @@ async function capture(outdir, referencePath) {
     for (const [name, body] of Object.entries(CAPTURE_GROUNDING_FILES))
       await put(origin, "/api/jobs/sample/130-ground-export/" + name, body, "text/markdown");
     // The Worker refuses an HTML read outside a frame, so put() cannot read it first.
-    await fetch(origin + "/api/jobs/sample/130-ground-export/walkthrough.html", {
-      method: "PUT",
-      headers: { "Content-Type": "text/html", "If-None-Match": "*" },
-      body: await readFile(new URL("../fixtures/walkthrough-map.html", import.meta.url), "utf8"),
-    });
+    const mapHtml = await readFile(
+      new URL("../fixtures/walkthrough-map.html", import.meta.url),
+      "utf8",
+    );
+    for (const name of [
+      "walkthrough.html",
+      "round-1/review-ui.walkthrough.html",
+      "round-2/review-ui.html",
+    ])
+      await fetch(origin + "/api/jobs/sample/130-ground-export/" + name, {
+        method: "PUT",
+        headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+        body: mapHtml,
+      });
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -2368,6 +2379,17 @@ async function capture(outdir, referencePath) {
     };
     await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
     await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
+    const openRoundPage = async (page, side) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/review-ui";
+      });
+      await page.waitForSelector(
+        side === "before" ? "#d-doc .html-stepper" : "#d-doc .html-page-frame.loaded",
+        { timeout: 30000 },
+      );
+    };
+    await view("html-round-page-1280", 1280, 900, "light", openRoundPage);
+    await view("html-round-page-390", 390, 844, "dark", openRoundPage, true);
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");
