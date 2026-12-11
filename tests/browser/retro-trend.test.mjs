@@ -219,7 +219,8 @@ test(
         const widths = [...section.querySelectorAll("a.retro-trend-run")].map(
           (a) => a.getBoundingClientRect().width,
         );
-        const scroller = section.querySelector(".retro-trend-scroll").getBoundingClientRect();
+        const scroller = section.querySelector(".retro-trend-scroll");
+        const box = scroller.getBoundingClientRect();
         const last = section
           .querySelector("li:last-child a.retro-trend-run")
           .getBoundingClientRect();
@@ -227,10 +228,8 @@ test(
           fits: section.scrollWidth <= section.clientWidth,
           bars: widths.length,
           narrowest: Math.min(...widths),
-          scrolls:
-            section.querySelector(".retro-trend-scroll").scrollWidth >
-            section.querySelector(".retro-trend-scroll").clientWidth,
-          newestInView: last.left >= scroller.left && last.right <= scroller.right,
+          scrolls: scroller.scrollWidth > scroller.clientWidth,
+          newestInView: last.left >= box.left && last.right <= box.right,
         };
       });
       assert.equal(shown.fits, true);
