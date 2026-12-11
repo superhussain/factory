@@ -174,8 +174,8 @@ test("walkthrough html: page names only, 1 MiB cap, frame loads only, sandbox CS
   s.env.config = { embed_origins: ["https://paseo.example.test", "paseo://app"] };
   const base =
     "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-    "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; " +
-    "frame-ancestors 'self'";
+    "style-src 'unsafe-inline'; img-src data: https://factory.example.test/jobs/sample/001/; " +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
   const csp = base + " https://paseo.example.test paseo://app";
   const body = "<!doctype html><p>hi</p><script>1</script>";
   const pages = {
