@@ -782,6 +782,120 @@
         "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: main\n---\n# Sample\n"]
       },
       "exit": 5
+    },
+    {
+      "id": "setup/explore-history-requests",
+      "argv": ["--home", "{home}", "explore", "sample"],
+      "home": "setup-explore",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "jobs": [
+              {
+                "id": "2806-cache-pickup-board",
+                "project": "sample",
+                "stage": "closed",
+                "updated": "2026-12-01T10:00:00Z",
+                "backlog": {
+                  "line": "- [ ] sample: Cache board reads in pickup",
+                  "decision": "denied",
+                  "notes": "Stale reads caused a double claim",
+                  "decider": "person"
+                }
+              },
+              {
+                "id": "2801-cache-board-reads",
+                "project": "sample",
+                "stage": "closed",
+                "title": "sample: Cache board reads",
+                "updated": "2026-11-30T10:00:00Z",
+                "origin": {"by": "explorer", "project": "sample", "kind": "cleanup", "gate": "human"},
+                "decision": {"verdict": "CLOSED", "decider": "person"}
+              },
+              {
+                "id": "2803-retry-flaky-fetch",
+                "project": "sample",
+                "stage": "merged",
+                "updated": "2026-11-29T10:00:00Z",
+                "backlog": {
+                  "line": "- [ ] sample: Retry the flaky fetch in sync",
+                  "decision": "approved",
+                  "notes": "The 3am sync failures are real",
+                  "decider": "person"
+                }
+              }
+            ],
+            "autonomy": {
+              "paused": false,
+              "projects": ["sample"],
+              "self": []
+            }
+          }
+        ],
+        "GET /api/board/archive?page=1": [200, {"jobs": [], "page": 1, "pages": 1}],
+        "GET /api/project-documents/sample/notes.md": [200, "# Notes\n- Keep pickup board reads fresh.\n"],
+        "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: main\n---\n# Sample\n"]
+      },
+      "exit": 5
+    },
+    {
+      "id": "setup/explore-history-archive-fails",
+      "argv": ["--home", "{home}", "explore", "sample"],
+      "home": "setup-explore",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "jobs": [
+              {
+                "id": "2806-cache-pickup-board",
+                "project": "sample",
+                "stage": "closed",
+                "updated": "2026-12-01T10:00:00Z",
+                "backlog": {
+                  "line": "- [ ] sample: Cache board reads in pickup",
+                  "decision": "denied",
+                  "notes": "Stale reads caused a double claim",
+                  "decider": "person"
+                }
+              },
+              {
+                "id": "2801-cache-board-reads",
+                "project": "sample",
+                "stage": "closed",
+                "title": "sample: Cache board reads",
+                "updated": "2026-11-30T10:00:00Z",
+                "origin": {"by": "explorer", "project": "sample", "kind": "cleanup", "gate": "human"},
+                "decision": {"verdict": "CLOSED", "decider": "person"}
+              },
+              {
+                "id": "2803-retry-flaky-fetch",
+                "project": "sample",
+                "stage": "merged",
+                "updated": "2026-11-29T10:00:00Z",
+                "backlog": {
+                  "line": "- [ ] sample: Retry the flaky fetch in sync",
+                  "decision": "approved",
+                  "notes": "The 3am sync failures are real",
+                  "decider": "person"
+                }
+              }
+            ],
+            "autonomy": {
+              "paused": false,
+              "projects": ["sample"],
+              "self": []
+            }
+          }
+        ],
+        "GET /api/board/archive?page=1": [500, "boom"],
+        "GET /api/project-documents/sample/notes.md": [200, "# Notes\n- Keep pickup board reads fresh.\n"],
+        "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: main\n---\n# Sample\n"]
+      },
+      "exit": 5
     }
   ]
 }
