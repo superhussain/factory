@@ -125,6 +125,13 @@ test(
         })),
         days: [...section.querySelectorAll(".retro-trend-day")].map((span) => span.textContent),
       }));
+      assert.deepEqual(
+        await page.$eval(".retro-trend-scroll", (s) => [
+          s.classList.contains("has-older"),
+          getComputedStyle(s).maskImage,
+        ]),
+        [false, "none"],
+      );
       assert.equal(shown.previous, "spend");
       assert.equal(shown.next, "retro-runs");
       assert.equal(shown.heading, "Findings over time");
@@ -204,7 +211,7 @@ test(
 );
 
 test(
-  "findings over time keeps 30 runs at least 24px wide on a phone and opens on the newest",
+  "findings over time keeps 30 runs at least 24px wide on a phone, opens on the newest and fades the left edge",
   { timeout: 120000 },
   async () => {
     await withRetros({ width: 390, height: 844 }, async ({ page, answer, open }) => {
@@ -230,6 +237,8 @@ test(
           narrowest: Math.min(...widths),
           scrolls: scroller.scrollWidth > scroller.clientWidth,
           newestInView: last.left >= box.left && last.right <= box.right,
+          older: scroller.classList.contains("has-older"),
+          mask: getComputedStyle(scroller).maskImage,
         };
       });
       assert.equal(shown.fits, true);
@@ -237,6 +246,8 @@ test(
       assert.ok(shown.narrowest >= 24, `narrowest bar ${shown.narrowest}px`);
       assert.equal(shown.scrolls, true);
       assert.equal(shown.newestInView, true);
+      assert.equal(shown.older, true);
+      assert.notEqual(shown.mask, "none");
 
       await page.focus("#retro-trend li:last-child a.retro-trend-run");
       await page.keyboard.down("Shift");
@@ -248,6 +259,17 @@ test(
         return [bar.matches(".retro-trend-run:focus-visible"), getComputedStyle(bar).outlineOffset];
       });
       assert.deepEqual(ring, [true, "-2px"]);
+
+      const oldest = await page.evaluate(async () => {
+        const s = document.querySelector(".retro-trend-scroll");
+        const scrolled = new Promise((resolve) =>
+          s.addEventListener("scroll", () => requestAnimationFrame(resolve), { once: true }),
+        );
+        s.scrollLeft = 0;
+        await scrolled;
+        return [s.classList.contains("has-older"), getComputedStyle(s).maskImage];
+      });
+      assert.deepEqual(oldest, [false, "none"]);
     });
   },
 );
