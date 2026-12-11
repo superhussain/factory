@@ -245,8 +245,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
-  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0 0 24px; padding: 0; border-bottom: 1px solid var(--line); }
-  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; }
+  .retro-trend-scroll { overflow-x: auto; padding-bottom: 24px; }
+  .retro-trend-bars { display: flex; gap: 2px; height: 140px; list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .retro-trend-bars > li { position: relative; flex: 1 1 0; min-width: 24px; max-width: 48px; }
   .retro-trend-run { display: flex; align-items: flex-end; justify-content: center; height: 100%; border-radius: 4px; }
   @media (hover: hover) { .retro-trend-run:hover { background: var(--accent-soft); } }
   .retro-trend-stack { display: flex; flex-direction: column-reverse; width: 70%; min-height: 2px; border-radius: 3px 3px 0 0; overflow: hidden; }
@@ -4325,6 +4326,7 @@ function renderRetroTrend() {
   const runs = [...retros].reverse(), totals = runs.map(retroTrendTotals);
   const max = Math.max(1, ...totals.map((t) => t.total));
   const bars = el('ol', 'retro-trend-bars');
+  bars.style.minWidth = (runs.length * 26 - 2) + 'px';
   bars.setAttribute('aria-label', 'Retro runs, oldest first');
   bars.append(...runs.map((run, i) => {
     const { total, tokens } = totals[i], li = document.createElement('li');
@@ -4355,7 +4357,10 @@ function renderRetroTrend() {
     }
     return li;
   }));
-  chart.replaceChildren(legend, bars);
+  const scroll = el('div', 'retro-trend-scroll');
+  scroll.append(bars);
+  chart.replaceChildren(legend, scroll);
+  scroll.scrollLeft = scroll.scrollWidth;
   retroTrendDrawn = drawn;
 }
 

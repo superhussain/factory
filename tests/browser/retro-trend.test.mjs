@@ -204,7 +204,7 @@ test(
 );
 
 test(
-  "findings over time fits 30 runs on a phone without sideways scroll",
+  "findings over time keeps 30 runs at least 24px wide on a phone and opens on the newest",
   { timeout: 120000 },
   async () => {
     await withRetros({ width: 390, height: 844 }, async ({ page, answer, open }) => {
@@ -215,11 +215,29 @@ test(
         ]);
       });
       await open("Estimated tokens");
-      const fits = await page.$eval("#retro-trend", (section) => ({
-        fits: section.scrollWidth <= section.clientWidth,
-        bars: section.querySelectorAll("a.retro-trend-run").length,
-      }));
-      assert.deepEqual(fits, { fits: true, bars: 30 });
+      const shown = await page.$eval("#retro-trend", (section) => {
+        const widths = [...section.querySelectorAll("a.retro-trend-run")].map(
+          (a) => a.getBoundingClientRect().width,
+        );
+        const scroller = section.querySelector(".retro-trend-scroll").getBoundingClientRect();
+        const last = section
+          .querySelector("li:last-child a.retro-trend-run")
+          .getBoundingClientRect();
+        return {
+          fits: section.scrollWidth <= section.clientWidth,
+          bars: widths.length,
+          narrowest: Math.min(...widths),
+          scrolls:
+            section.querySelector(".retro-trend-scroll").scrollWidth >
+            section.querySelector(".retro-trend-scroll").clientWidth,
+          newestInView: last.left >= scroller.left && last.right <= scroller.right,
+        };
+      });
+      assert.equal(shown.fits, true);
+      assert.equal(shown.bars, 30);
+      assert.ok(shown.narrowest >= 24, `narrowest bar ${shown.narrowest}px`);
+      assert.equal(shown.scrolls, true);
+      assert.equal(shown.newestInView, true);
     });
   },
 );
