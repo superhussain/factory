@@ -578,8 +578,15 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 <script>
 (function(){
 var root=document.documentElement;
-function applyTheme(){var m=/theme=(light|dark)/.exec(location.hash);if(m)root.dataset.theme=m[1];else delete root.dataset.theme}
-applyTheme();addEventListener('hashchange',applyTheme);
+const applyTheme = () => {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('theme')) return;
+  const t = p.get('theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+};
+applyTheme();
+addEventListener('hashchange', applyTheme);
 function $(s,c){return (c||document).querySelector(s)}
 function $$(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))}
 function press(btns,on){btns.forEach(function(b){b.setAttribute('aria-pressed',b===on?'true':'false')})}

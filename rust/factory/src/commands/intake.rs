@@ -4799,7 +4799,7 @@ fn needs_answers_markdown(
 static ASCII_SLUG: Pattern = Pattern::new(r"[\w-]+", Flags::ASCII);
 
 /// Submit a person's chat answers to a job's needs.md form with the dashboard's writes: answers.md
-/// first, then the board's needs cleared unless the job is at needs-human.
+/// first, then the board's needs cleared at any stage.
 fn needs_answer(home: &Path, job_id: &str, answers: &str, chat_file: &str) -> Res<()> {
     if !JOB_ID.is_full(job_id) || job_id.contains("..") {
         return Err(fail(NEEDS_ANSWER_USAGE, 2));
@@ -4882,9 +4882,7 @@ fn needs_answer(home: &Path, job_id: &str, answers: &str, chat_file: &str) -> Re
         } else {
             String::new()
         };
-        if get_str(j, "stage") == Some("needs-human")
-            || !needs.contains(&format!("#{job_id}/needs"))
-        {
+        if !needs.contains(&format!("#{job_id}/needs")) {
             return Ok((None, "kept"));
         }
         let stamp = now();

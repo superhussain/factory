@@ -344,6 +344,19 @@ fn page_shell() {
             "factory-page-close",
         ],
     );
+    has(&shell, "if (!p.has('theme')) return;");
+    let apply_theme = |page: &str| {
+        between(
+            page,
+            "const applyTheme",
+            "addEventListener('hashchange', applyTheme);",
+        )
+        .to_string()
+    };
+    assert_eq!(
+        apply_theme(&shell),
+        apply_theme(&skill("references/walkthrough.html"))
+    );
     for bad in [
         "http",
         "@import",

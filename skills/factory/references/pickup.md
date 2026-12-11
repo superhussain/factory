@@ -164,6 +164,18 @@ Each run, in order:
   send to an `idle` agent releases the claim and the next run retries. A failed send to a
   `closed` agent launches a new session under the same tag. An agent on another server,
   absent from `paseo ls`, or no link, launches as before. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` counts as no link, so pickup never sends it a command.
+- Answers wake: right after Resolve, launches at most one `/factory recover <id>
+  --session <tag>` session for a `needs-human` job with no `resolve` whose local
+  `answers.md` answers its local `needs.md` (the sha line matches) and was submitted
+  after the job's newest agents row of any role, since a session started after the
+  answer has read it. It claims the job and changes nothing else; the answer text never
+  enters argv. It skips as Resolve does and sends to the job's linked agent first in the
+  same way. A send prints `sent answers <id> <project> to agent <agent> session <tag>`
+  and a new session prints `launched answers <id> <project> on <route> session <tag>`;
+  each records an agents row with role `answers`, so one answer wakes the job once. A
+  dry run prints `would send answers <id> <project> to agent <agent>` or `would launch
+  answers ...`. A second due job prints `wait answers <id> <project>: one answers launch
+  per run`. This launch does not count against `--limit` or the in-flight cap.
 - Babysit: right after the priority nudges, launches at most one `/factory babysit <id>`
   session for a `pr-open` job with `babysit` set. It claims the job, records an agents
   row with role babysit when it launches a new session or sends to the job's agent, and

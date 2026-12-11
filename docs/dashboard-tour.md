@@ -22,7 +22,7 @@ This page walks through every dashboard view with a made-up job, `051-sample-ret
 - The tabs are `idea`, `spec`, `build`, `pre-review`, `security`, `ux`, `ui`, `code`, `grounding`, `rework <n>`, `decision`, `needs`, `answers`, `scratchpad` and `audit`.
 - Each reviewer and grounding has one tab with a `Round N` section per round, oldest first.
 - `pre-review` shows the base branch's checks. Its chip reads `FAIL`, `PASS` or `NONE` from the file's first line. Review, grounding and decision tabs carry a chip from their newest first line too.
-- A page with an HTML file beside it opens on that file. Page and Markdown switch views, and Expand fills the window. Review and grounding rounds keep their Interactive walkthrough bar. Escape collapses it, even from inside the page.
+- A page with an HTML file beside it opens on that file. Page and Markdown switch views, and Expand fills the window. A review or grounding tab opens on its newest round's HTML file, with a Round N button for each round that has one, newest first. A tab with no HTML file shows only markdown. Escape collapses an expanded page, even from inside the page. In a filled criteria filter, the first Escape clears it.
 - The Star button stars the job. Stars stay in this browser.
 - Babysit PR sits in the header and in the Job actions menu. It shows only for a `pr-open` job with a PR that is not paused, closing or a batch rider. It asks you to confirm. Then it sets the note `babysitting PR #<n>`, clears needs and escalation, and prioritizes pickup.
 - Open the Job actions menu with `A` or `.`.
