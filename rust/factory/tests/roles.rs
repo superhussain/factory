@@ -246,6 +246,7 @@ fn walkthrough_pages_and_visuals() {
     for (name, phrase) in own {
         let text = role_text(name);
         has(&text, phrase);
+        lacks(&text, "spec's `MAP`");
         let start = text
             .find("An interactive walkthrough is a self-contained HTML page")
             .unwrap();
@@ -257,6 +258,8 @@ fn walkthrough_pages_and_visuals() {
     has(block, "references/visuals.md");
     has(block, "references/walkthrough.html");
     lacks(block, "stepthru");
+    has(block, "the page kit");
+    lacks(block, "TABS");
     for name in ["factory-explorer.md", "factory-retro.md"] {
         lacks(&role_text(name), "walkthrough");
     }
@@ -268,41 +271,15 @@ fn walkthrough_pages_and_visuals() {
         .lines()
         .filter_map(|l| l.strip_prefix("## "))
         .collect();
-    for heading in [
-        "Data",
-        "Map",
-        "Visual kinds",
-        "By role",
-        "Flow",
-        "Sequence",
-        "Before and after",
-        "UI mockup",
-        "Markdown pages",
-    ] {
+    for heading in ["Colors", "Components", "By role", "Rules", "Markdown pages"] {
         assert!(headings.contains(&heading), "heading {heading}");
     }
     assert!(!headings.contains(&"Bar chart"));
     assert!(!headings.contains(&"Timeline"));
-    let fence = Regex::new(r"(?s)```html\n(.*?)```").unwrap();
-    let view_box = Regex::new(r#"viewBox="0 0 640 (\d+)""#).unwrap();
-    let label = Regex::new(r#"aria-label="[^"]+""#).unwrap();
-    let mut svgs = 0;
-    for cap in fence.captures_iter(&visuals) {
-        let html = &cap[1];
-        for bad in ["`", "${", "'", "http"] {
-            lacks(html, bad);
-        }
-        if !html.starts_with("<svg") {
-            continue;
-        }
-        svgs += 1;
-        let tag = &html[..html.find('>').unwrap()];
-        has(tag, r#"class="v""#);
-        assert!(label.is_match(tag), "aria-label in {tag}");
-        let height: u32 = view_box.captures(tag).expect(tag)[1].parse().unwrap();
-        assert!(height <= 180, "viewBox height {height}");
+    all(&visuals, &["kit:", "Spec writer", "Builder"]);
+    for bad in ["DATA START", "TABS", "```html"] {
+        lacks(&visuals, bad);
     }
-    assert_eq!(svgs, 3);
 }
 
 #[test]
@@ -312,20 +289,30 @@ fn walkthrough_template() {
         root()
     ))
     .unwrap();
-    assert!(template.len() < 40000, "{} bytes", template.len());
+    assert!(template.len() < 80000, "{} bytes", template.len());
     let text = String::from_utf8(template).unwrap();
-    for bad in ["http", "@import", "@font-face", "url("] {
+    for bad in ["http", "@import", "@font-face", "DATA START", "mermaid"] {
         lacks(&text, bad);
     }
-    all(&text, &["system-ui", "// DATA START", "// DATA END"]);
-    let fixture = read("tests/fixtures/walkthrough-map.html");
-    let outside = |page: &str| {
-        (
-            page[..page.find("// DATA START").unwrap()].to_string(),
-            page[page.find("// DATA END").unwrap()..].to_string(),
-        )
-    };
-    assert_eq!(outside(&fixture), outside(&text));
+    assert_eq!(text.matches("url(").count(), text.matches("url(#").count());
+    all(&text, &["prefers-color-scheme", "theme="]);
+    for name in [
+        "header",
+        "summary",
+        "kpis",
+        "nav",
+        "before-after",
+        "flow",
+        "ui-states",
+        "lanes",
+        "matrix",
+        "criteria",
+        "bar-chart",
+        "risks",
+        "roadmap",
+    ] {
+        has(&text, &format!("<!-- kit:{name} -->"));
+    }
 }
 
 #[test]
