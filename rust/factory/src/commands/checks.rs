@@ -4041,6 +4041,55 @@ mod tests {
     }
 
     #[test]
+    fn merge_detached_head_merged() {
+        let merged = with(mergeability("MERGEABLE", "CLEAN"), "state", "MERGED".into());
+        let mut fake = merge_fake(
+            vec![mergeability("MERGEABLE", "CLEAN"), merged],
+            reply(
+                1,
+                "",
+                "could not determine current branch: failed to run git: not on any branch\n",
+            ),
+        );
+        let detail = "head a1a1a1a1a1a1; local branch left for cleanup";
+        assert_eq!(run_merge(&mut fake), got(0, &line("merged", detail), ""));
+        assert_eq!((fake.count("graphql"), merges(&fake)), (2, 1));
+    }
+
+    #[test]
+    fn merge_failed_merged_other_head_refuses() {
+        let merged = with(mergeability("MERGEABLE", "CLEAN"), "state", "MERGED".into());
+        let mut fake = merge_fake(
+            vec![
+                mergeability("MERGEABLE", "CLEAN"),
+                with(merged, "headRefOid", MOVED_HEAD.into()),
+            ],
+            reply(1, "", LOCAL_BRANCH),
+        );
+        let detail =
+            "failed to delete local branch factory/2590-x: cannot delete branch used by worktree";
+        assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+        assert_eq!(fake.count("graphql"), 2);
+    }
+
+    #[test]
+    fn merge_failed_reread_fails_refuses() {
+        let mut fake = Fake::default()
+            .on(
+                &["api", "graphql", "-f", PR_MERGE_QUERY],
+                vec![
+                    ok(&mergeability("MERGEABLE", "CLEAN").to_string()),
+                    timeout(),
+                ],
+            )
+            .on(&["pr", "merge"], vec![reply(1, "", LOCAL_BRANCH)]);
+        let detail =
+            "failed to delete local branch factory/2590-x: cannot delete branch used by worktree";
+        assert_eq!(run_merge(&mut fake), got(1, &line("refused", detail), ""));
+        assert_eq!(fake.count("graphql"), 2);
+    }
+
+    #[test]
     fn merge_refused_without_stderr_names_exit_code() {
         let mut fake = merge_fake(vec![mergeability("MERGEABLE", "CLEAN")], reply(1, "", ""));
         let detail = "gh pr merge exited 1";
@@ -4116,14 +4165,35 @@ mod tests {
 
     #[test]
     fn merge_not_open_exits_4() {
+        let merged = with(mergeability("UNKNOWN", "UNKNOWN"), "state", "MERGED".into());
+        for (read, state) in [
+            (
+                with(mergeability("UNKNOWN", "UNKNOWN"), "state", "CLOSED".into()),
+                "CLOSED",
+            ),
+            (with(merged.clone(), "headRefOid", MOVED_HEAD.into()), "MERGED"),
+            (
+                with(merged, "baseRefName", "factory/041-parent".into()),
+                "MERGED",
+            ),
+        ] {
+            let mut fake = merge_fake(vec![read], ok(""));
+            let err = format!("{PR} is {state}, not OPEN\n");
+            assert_eq!(run_merge(&mut fake), got(4, "", &err));
+            assert_eq!(
+                (fake.count("graphql"), fake.now, merges(&fake)),
+                (1, 0.0, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn merge_already_merged_reports_merged() {
         let read = with(mergeability("UNKNOWN", "UNKNOWN"), "state", "MERGED".into());
         let mut fake = merge_fake(vec![read], ok(""));
-        let err = format!("{PR} is MERGED, not OPEN\n");
-        assert_eq!(run_merge(&mut fake), got(4, "", &err));
-        assert_eq!(
-            (fake.count("graphql"), fake.now, merges(&fake)),
-            (1, 0.0, 0)
-        );
+        let detail = "head a1a1a1a1a1a1; already merged";
+        assert_eq!(run_merge(&mut fake), got(0, &line("merged", detail), ""));
+        assert_eq!((fake.count("graphql"), merges(&fake)), (1, 0));
     }
 
     #[test]
