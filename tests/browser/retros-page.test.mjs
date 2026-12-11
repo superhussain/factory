@@ -339,12 +339,20 @@ test("retros page", { timeout: 180000 }, async (t) => {
         ),
         true,
       );
-      assert.ok(await page.$eval("#retro-runs", (el) => el.getBoundingClientRect().top <= 40));
+      assert.ok(
+        await page.$eval("#retro-runs", (el) => Math.abs(el.getBoundingClientRect().top) <= 40),
+      );
       await page.click("#retro-runs .retros-fold-toggle");
       await page.evaluate(() => {
         location.hash = "#/retros/20261112T090000Z-a1b2c3";
       });
       await page.waitForFunction(() => !document.getElementById("retro-runs-body").hidden, wait);
+      assert.ok(
+        await page.$eval("#retro-run-20261112T090000Z-a1b2c3", (el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 0 && r.top < innerHeight;
+        }),
+      );
       await page.browserContext().close();
     });
 

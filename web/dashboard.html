@@ -428,6 +428,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retros-sections { display: grid; gap: 20px; min-width: 0; }
   .retros-fold { scroll-margin-top: 16px; min-width: 0; }
   .retros-nav { position: sticky; top: 16px; }
+  .retros-nav button { white-space: nowrap; }
   .retros-fold-head { display: flex; align-items: center; gap: 8px; }
   .retros-fold-head h3 { margin: 0; font-size: 15px; }
   .retros-fold-body { margin-top: 12px; }
@@ -441,7 +442,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .chip.audit-sev { font-size: 11px; font-weight: 600; }
   .audit-sev.is-high { background: var(--alert-bg); color: var(--alert); }
   .audit-sev.is-untriaged { background: var(--changes-bg); color: var(--changes-fg); }
-  #audit-flags tr.is-high > td:first-child { box-shadow: inset 3px 0 0 var(--alert); padding-left: 8px; }
+  #audit-flags tr.is-high { box-shadow: inset 3px 0 0 var(--alert); }
   .settings-section:has(> .settings-main) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 24px; align-items: start; min-width: 0; }
   .settings-aside:has(> #project-list[hidden]) { display: none; }
   .settings-aside > :first-child { margin-top: 0; }
