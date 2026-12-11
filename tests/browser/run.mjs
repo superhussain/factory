@@ -729,10 +729,21 @@ async function capture(outdir, referencePath) {
       method: "PUT",
       headers: { "Content-Type": "text/html", "If-None-Match": "*" },
       body: await readFile(
-        new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
+        new URL("../../skills/factory/references/page.html", import.meta.url),
         "utf8",
       ),
     });
+    await fetch(
+      origin + "/api/jobs/sample/130-ground-export/round-2/review-code.walkthrough.html",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+        body: await readFile(
+          new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
+          "utf8",
+        ),
+      },
+    );
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -2376,9 +2387,24 @@ async function capture(outdir, referencePath) {
     };
     await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
     await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
-    const openTemplatePage = async (page) => {
+    // Before is the decision page in Markdown mode, after is the page.html shell in Page mode.
+    const openPageKit = async (page, side) => {
       await page.evaluate(() => {
         location.hash = "#130-ground-export/decision";
+      });
+      await page.waitForSelector("#d-doc .html-page-frame.loaded", { timeout: 30000 });
+      if (side === "before") {
+        await page.click('#d-doc .html-page-modes [data-mode="md"]');
+        await page.waitForFunction(() => !document.querySelector("#d-doc .html-page-frame"), {
+          timeout: 30000,
+        });
+      }
+    };
+    await view("page-kit-1280", 1280, 900, "light", openPageKit);
+    await view("page-kit-390", 390, 844, "dark", openPageKit, true);
+    const openTemplatePage = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/round-2/review-code";
       });
       await page.waitForSelector("#d-doc .html-page-frame.loaded", { timeout: 30000 });
     };

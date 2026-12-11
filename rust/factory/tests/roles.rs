@@ -316,6 +316,64 @@ fn walkthrough_template() {
 }
 
 #[test]
+fn page_shell() {
+    let shell = skill("references/page.html");
+    assert!(shell.len() < 80000, "{} bytes", shell.len());
+    for name in [
+        "nav",
+        "summary",
+        "chips",
+        "kpis",
+        "before-after",
+        "flow",
+        "ui-state",
+        "lanes",
+        "matrix",
+        "criteria",
+        "risks",
+        "roadmap",
+        "evidence",
+        "diff",
+    ] {
+        has(&shell, &format!("data-kit=\"{name}\""));
+    }
+    all(
+        &shell,
+        &[
+            "<svg id=\"kit-defs\" width=\"0\" height=\"0\"",
+            "factory-page-close",
+        ],
+    );
+    for bad in [
+        "http",
+        "@import",
+        "@font-face",
+        "mermaid",
+        "src=",
+        "<link",
+        "innerHTML",
+    ] {
+        lacks(&shell, bad);
+    }
+    let guide = skill("references/pages.md");
+    all(
+        &guide,
+        &[
+            "\n## Components\n",
+            "\n## Required sections\n",
+            "\n## Rules\n",
+            "\n## Security floor\n",
+            "\n## Close message\n",
+            "| spec |",
+            "| build |",
+            "| review |",
+            "| grounding |",
+            "| decision |",
+        ],
+    );
+}
+
+#[test]
 fn explorer_role_and_schedule() {
     has(
         &front("agents/factory-explorer.md"),

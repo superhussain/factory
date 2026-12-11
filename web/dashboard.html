@@ -7441,6 +7441,14 @@ function addHtmlPage(root, live, f, file) {
   root.prepend(box);
 }
 
+// Escape inside a page frame posts factory-page-close. Only the frame's own expanded box collapses.
+function onPageClose(e) {
+  if (e.data?.type !== 'factory-page-close' || e.data.v !== 1) return;
+  const frame = [...document.querySelectorAll('.html-page-frame, .html-stepper-frame')].find((x) => x.contentWindow === e.source);
+  frame?.closest('.html-page.expanded, .html-stepper.expanded')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+}
+window.addEventListener('message', onPageClose);
+
 // One walkthrough bar per round of a merged page, each after its round heading.
 function addPageWalkthroughs(root, live, f) {
   if (!f.parts) return;

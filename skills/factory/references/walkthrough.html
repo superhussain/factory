@@ -619,6 +619,8 @@ wire($$('#svg-road .node[data-id]:not(.static)'),function(n,nodes){
   function f(a){return a.length?a.map(function(s){return s.slice(1)}).join(', '):'none listed'}
   show($('#road-panel'),n.dataset.t,n.dataset.d,'Depends on: '+f(up)+'. Unlocks: '+f(dn)+'.')});
 })();
+// Escape asks the dashboard to collapse this page. It checks the message came from this frame.
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && parent !== window) parent.postMessage({ type: 'factory-page-close', v: 1 }, '*'); });
 </script>
 </body>
 </html>

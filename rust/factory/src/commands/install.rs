@@ -28,7 +28,7 @@ use crate::shared::pyre::{Flags, Pattern};
 
 const USAGE: &str = "factory install: usage: factory install --source <checkout> --destination <skills root> [--replace]\n";
 const LEGACY: &str = "huss-factory";
-const FILES: [&str; 19] = [
+const FILES: [&str; 21] = [
     "SKILL.md",
     "templates/config.md",
     "templates/project.md",
@@ -45,6 +45,8 @@ const FILES: [&str; 19] = [
     "references/needs.md",
     "references/schedules.md",
     "references/walkthrough.html",
+    "references/pages.md",
+    "references/page.html",
     "schedules/explore.md",
     "schedules/resume.md",
     "schedules/retro.md",
