@@ -412,7 +412,14 @@ async function capture() {
     await view("board", async () => {});
     await view("board-dark", async (page) => {
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+            .map((a) => a.finished),
+        ),
+      );
     });
     await view("idea-entry", async (page) => {
       await page.waitForSelector("#new-idea:not([hidden])");
@@ -539,7 +546,21 @@ async function capture() {
       });
     await view("settings-hosts", async (page) => {
       await go(page, "#/settings/hosts");
-      await page.waitForSelector('.host-card[data-id="lab-linux"]');
+      await page.waitForSelector('.host-card[data-id="studio-mac"]');
+      const fits = await page.evaluate(() => {
+        document.querySelector('.host-card[data-id="spare-pc"]').scrollIntoView({ block: "start" });
+        return [
+          '.host-card[data-id="spare-pc"] .host-dot.is-offline',
+          '.host-card[data-id="studio-mac"] .host-dot.is-online',
+        ].every((selector) => {
+          const { top, bottom } = document.querySelector(selector).getBoundingClientRect();
+          return top >= 0 && bottom <= innerHeight;
+        });
+      });
+      if (!fits)
+        throw new Error(
+          "settings-hosts: the spare-pc and studio-mac dots are not both in the viewport",
+        );
     });
     await view("settings-pipeline", async (page) => {
       await go(page, "#/settings/pipeline");

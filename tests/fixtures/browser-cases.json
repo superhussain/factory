@@ -226,6 +226,10 @@
   "tests/browser/card-actions-shortcut.test.mjs",
   "tests/browser/jumper-content-search.test.mjs",
   "tests/browser/empty-column.test.mjs",
-  "tests/browser/stage-steps.test.mjs"
+  "tests/browser/stage-steps.test.mjs",
+  "tests/browser/audit-tab.test.mjs",
+  "tests/browser/halt.test.mjs",
+  "tests/browser/hold-config-race.test.mjs",
+  "tests/browser/skipped-chips.test.mjs"
  ]
 }
