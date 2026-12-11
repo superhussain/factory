@@ -3750,7 +3750,7 @@ function renderRoute() {
   if (inboxOpen) renderInboxPage();
   if (notificationsOpen && !notificationsWas) { notificationsHtml = ''; $('notifications-page-heading').focus(); }
   renderNotifications();
-  if (retrosOpen && !retrosWas) { retrosOpener = null; retrosScrolled = ''; retrosHtml = ''; $('retros-page-heading').focus(); loadRetros(); loadAuditFlags(); loadSpend(); }
+  if (retrosOpen && !retrosWas) { applyRetrosFolds(); retrosOpener = null; retrosScrolled = ''; retrosHtml = ''; $('retros-page-heading').focus(); loadRetros(); loadAuditFlags(); loadSpend(); }
   else if (retrosOpen) renderRetrosPage();
   if (!retrosOpen) retrosScrolled = '';
   syncRetrosLink();
@@ -3802,6 +3802,34 @@ function retrosSplit() {
   return drawerReturn !== null && settingsRoute() === null && retrosRoute() === null && inboxRoute() === null && notificationsRoute() === null ? retrosRoute(drawerReturn) : null;
 }
 function retrosShown() { return retrosRoute() ?? retrosSplit(); }
+const RETROS_FOLDED_KEY = 'factory-retros-folded';
+function retrosFolded() {
+  try { const ids = JSON.parse(store.get(RETROS_FOLDED_KEY)); return new Set(Array.isArray(ids) ? ids : []); } catch { return new Set(); }
+}
+function setRetrosFold(id, open) {
+  $(id).querySelector('.retros-fold-toggle').setAttribute('aria-expanded', String(open));
+  $(id + '-body').hidden = !open;
+  const folded = retrosFolded();
+  if (open) folded.delete(id); else folded.add(id);
+  if (folded.size) store.set(RETROS_FOLDED_KEY, JSON.stringify([...folded])); else store.remove(RETROS_FOLDED_KEY);
+}
+function applyRetrosFolds() {
+  const folded = retrosFolded();
+  for (const section of $('retros-page').querySelectorAll('.retros-fold')) {
+    section.querySelector('.retros-fold-toggle').setAttribute('aria-expanded', String(!folded.has(section.id)));
+    $(section.id + '-body').hidden = folded.has(section.id);
+  }
+}
+function jumpRetrosSection(id) {
+  if ($(id + '-body').hidden) setRetrosFold(id, true);
+  $(id).scrollIntoView({ block: 'start' });
+  $(id).querySelector('.retros-fold-toggle').focus({ preventScroll: true });
+}
+$('retros-page').addEventListener('click', (e) => {
+  const toggle = e.target.closest('.retros-fold-toggle'), jump = e.target.closest('#retros-nav button');
+  if (toggle) setRetrosFold(toggle.closest('.retros-fold').id, toggle.getAttribute('aria-expanded') !== 'true');
+  else if (jump) jumpRetrosSection(jump.dataset.section);
+});
 
 // Jumper rows for retro runs and findings that hold every query token, in API order; finding rows stop at 20.
 function retroPickerRows(tokens) {
@@ -3949,6 +3977,8 @@ function renderAuditFlags() {
     : plural(open.length, ' flagged call', ' flagged calls') + ' across ' + plural(jobCount, ' job', ' jobs')
       + ', newest first. Each host redacted its targets before upload.' + note;
   $('audit-flags-wrap').hidden = !rows.length;
+  $('audit-flags-open-count').hidden = auditFlags === null || !open.length;
+  $('audit-flags-open-count').textContent = open.length + ' open';
   // A redraw puts focus back on the same row and control, so a background reload never drops it.
   // When the row moved to another page, the table turns to that page. When it is gone, focus goes to the table.
   const active = document.activeElement, focusedRow = active?.closest('#audit-flags-rows tr');
@@ -3994,14 +4024,19 @@ function renderAuditFlags() {
     const code = document.createElement('code');
     code.textContent = row.target;
     cell('').append(code);
-    const severity = cell(row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged');
+    const severity = cell('');
+    const chip = document.createElement('span');
+    chip.className = 'chip audit-sev is-' + (row.severity === 'high' ? 'high' : row.severity === 'low' ? 'low' : 'untriaged');
+    chip.textContent = row.severity === 'high' ? 'High' : row.severity === 'low' ? 'Low' : 'Not triaged';
+    severity.append(chip);
     if (row.auto === 'denied') {
       const auto = document.createElement('span');
       auto.className = 'muted';
       auto.textContent = 'Auto-acknowledged: denied';
       severity.append(document.createElement('br'), auto);
     }
-    if (row.ack) tr.className = 'acked';
+    if (row.severity === 'high') tr.classList.add('is-high');
+    if (row.ack) tr.classList.add('acked');
     const actions = document.createElement('div'), summary = row.flags.join(', ') + ' call in ' + row.job;
     const ack = document.createElement('button');
     ack.type = 'button';
@@ -4471,6 +4506,7 @@ function renderRetrosPage() {
   const target = route.run && (route.rank ? 'retro-' + route.run + '-' + route.rank : 'retro-run-' + route.run);
   if (target && target !== retrosScrolled && document.getElementById(target)) {
     retrosScrolled = target;
+    if ($('retro-runs-body').hidden) setRetrosFold('retro-runs', true);
     document.getElementById(target).scrollIntoView({ block: 'center' });
     // A trend bar sits far above its run, so focus follows the scroll.
     if (document.activeElement?.classList.contains('retro-trend-run')) $('retro-h-' + route.run).focus({ preventScroll: true });
