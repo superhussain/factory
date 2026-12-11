@@ -758,6 +758,14 @@ async function capture(outdir, referencePath) {
         "utf8",
       ),
     });
+    await fetch(origin + "/api/jobs/sample/130-ground-export/pre-review.walkthrough.html", {
+      method: "PUT",
+      headers: { "Content-Type": "text/html", "If-None-Match": "*" },
+      body: await readFile(
+        new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
+        "utf8",
+      ),
+    });
     await put(origin, "/api/jobs/sample/001-capture/spec.md", CAPTURE_SPEC, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/build.md", CAPTURE_BUILD, "text/markdown");
     await put(origin, "/api/jobs/sample/001-capture/answers.md", CAPTURE_ANSWERS, "text/markdown");
@@ -2489,6 +2497,14 @@ async function capture(outdir, referencePath) {
     };
     await view("page-kit-1280", 1280, 900, "light", openPageKit);
     await view("page-kit-390", 390, 844, "dark", openPageKit, true);
+    const openTemplatePage = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/pre-review";
+      });
+      await page.waitForSelector("#d-doc .html-page-frame.loaded", { timeout: 30000 });
+    };
+    await view("template-page-1280", 1280, 900, "light", openTemplatePage);
+    await view("template-page-390", 390, 844, "dark", openTemplatePage, true);
     // Display Dark, then a Criteria nav click. Before serves main's page.html, after the branch's.
     const openPageKitNav = async (page, side) => {
       await put(

@@ -68,7 +68,7 @@ fixed. The same signature in two rounds in a row sends the job to a person.
 You may also write `<round folder>/review-ux.walkthrough.html`, as the
 interactive walkthrough rules below say, when a CHANGES fix is easier shown than
 told: a flow, a layout, or a state change. Skip it otherwise.
-Reuse the spec's `MAP` when the finding sits on it.
+Reuse the spec walkthrough's flow when the finding sits on it.
 
 ### Job files stay readable
 
@@ -101,15 +101,15 @@ bullets under them without opening the diff.
 An interactive walkthrough is a self-contained HTML page beside its page:
 `walkthrough.html` for `spec.md`, and `<page>.walkthrough.html` for any other page,
 such as `build.walkthrough.html` or `round-1/review-ui.walkthrough.html`. Write one
-only where your role says so. Copy the factory skill's `references/walkthrough.html`
-and fill its `DOC`, `MAP` and `TABS` as `references/visuals.md` says. Your prompt
-gives both paths. Draw each step with one visual kind: a timeline, a heat grid,
-number cards, a status table, or an `html` pattern. Mark the running example as made
-up and every measured number as measured. HTML-escape all code and diff text, use
-synthetic or code-level values only, load nothing from outside the file, and keep it
-under 1 MiB. The dashboard runs it in a sandbox that blocks every network request and
-shows it on its page's tab. It adds to the page's markdown visuals and never replaces
-them.
+only where your role says so. Copy the factory skill's `references/walkthrough.html`,
+the page kit, and keep the components `references/visuals.md` lists for your role.
+Your prompt gives both paths. Replace every sample fact with your page's facts, keep
+the `kit:` comments, and ship static markup that reads fully with scripts off. Mark
+the running example as made up and every measured number as measured. HTML-escape all
+code and diff text, use synthetic or code-level values only, load nothing from outside
+the file, and keep it under 1 MiB. The dashboard runs it in a sandbox that blocks every
+network request and shows it on its page's tab. It adds to the page's markdown visuals
+and never replaces them.
 
 Save an image as a PNG, JPEG, GIF, or WebP next to your markdown file, with a short
 kebab-case name, and embed it with a relative path:
