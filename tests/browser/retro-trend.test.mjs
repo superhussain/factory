@@ -237,6 +237,17 @@ test(
       assert.ok(shown.narrowest >= 24, `narrowest bar ${shown.narrowest}px`);
       assert.equal(shown.scrolls, true);
       assert.equal(shown.newestInView, true);
+
+      await page.focus("#retro-trend li:last-child a.retro-trend-run");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("Tab");
+      await page.keyboard.up("Shift");
+      await page.keyboard.press("Tab");
+      const ring = await page.evaluate(() => {
+        const bar = document.activeElement;
+        return [bar.matches(".retro-trend-run:focus-visible"), getComputedStyle(bar).outlineOffset];
+      });
+      assert.deepEqual(ring, [true, "-2px"]);
     });
   },
 );
