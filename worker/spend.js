@@ -1,5 +1,5 @@
 // GET /api/spend: finished jobs rolled up by project and UTC week into tokens per merged
-// PR and a revert count. Read only, from board.json plus archive rows not on the board.
+// PR, a revert count and minutes from start to merge per merged PR. Read only, from board.json plus archive rows not on the board.
 import { jobsOf, readHourly, readJson, reply, terminal } from "./archive.js";
 
 export const SPEND_WEEKS = 8;
@@ -48,18 +48,31 @@ export function spendRows(jobs, now) {
     const key = JSON.stringify([job.project, week]);
     let group = groups.get(key);
     if (!group)
-      groups.set(key, (group = { project: job.project, week, tokens: 0, prs: new Map() }));
+      groups.set(
+        key,
+        (group = { project: job.project, week, tokens: 0, prs: new Map(), cycles: new Map() }),
+      );
     group.tokens += jobTokens(job);
     if (job.stage !== "merged") continue;
     const pr = typeof job.pr === "string" ? job.pr : job.id;
     const result = RESULTS.has(job.outcome?.result) ? job.outcome.result : null;
     if (!group.prs.has(pr) || group.prs.get(pr) === null) group.prs.set(pr, result);
+    const start = Date.parse(job.started);
+    if (start <= done) {
+      const seen = group.cycles.get(pr);
+      group.cycles.set(
+        pr,
+        seen
+          ? { start: Math.min(seen.start, start), end: Math.max(seen.end, done) }
+          : { start, end: done },
+      );
+    }
   }
   return [...groups.values()]
     .sort((a, b) =>
       a.project < b.project ? -1 : a.project > b.project ? 1 : a.week < b.week ? 1 : -1,
     )
-    .map(({ project, week, tokens, prs }) => {
+    .map(({ project, week, tokens, prs, cycles }) => {
       const results = [...prs.values()];
       const count = (r) => results.filter((x) => x === r).length;
       return {
@@ -71,6 +84,9 @@ export function spendRows(jobs, now) {
         judged: results.filter((r) => r !== null).length,
         reverted: count("reverted"),
         reworked: count("reworked"),
+        cycle_minutes: [...cycles.values()]
+          .map(({ start, end }) => Math.round((end - start) / 60000))
+          .sort((a, b) => a - b),
       };
     });
 }
