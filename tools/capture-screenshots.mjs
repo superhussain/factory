@@ -406,6 +406,7 @@ async function capture() {
     await view("board", async () => {});
     await view("board-dark", async (page) => {
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
     });
     await view("idea-entry", async (page) => {
       await page.waitForSelector("#new-idea:not([hidden])");
