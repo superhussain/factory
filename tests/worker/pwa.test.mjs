@@ -98,7 +98,7 @@ test("dashboard and board.json carry the same deployed version", async (t) => {
   assert.equal(board.headers.get("X-Factory-Version"), meta[1]);
 });
 
-test("service worker leaves walkthrough.html to the network", async (t) => {
+test("service worker leaves job HTML pages to the network", async (t) => {
   const saved = Object.fromEntries(
     ["self", "location", "caches", "fetch"].map((k) => [k, globalThis[k]]),
   );
@@ -121,6 +121,8 @@ test("service worker leaves walkthrough.html to the network", async (t) => {
   for (const [path, mode] of [
     ["/jobs/sample/001/walkthrough.html", "navigate"],
     ["/jobs/sample/001/round-1/review-ui.walkthrough.html", "navigate"],
+    ["/jobs/sample/001/spec.html", "navigate"],
+    ["/jobs/sample/001/round-1/review-ui.html", "navigate"],
     ["/jobs/sample/001/spec.md", "cors"],
   ]) {
     const url = serverEnv.FACTORY_ORIGIN + path;

@@ -126,9 +126,9 @@ export function serviceWorker() {
       url.origin !== location.origin ||
       (path.startsWith("/api/") && path !== "/api/backlog") ||
       path === "/sw.js" ||
-      // A job's walkthroughs go straight to the network, so the Worker sees the frame's own
+      // A job's HTML pages go straight to the network, so the Worker sees the frame's own
       // Sec-Fetch-Dest. A service worker re-fetch would send "empty" and be refused.
-      path.endsWith("walkthrough.html")
+      (path.startsWith("/jobs/") && path.endsWith(".html"))
     )
       return;
     const navigate = request.mode === "navigate";

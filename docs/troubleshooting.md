@@ -37,7 +37,7 @@ context see [cloudflare.md](cloudflare.md), [device.md](device.md) and
   through Access.
 - A stale page after a deploy: the service worker serves the cached page first
   and refreshes it in the background, so the next reload shows the new version.
-- The walkthrough frame shows "Open this walkthrough from its job in the dashboard.": a service worker from before the walkthrough fix still controls the page and re-fetches it without its frame header. Close and reopen the installed app, or reload the tab, then choose Show again. Safari and iOS before 16.4 send no frame header at all, so update the device.
+- The HTML page frame shows "Open this page from its job in the dashboard.": a service worker from before the walkthrough fix still controls the page and re-fetches it without its frame header. Close and reopen the installed app, or reload the tab, then choose Show again. Safari and iOS before 16.4 send no frame header at all, so update the device.
 
 ## Pull or sync fails
 
