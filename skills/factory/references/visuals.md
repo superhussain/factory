@@ -1,5 +1,7 @@
 # Walkthrough visuals
 
+For a whole page, copy page.html as pages.md says.
+
 Build every interactive walkthrough from `references/walkthrough.html` beside this file. Copy it, then change only the lines between `// DATA START` and `// DATA END`. Keep one running example and one color meaning across the walkthrough and its markdown page.
 
 ## Colors
