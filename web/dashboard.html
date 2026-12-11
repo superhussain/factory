@@ -239,6 +239,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .pacing-line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .pacing-point { fill: var(--accent); }
   .pacing-value, .pacing-label { fill: var(--muted); font-size: 12px; text-anchor: middle; }
+  .pacing-label.is-first { text-anchor: start; } /* starts at the chart edge so "Sep 28" clears "Oct 5" on phones */
   .retro-trend-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12px; color: var(--muted); }
   .retro-trend-legend li { display: inline-flex; align-items: center; gap: 6px; }
   .retro-trend-swatch { width: 10px; height: 10px; border-radius: 2px; }
@@ -4144,7 +4145,7 @@ function pacingBarChart(weeks) {
     const slot = 8 + i * 38, height = w.merged / max * 104;
     const bar = svgEl('rect', { class: 'pacing-bar' + (i === 7 ? ' is-current' : ''), x: pacingX(slot + 7), y: 120 - height, width: pacingX(24), height, 'data-week': w.week, 'data-value': w.merged });
     const title = svgEl('title', {}), value = svgEl('text', { class: 'pacing-value', x: pacingX(slot + 19), y: 116 - height });
-    const label = svgEl('text', { class: 'pacing-label', x: pacingX(slot + 19), y: 138 });
+    const label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : slot + 19), y: 138 });
     title.textContent = 'Week of ' + w.week + ': ' + w.merged + ' merged PR' + (w.merged === 1 ? '' : 's');
     value.textContent = String(w.merged);
     label.textContent = pacingWeekLabel(weeks, i);
@@ -4166,7 +4167,7 @@ function pacingLineChart(weeks) {
   figure.id = 'pacing-cost-chart';
   caption.textContent = 'Tokens per merged PR';
   const points = weeks.map((w, i) => {
-    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label', x: pacingX(cx), y: 138 });
+    const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
     label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
     return w.perPr === null ? null : { w, cx, cy: 120 - w.perPr / max * 104 };
