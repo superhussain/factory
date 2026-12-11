@@ -295,7 +295,7 @@ fn walkthrough_template() {
         lacks(&text, bad);
     }
     assert_eq!(text.matches("url(").count(), text.matches("url(#").count());
-    all(&text, &["prefers-color-scheme", "theme="]);
+    all(&text, &["prefers-color-scheme", "theme=", "factory-page-close"]);
     for name in [
         "header",
         "summary",
