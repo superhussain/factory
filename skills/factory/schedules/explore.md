@@ -23,10 +23,10 @@ If `runtime` is not `claude`, reply `no claude route: runtime <runtime>`, with t
 
 On exit 3, reply `explorer off` with the first stderr line and stop. On any other
 nonzero exit, name the exit code and stop. On exit 0, read `project`, `run`,
-`commit`, `checkout` and `out` from the printed JSON.
+`commit`, `checkout`, `history` and `out` from the printed JSON.
 
 3. Explore. Dispatch one `factory-explorer` subagent with the picked model, giving it
-the printed `checkout`, `project`, `run` and `commit`.
+the printed `checkout`, `history`, `project`, `run` and `commit`.
 
 4. Admit. Unless the reply is `{"none": true}`, write it byte for byte to `out`, then
 run:
