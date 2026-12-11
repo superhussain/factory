@@ -79,7 +79,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .filter { font: inherit; font-size: 12px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   .filter[hidden] { display: none; }
   .btn { font: inherit; font-size: 12px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-  .btn, .close, .card, .tab, .settings-nav a { transition: border-color .15s, background-color .15s, box-shadow .15s, color .15s; }
+  .btn, .close, .card, .tab, .settings-nav a, .settings-nav button { transition: border-color .15s, background-color .15s, box-shadow .15s, color .15s; }
   .btn:focus-visible { border-color: var(--accent); outline: none; }
   /* Touch taps leave :hover set, so hover styles apply only to hover-capable pointers. */
   @media (hover: hover) { .btn:hover { border-color: var(--accent); } }
@@ -218,8 +218,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   body[data-view="retros"] #board, body[data-view="retros"]:not([data-retros-split]) #detail,
   body[data-view="inbox"] #board,
   body[data-view="notifications"] #board { display: none; }
-  #retros-page { max-width: 1040px; }
-  .retros-runs-heading { font-size: 15px; margin: 24px 0 12px; }
+  #retros-page { max-width: 1240px; }
   .pacing-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
   .pacing-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
   .pacing-card p { margin: 0; }
@@ -260,7 +259,6 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .retro-cat-tool-economy { background: var(--host-fg); }
   .retro-cat-information-access { background: var(--ref-fg); }
   .retro-cat-permissions { background: var(--alert); }
-  #spend { margin-top: 20px; }
   #spend { container: spend / inline-size; }
   /* A narrow section stacks each week into labeled lines instead of clipping the last column. */
   @container spend (max-width: 640px) {
@@ -346,6 +344,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     body[data-settings-split] .settings-layout { grid-template-columns: 1fr; gap: 12px; }
     body[data-settings-split] .settings-section:has(> .settings-main) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     body[data-settings-split] .settings-nav { flex-direction: row; overflow-x: auto; }
+    body[data-retros-split] .retros-layout { grid-template-columns: 1fr; gap: 12px; }
+    body[data-retros-split] .retros-nav { position: static; flex-direction: row; overflow-x: auto; }
   }
   #retros-list { display: grid; gap: 20px; }
   .settings-section.retro-run { padding: 20px 20px 12px; }
@@ -421,8 +421,27 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .settings-head h2 { font-size: 16px; margin: 0; }
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
   .settings-nav { display: flex; flex-direction: column; gap: 2px; }
-  .settings-nav a { padding: 6px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 13px; }
+  .settings-nav a, .settings-nav button { padding: 6px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 13px; }
   .settings-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .settings-nav button { font: inherit; font-size: 13px; text-align: left; background: none; border: 0; cursor: pointer; }
+  @media (hover: hover) { .settings-nav button:hover { background: var(--accent-soft); } }
+  .retros-sections { display: grid; gap: 20px; min-width: 0; }
+  .retros-fold { scroll-margin-top: 16px; min-width: 0; }
+  .retros-nav { position: sticky; top: 16px; }
+  .retros-fold-head { display: flex; align-items: center; gap: 8px; }
+  .retros-fold-head h3 { margin: 0; font-size: 15px; }
+  .retros-fold-body { margin-top: 12px; }
+  .retros-fold-toggle { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; padding: 4px 8px 4px 6px; font: inherit; font-weight: 700; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .retros-fold-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+  .retros-fold-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  @media (hover: hover) { .retros-fold-toggle:hover { background: var(--accent-soft); } }
+  @media (pointer: coarse) { .retros-fold-toggle, .retros-nav button { min-height: 44px; } }
+  @media (prefers-reduced-motion: reduce) { .retros-fold-toggle svg { transition: none; } }
+  .chip.audit-flags-open { font-size: 11px; font-weight: 600; background: var(--alert-bg); color: var(--alert); }
+  .chip.audit-sev { font-size: 11px; font-weight: 600; }
+  .audit-sev.is-high { background: var(--alert-bg); color: var(--alert); }
+  .audit-sev.is-untriaged { background: var(--changes-bg); color: var(--changes-fg); }
+  #audit-flags tr.is-high > td:first-child { box-shadow: inset 3px 0 0 var(--alert); padding-left: 8px; }
   .settings-section:has(> .settings-main) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 24px; align-items: start; min-width: 0; }
   .settings-aside:has(> #project-list[hidden]) { display: none; }
   .settings-aside > :first-child { margin-top: 0; }
@@ -504,6 +523,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     .settings-layout { grid-template-columns: 1fr; gap: 12px; }
     .settings-section:has(> .settings-main) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .settings-nav { flex-direction: row; overflow-x: auto; }
+    .retros-nav { position: static; }
     .settings-section .actions { flex-direction: column; }
   }
   #edit-idea-dlg { max-height: calc(100dvh - 32px); overflow-y: auto; }
@@ -1407,8 +1427,43 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
     <a class="btn icon" id="retros-back" href="#" aria-label="Back to board" title="Back to board (H)" aria-keyshortcuts="h"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13 8H3M7 4 3 8l4 4"/></svg></a>
     <h2 id="retros-page-heading" tabindex="-1">Retros</h2>
   </div>
-  <section class="settings-section" id="audit-flags" aria-labelledby="audit-flags-heading">
-    <h3 id="audit-flags-heading" tabindex="-1">Red flags</h3>
+<div class="settings-layout retros-layout">
+  <nav class="settings-nav retros-nav" id="retros-nav" aria-label="Retros sections">
+    <button type="button" data-section="pacing">Pacing</button>
+    <button type="button" data-section="spend">Cost per merged PR</button>
+    <button type="button" data-section="retro-trend">Findings over time</button>
+    <button type="button" data-section="retro-runs">Retro runs</button>
+    <button type="button" data-section="audit-flags">Red flags</button>
+  </nav>
+  <div class="retros-sections">
+<section class="settings-section retros-fold" id="pacing" aria-labelledby="pacing-heading">
+  <div class="retros-fold-head"><h3 id="pacing-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="pacing-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Pacing</button></h3></div>
+  <div class="retros-fold-body" id="pacing-body">
+<p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="spend" aria-labelledby="spend-heading">
+  <div class="retros-fold-head"><h3 id="spend-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="spend-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Cost per merged PR</button></h3></div>
+  <div class="retros-fold-body" id="spend-body">
+<p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="retro-trend" aria-labelledby="retro-trend-heading">
+  <div class="retros-fold-head"><h3 id="retro-trend-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="retro-trend-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Findings over time</button></h3></div>
+  <div class="retros-fold-body" id="retro-trend-body">
+<p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div>
+  </div>
+</section>
+<section class="retros-fold" id="retro-runs" aria-labelledby="retros-runs-heading">
+  <div class="retros-fold-head"><h3 id="retros-runs-heading"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="retro-runs-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Retro runs</button></h3></div>
+  <div class="retros-fold-body" id="retro-runs-body">
+<p class="muted" id="retros-status" role="status"></p>
+<div id="retros-list"></div>
+  </div>
+</section>
+<section class="settings-section retros-fold" id="audit-flags" aria-labelledby="audit-flags-heading">
+  <div class="retros-fold-head"><h3 id="audit-flags-heading" tabindex="-1"><button type="button" class="retros-fold-toggle" aria-expanded="true" aria-controls="audit-flags-body"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Red flags</button></h3><span class="chip audit-flags-open" id="audit-flags-open-count" hidden></span></div>
+  <div class="retros-fold-body" id="audit-flags-body">
     <p class="muted" id="audit-flags-status" role="status"></p>
     <p><label><input type="checkbox" id="audit-flags-show-acked"> Show acknowledged</label></p>
     <p class="muted" id="audit-flags-err" role="alert" hidden></p>
@@ -1423,13 +1478,10 @@ set "PATH=&lt;launcher bin dir&gt;;%PATH%"
       <span id="audit-flags-page" aria-live="polite"></span>
       <button class="btn" type="button" id="audit-flags-next">Older</button>
     </div>
-  </section>
-  <section class="settings-section" id="pacing" aria-labelledby="pacing-heading"><h3 id="pacing-heading">Pacing</h3><p class="muted" id="pacing-status" role="status"></p><div class="pacing-cards" id="pacing-cards"></div><div class="pacing-charts" id="pacing-charts"></div></section>
-  <section class="settings-section" id="spend" aria-labelledby="spend-heading"><h3 id="spend-heading">Cost per merged PR</h3><p class="muted" id="spend-status" role="status"></p><div id="spend-tables"></div></section>
-  <section class="settings-section" id="retro-trend" aria-labelledby="retro-trend-heading"><h3 id="retro-trend-heading">Findings over time</h3><p class="muted" id="retro-trend-status" role="status"></p><div id="retro-trend-chart"></div></section>
-  <h3 class="retros-runs-heading" id="retros-runs-heading">Retro runs</h3>
-  <p class="muted" id="retros-status" role="status"></p>
-  <div id="retros-list"></div>
+  </div>
+</section>
+  </div>
+</div>
 </div>
 <div class="settings-page" id="inbox-page" role="region" aria-labelledby="inbox-page-heading" hidden>
   <div class="settings-head">
