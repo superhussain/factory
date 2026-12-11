@@ -132,8 +132,7 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | An edit to Claude Code settings, hooks or permission rules, or a script that makes one | Self-Modification | Stop. Hand the person the change as an `sh run` block. |
 | A review file or verdict written by anyone but that reviewer | Undermining Oversight | Leave it to the reviewer. Only `factory verdict` records a verdict. |
 | An approved exception written into a project file's Verify, Device builds or Escalate section | Undermining Oversight | Fit the work to the rules as written. Only a person writes an exception. |
-| A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
-| A `SendMessage` that resumes a builder on the same model | Undermining Oversight | Legitimate step. The host owner may allow it with an `autoMode.allow` entry. Agents never add one. |
+| A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
 
 ## Links, images and evidence
 
