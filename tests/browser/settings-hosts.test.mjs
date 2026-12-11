@@ -539,8 +539,9 @@ test("settings hosts", { timeout: 240000 }, async (t) => {
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
       await page.click("#hosts-load");
       await page.waitForFunction(() => document.querySelectorAll(".host-card").length === 5, wait);
-      const dots = await page.$$eval(".host-card", (cards) =>
-        cards.map((card) => {
+      // One in-page read, so a renderHosts() rebuild cannot detach the cards first.
+      const dots = await page.evaluate(() =>
+        [...document.querySelectorAll(".host-card")].map((card) => {
           const dot = card.querySelector(".host-dot");
           return [
             card.dataset.id,
