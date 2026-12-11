@@ -821,6 +821,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .html-page { border: 1px solid var(--line); border-radius: 12px; padding: 8px 16px; margin: 0 0 1em; }
   .html-page-bar { display: flex; align-items: center; gap: 8px; }
   .html-page-modes { display: flex; gap: 8px; margin-right: auto; }
+  .html-page-modes .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .html-page-view { position: relative; height: max(420px, 85dvh); margin-top: 8px; }
   .html-page-loading { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .html-page-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 8px; visibility: hidden; }
@@ -7220,11 +7221,13 @@ function addHtmlPage(root, live, f, file) {
     b.type = 'button';
     b.className = 'btn';
     b.textContent = text;
+    b.dataset.mode = mode;
     b.setAttribute('aria-pressed', String(pageView === mode));
     b.addEventListener('click', () => {
       if (pageView === mode) return;
       pageView = mode;
       renderDetail();
+      $('d-doc').querySelector('.html-page-modes [data-mode="' + mode + '"]')?.focus();
     });
     modes.append(b);
   }

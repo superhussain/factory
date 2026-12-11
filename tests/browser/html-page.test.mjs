@@ -122,11 +122,13 @@ test("an HTML page opens as the page, with Page and Markdown modes", async () =>
             .getAttribute("aria-pressed"),
           h1: document.querySelector("#d-doc h1").textContent,
           frames: document.querySelectorAll("#d-doc iframe").length,
+          focused: document.activeElement?.textContent,
         })),
-        { pressed: "true", h1: "Spec: page view", frames: 0 },
+        { pressed: "true", h1: "Spec: page view", frames: 0, focused: "Markdown" },
       );
       await page.click("#d-doc .html-page-modes button:nth-child(1)");
       await page.waitForSelector("#d-doc .html-page-frame.loaded");
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Page");
 
       // 5. A page without HTML stays markdown.
       await page.click('.tab[data-name="build.md"]');
