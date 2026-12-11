@@ -655,7 +655,11 @@ const CAPTURE_RECOVERY = {
 };
 
 async function put(origin, route, body, type) {
-  const current = await fetch(origin + route, { redirect: "manual" });
+  // A job's HTML page answers only a frame load, so the ETag read says it is one.
+  const current = await fetch(origin + route, {
+    redirect: "manual",
+    headers: { "Sec-Fetch-Dest": "iframe" },
+  });
   if (!current.ok && current.status !== 404)
     throw new Error(`capture seed read ${route}: ${current.status}`);
   const headers = current.ok
@@ -2485,6 +2489,35 @@ async function capture(outdir, referencePath) {
     };
     await view("page-kit-1280", 1280, 900, "light", openPageKit);
     await view("page-kit-390", 390, 844, "dark", openPageKit, true);
+    // Display Dark, then a Criteria nav click. Before serves main's page.html, after the branch's.
+    const openPageKitNav = async (page, side) => {
+      await put(
+        origin,
+        "/api/jobs/sample/130-ground-export/decision.walkthrough.html",
+        await readFile(
+          side === "before"
+            ? process.env.FACTORY_CAPTURE_REFERENCE_PAGE
+            : new URL("../../skills/factory/references/page.html", import.meta.url),
+          "utf8",
+        ),
+        "text/html",
+      );
+      await page.evaluate(() => {
+        const select = document.getElementById("display-theme");
+        select.value = "dark";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await openPageKit(page, "after");
+      const frame = await page.waitForFrame(
+        (f) => new URL(f.url()).pathname.endsWith("/130-ground-export/decision.walkthrough.html"),
+        { timeout: 30000 },
+      );
+      await frame.click('.kit-nav a[href="#criteria"]');
+      await frame.waitForFunction(() => location.hash === "#criteria", { timeout: 30000 });
+    };
+    if (process.env.FACTORY_CAPTURE_REFERENCE_PAGE)
+      await view("page-kit-nav-1280", 1280, 900, "light", openPageKitNav);
+    else console.log("skip page-kit-nav-1280: FACTORY_CAPTURE_REFERENCE_PAGE is unset");
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");

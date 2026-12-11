@@ -312,8 +312,11 @@ pre code{background:none;padding:0}
 </section>
 
 <script>
+// A nav link's hash has no theme, so the page keeps the one it has.
 const applyTheme = () => {
-  const t = new URLSearchParams(location.hash.slice(1)).get('theme');
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('theme')) return;
+  const t = p.get('theme');
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 };
@@ -331,9 +334,18 @@ for (const group of document.querySelectorAll('.kit-toggle')) {
   select(buttons[0].dataset.variant);
 }
 // A page that drops the criteria section has no filter.
-document.getElementById('kit-filter')?.addEventListener('input', (e) => {
-  const q = e.target.value.trim().toLowerCase();
+const filter = document.getElementById('kit-filter');
+const applyFilter = () => {
+  const q = filter.value.trim().toLowerCase();
   for (const tr of document.querySelectorAll('#criteria tbody tr')) tr.hidden = !tr.textContent.toLowerCase().includes(q);
+};
+filter?.addEventListener('input', applyFilter);
+// Escape in a filled filter clears it and the page stays open.
+filter?.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !filter.value) return;
+  e.preventDefault();
+  filter.value = '';
+  applyFilter();
 });
 // Escape asks the dashboard to collapse this page. It checks the message came from this frame.
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && parent !== window) parent.postMessage({ type: 'factory-page-close', v: 1 }, '*'); });
