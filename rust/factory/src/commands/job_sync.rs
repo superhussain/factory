@@ -755,6 +755,50 @@ mod tests {
     }
 
     #[test]
+    fn held_job_pulls_answers_when_needs_clears() {
+        let (origin, seen, _store) = fake_r2(&[
+            ("build.md", "Other host\n", "b2"),
+            ("answers.md", "Pick: CSV\n", "a1"),
+        ]);
+        let home = with_job("job-sync-held-answers", &origin);
+        let f = folder(&home);
+        fs::write(f.join("build.md"), "Read here\n").unwrap();
+        let state = json!({"build.md": {"etag": "\"b1\"", "sha256": sha(b"Read here\n")}});
+        fs::write(f.join(".sync.json"), state.to_string()).unwrap();
+        let mut sync = JobSync::new(&home);
+        let (ran, runs) = std::sync::mpsc::channel();
+        sync.kick = Some(FastLane::new(move || ran.send(()).unwrap()));
+        let (lines, log) = logger();
+        let t0 = Instant::now();
+        let held = claimed(&home, "build", &crate::shared::time::now());
+        let mut asking = held.clone();
+        asking["needs"] = json!("Pick the export format in needs.md.");
+        sync.rows(&[asking], t0);
+        sync.run_due(t0, &log, &|| false);
+        assert!(seen.lock().unwrap().is_empty(), "a held job was pulled");
+        sync.rows(&[held], t0);
+        sync.run_due(t0, &log, &|| false);
+        assert_eq!(fs::read(f.join("answers.md")).unwrap(), b"Pick: CSV\n");
+        assert_eq!(fs::read(f.join("build.md")).unwrap(), b"Read here\n");
+        assert!(!f.join("build.md.remote").exists());
+        assert!(!seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.path.ends_with("/build.md")));
+        runs.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            lines
+                .lock()
+                .unwrap()
+                .contains(&format!("job sync alpha/{JOB}: pulled answers.md")),
+            "{:?}",
+            lines.lock().unwrap()
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn stale_claim_or_other_device_still_pulls() {
         let home = with_job("job-sync-stale-claim", "http://127.0.0.1:9");
         let mut sync = JobSync::new(&home);

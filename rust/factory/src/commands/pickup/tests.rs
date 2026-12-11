@@ -14786,4 +14786,26 @@ mod answers_wake_test {
             );
         }
     }
+
+    #[test]
+    fn answers_wake_gated_is_quiet() {
+        let cases = [
+            json!({"needs": "Pick again in needs.md."}),
+            json!({"origin": {"gate": "human"}}),
+        ];
+        for extra in cases {
+            let fx = Fx::new();
+            alpha_on(&fx);
+            fx.jobs(json!([waiting(extra.clone())]));
+            answered(&fx, &current());
+            let (_, out, _) = fx.pickup(&[]);
+            assert!(!out.contains("skip answers"), "{extra}: {out}");
+            assert!(
+                !fx.launched()
+                    .iter()
+                    .any(|r| r.argv.iter().any(|a| a.contains("/factory recover"))),
+                "{extra}"
+            );
+        }
+    }
 }
