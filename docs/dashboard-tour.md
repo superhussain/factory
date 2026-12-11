@@ -78,7 +78,7 @@ Route `#/retros`, key `R`.
 - Make an idea opens New idea, prefilled with the flag, target, job, host and agent.
 - A Backlog decision link appears when one exists.
 - Pacing sits above Cost per merged PR. Its cards show merged PRs this week so far against the average of the previous 7 weeks, tokens per merged PR, and the reverted share.
-- Two charts show merged PRs per week, with the average as a dashed line, and tokens per merged PR per week. Hover a bar or point for its week and value.
+- Three charts show merged PRs per week, with the average as a dashed line, tokens per merged PR per week, and the median cycle time per week. Cycle time runs from a job's first claim to the board recording its merge. Hover a bar or point for its week and value.
 
 ![Pacing on Retros](screenshots/retros-spend.png)
 
