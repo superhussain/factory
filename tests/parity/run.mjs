@@ -84,6 +84,11 @@ const HOST = hostname()
   : null;
 const ELAPSED = /"elapsed": \d+/g;
 const STAMP = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g;
+// explore's run tag under the pinned clock: the compact stamp, then six random hex digits.
+const RUN_TAG = new RegExp(
+  new Date(NOW).toISOString().slice(0, 19).replace(/[-:]/g, "") + "Z-[0-9a-f]{6}",
+  "g",
+);
 const DROPPED = new Set([
   "FACTORY_HOME",
   "FACTORY_SESSION",
@@ -434,6 +439,10 @@ function nowStamps(data, start, end) {
   });
 }
 
+export function runTags(data) {
+  return data.replace(RUN_TAG, "{run}");
+}
+
 // The command run from a copy of its runtime in the case's skill folder, beside the case's bundle.json.
 function placeSkill(c, command, values) {
   if (!("skill" in c)) return command;
@@ -568,6 +577,7 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
     );
     const normalize = (data) => {
       for (const [from, to] of swaps) data = data.replaceAll(bytes(from), to);
+      data = runTags(data);
       data = nowStamps(data, start, end)
         .replace(ELAPSED, '"elapsed": {n}')
         .replace(HOST_OS, "$1{os}")
@@ -578,8 +588,8 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
 
     const tree = snapshot(home).map(([path, mode, data]) =>
       data === null
-        ? `${path} ${mode.toString(8)}`
-        : `${path} ${mode.toString(8)} ${bytesRepr(normalize(data))}`,
+        ? `${runTags(path)} ${mode.toString(8)}`
+        : `${runTags(path)} ${mode.toString(8)} ${bytesRepr(normalize(data))}`,
     );
     const fields = [
       ["exit code", String(result.code)],
