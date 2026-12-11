@@ -845,17 +845,8 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .step-nav { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 0; }
   .step-count { font-size: 13px; color: var(--muted); }
   .btn.step-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .html-stepper { border: 1px solid var(--line); border-radius: 12px; padding: 8px 16px; margin: 1em 0; }
-  .html-stepper-bar { display: flex; align-items: center; gap: 8px; }
-  .html-stepper-name { font-weight: 600; margin-right: auto; min-width: 0; }
-  .html-stepper-view { position: relative; height: min(760px, 80vh); margin-top: 8px; }
-  .html-stepper-loading { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-  .html-stepper-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 8px; visibility: hidden; }
-  .html-stepper-frame.loaded { visibility: visible; }
-  .html-stepper.expanded { position: fixed; inset: 12px; z-index: 70; margin: 0; background: var(--panel); display: flex; flex-direction: column; }
-  .html-stepper.expanded .html-stepper-view { flex: 1; height: auto; }
   .html-page { border: 1px solid var(--line); border-radius: 12px; padding: 8px 16px; margin: 0 0 1em; }
-  .html-page-bar { display: flex; align-items: center; gap: 8px; }
+  .html-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .html-page-modes { display: flex; gap: 8px; margin-right: auto; }
   .html-page-modes .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .html-page-view { position: relative; height: max(420px, 85dvh); margin-top: 8px; }
@@ -7029,6 +7020,7 @@ async function openJob(id) {
     files = [];
     filesLoading = true;
     pageView = 'html';
+    pageRounds = new Map();
     $('d-tabs').innerHTML = '';
     setDocHtml('<p class="muted">loading files</p>');
     refreshPicker();
@@ -7055,6 +7047,7 @@ async function openJob(id) {
   if (want) activeFile = want.name;
   else if (first && needsFile && !hashFile() && waitsOnYou(j)) activeFile = 'needs.md';
   else if (!files.find((f) => f.name === activeFile)) activeFile = (files.find((f) => f.name !== 'idea.md') || files[0])?.name ?? null;
+  if (want?.parts && hashRound()) pageRounds.set(want.name, hashRound());
   renderDetail();
   if (want && hashRound()) $('d-doc').querySelector('.round-head[data-round="' + hashRound() + '"]')?.scrollIntoView();
   refreshPicker();
@@ -7258,11 +7251,10 @@ function makeStepper(steps, saveKey) {
   return box;
 }
 
-// A job page may carry a walkthrough beside it: agent-written HTML and script. It loads only
-// when the reader asks, only in a frame sandboxed without allow-same-origin. The Worker serves
+// A job page may carry an HTML page beside it: agent-written HTML and script. It loads only
+// in a frame sandboxed without allow-same-origin. The Worker serves
 // it to frame loads only, under its sandbox CSP, so it gets an opaque origin and no network.
 let walkthroughs = new Set();
-let walkthroughShown = null;
 
 async function listWalkthroughs(j) {
   try {
@@ -7281,94 +7273,32 @@ function walkthroughFor(name) {
 // The frame cannot read the dashboard, so its URL fragment carries the Display theme.
 const walkthroughHash = () => '#theme=' + theme;
 
-// live is false in the swipe peek: the bar shows, the frame never loads.
-// after, when set, is the round heading the bar goes right after.
-function addWalkthrough(root, live, page, after) {
-  const j = jobs.find((x) => x.id === openId);
-  const file = walkthroughFor(page);
-  if (!walkthroughs.has(file) || !j?.project) return;
-  const url = jobBase(j) + file;
-  const id = openId + '/' + file;
-  const box = document.createElement('section');
-  box.className = 'html-stepper';
-  box.setAttribute('aria-label', 'Interactive walkthrough');
-  const bar = document.createElement('div');
-  bar.className = 'html-stepper-bar';
-  const name = document.createElement('span');
-  name.className = 'html-stepper-name';
-  name.textContent = 'Interactive walkthrough';
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'btn';
-  const expand = document.createElement('button');
-  expand.type = 'button';
-  expand.className = 'btn';
-  const setExpanded = (on) => {
-    box.classList.toggle('expanded', on);
-    expand.textContent = on ? 'Collapse' : 'Expand';
-    expand.setAttribute('aria-label', on ? 'Collapse walkthrough' : 'Expand walkthrough');
-  };
-  expand.addEventListener('click', () => {
-    setExpanded(!box.classList.contains('expanded'));
-    expand.focus();
-  });
-  box.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !box.classList.contains('expanded')) return;
-    e.stopPropagation();
-    setExpanded(false);
-    expand.focus();
-  });
-  bar.append(name, toggle);
-  box.append(bar);
-  const show = () => {
-    const shown = live && walkthroughShown === id;
-    toggle.textContent = shown ? 'Hide' : 'Show';
-    toggle.setAttribute('aria-label', shown ? 'Hide walkthrough' : 'Show walkthrough');
-    toggle.setAttribute('aria-expanded', String(shown));
-    box.querySelector('.html-stepper-view')?.remove();
-    setExpanded(false);
-    if (!shown) {
-      expand.remove();
-      return;
-    }
-    toggle.before(expand);
-    const view = document.createElement('div');
-    view.className = 'html-stepper-view';
-    const loading = document.createElement('p');
-    loading.className = 'html-stepper-loading';
-    loading.setAttribute('role', 'status');
-    loading.textContent = 'Loading walkthrough…';
-    const frame = document.createElement('iframe');
-    frame.className = 'html-stepper-frame';
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.referrerPolicy = 'no-referrer';
-    frame.title = 'Interactive walkthrough';
-    frame.addEventListener('load', () => { frame.classList.add('loaded'); loading.remove(); }, { once: true });
-    frame.src = url + walkthroughHash();
-    view.append(loading, frame);
-    box.append(view);
-  };
-  toggle.addEventListener('click', () => {
-    walkthroughShown = walkthroughShown === id ? null : id;
-    show();
-  });
-  show();
-  const at = root.querySelector('.stepper');
-  if (after) after.after(box);
-  else at ? at.before(box) : root.prepend(box);
-}
-
 // A single page with an HTML file beside it shows that file as the page.
 let pageView = 'html';
 
-function htmlPageFor(f) {
-  if (f.parts || ['needs.md', 'audit.md', 'idea.md'].includes(f.name)) return null;
-  const file = walkthroughFor(f.name);
-  return walkthroughs.has(file) ? file : null;
+// The HTML files of a page, newest round first. A single page gives round null.
+function htmlPagesFor(f) {
+  if (['needs.md', 'audit.md', 'idea.md'].includes(f.name)) return [];
+  if (!f.parts) {
+    const file = walkthroughFor(f.name);
+    return walkthroughs.has(file) ? [{ round: null, file }] : [];
+  }
+  return f.parts.map((p) => ({ round: p.round, file: walkthroughFor(p.name) })).filter((p) => walkthroughs.has(p.file)).reverse();
 }
 
-// Page and Markdown modes. live is false in the swipe peek: the bar shows, the frame never loads.
-function addHtmlPage(root, live, f, file) {
+// Page name to the round the reader chose, 0 for Markdown.
+let pageRounds = new Map();
+
+// The file to frame, or null for Markdown.
+function shownPage(f, pages) {
+  if (!pages.length) return null;
+  if (!f.parts) return pageView === 'html' ? pages[0].file : null;
+  const round = pageRounds.get(f.name) ?? (pageView === 'md' ? 0 : Math.max(...f.parts.map((p) => p.round)));
+  return pages.find((p) => p.round === round)?.file ?? null;
+}
+
+// Round and Markdown buttons, or Page and Markdown on a single page. live is false in the swipe peek: the bar shows, the frame never loads.
+function addHtmlPage(root, live, f, pages, shown) {
   const j = jobs.find((x) => x.id === openId);
   const box = document.createElement('section');
   box.className = 'html-page';
@@ -7379,24 +7309,25 @@ function addHtmlPage(root, live, f, file) {
   modes.className = 'html-page-modes';
   modes.setAttribute('role', 'group');
   modes.setAttribute('aria-label', 'Page view');
-  for (const [mode, text] of [['html', 'Page'], ['md', 'Markdown']]) {
+  const choices = pages.map((p) => ({ text: p.round ? 'Round ' + p.round : 'Page', ...p })).concat({ text: 'Markdown', round: 0, file: null });
+  choices.forEach((c, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'btn';
-    b.textContent = text;
-    b.dataset.mode = mode;
-    b.setAttribute('aria-pressed', String(pageView === mode));
+    b.textContent = c.text;
+    b.setAttribute('aria-pressed', String(c.file === shown));
     b.addEventListener('click', () => {
-      if (pageView === mode) return;
-      pageView = mode;
+      if (c.file === shown) return;
+      pageView = c.file ? 'html' : 'md';
+      if (f.parts) pageRounds.set(f.name, c.round);
       renderDetail();
-      $('d-doc').querySelector('.html-page-modes [data-mode="' + mode + '"]')?.focus();
+      $('d-doc').querySelectorAll('.html-page-modes .btn')[i]?.focus();
     });
     modes.append(b);
-  }
+  });
   bar.append(modes);
   box.append(bar);
-  if (pageView === 'html') {
+  if (shown) {
     if (live) {
       const expand = document.createElement('button');
       expand.type = 'button';
@@ -7430,21 +7361,16 @@ function addHtmlPage(root, live, f, file) {
       frame.className = 'html-page-frame';
       frame.setAttribute('sandbox', 'allow-scripts');
       frame.referrerPolicy = 'no-referrer';
-      frame.title = 'HTML page: ' + label(f.name);
-      frame.dataset.key = openId + '/' + file;
+      const round = pages.find((p) => p.file === shown).round;
+      frame.title = 'HTML page: ' + label(f.name) + (round ? ', round ' + round : '');
+      frame.dataset.key = openId + '/' + shown;
       frame.addEventListener('load', () => { frame.classList.add('loaded'); loading.remove(); }, { once: true });
-      frame.src = jobBase(j) + file + walkthroughHash();
+      frame.src = jobBase(j) + shown + walkthroughHash();
       view.append(loading, frame);
     }
     box.append(view);
   }
   root.prepend(box);
-}
-
-// One walkthrough bar per round of a merged page, each after its round heading.
-function addPageWalkthroughs(root, live, f) {
-  if (!f.parts) return;
-  for (const part of f.parts) addWalkthrough(root, live, part.name, root.querySelector('.round-head[data-round="' + part.round + '"]'));
 }
 
 // A page's HTML. A merged page renders each round under a Round N heading, oldest first,
@@ -7477,13 +7403,13 @@ function renderDetail() {
     docDir = new URL(jobBase(j), location.href).href;
     docBase = new URL(f.name, docDir).href;
   }
-  const page = f && htmlPageFor(f);
-  const keep = page && pageView === 'html' && $('d-doc').querySelector('.html-page-frame')?.dataset.key === openId + '/' + page;
+  const pages = f ? htmlPagesFor(f) : [];
+  const shown = f && shownPage(f, pages);
+  const keep = shown && $('d-doc').querySelector('.html-page-frame')?.dataset.key === openId + '/' + shown;
   if (!keep) {
-    setDocHtml(!f ? '<p class="muted">No files yet.</p>' : page && pageView === 'html' ? '' : pageHtml(j, f));
+    setDocHtml(!f ? '<p class="muted">No files yet.</p>' : shown ? '' : pageHtml(j, f));
     buildSteppers($('d-doc'), openId + '/' + activeFile);
-    if (f && f.name !== 'needs.md') addPageWalkthroughs($('d-doc'), true, f);
-    if (page) addHtmlPage($('d-doc'), true, f, page);
+    if (pages.length) addHtmlPage($('d-doc'), true, f, pages, shown);
   }
   renderGallery(j, f);
   renderFiles(j, f);
@@ -8019,13 +7945,13 @@ function swipePeek(s, to) {
   peek.style.height = $('d-doc').offsetHeight + 'px';
   const base = docBase;
   docBase = docDir ? new URL(f.name, docDir).href : null;
-  const page = htmlPageFor(f);
-  peek.innerHTML = page && pageView === 'html' ? '' : pageHtml(j, f);
+  const pages = htmlPagesFor(f);
+  const shown = shownPage(f, pages);
+  peek.innerHTML = shown ? '' : pageHtml(j, f);
   docBase = base;
   peek.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
   buildSteppers(peek, null);
-  if (f.name !== 'needs.md') addPageWalkthroughs(peek, false, f);
-  if (page) addHtmlPage(peek, false, f, page);
+  if (pages.length) addHtmlPage(peek, false, f, pages, shown);
   $('d-pager').append(peek);
   s.peek = peek;
 }
@@ -11803,7 +11729,7 @@ function applyDisplay() {
   if (theme === frameTheme) return;
   frameTheme = theme;
   // replace() swaps the fragment without a history entry, so Back cannot undo the theme.
-  for (const f of document.querySelectorAll('.html-stepper-frame, .html-page-frame')) f.contentWindow.location.replace(f.src.replace(/#.*$/, '') + walkthroughHash());
+  for (const f of document.querySelectorAll('.html-page-frame')) f.contentWindow.location.replace(f.src.replace(/#.*$/, '') + walkthroughHash());
 }
 // The board timer runs only while the live socket is closed. Hidden or unfocused windows
 // never poll unless notifications or sounds are on. Returning to the window refreshes at once.
