@@ -210,8 +210,11 @@ const TABS = [
   ] },
 ];
 // DATA END
+// A nav link's hash has no theme, so the page keeps the one it has.
 const applyTheme = () => {
-  const t = new URLSearchParams(location.hash.slice(1)).get('theme');
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('theme')) return;
+  const t = p.get('theme');
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 };
