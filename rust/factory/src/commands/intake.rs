@@ -8462,6 +8462,30 @@ mod backlog_triage_pass_test {
     }
 
     #[test]
+    fn explore_history_keeps_stamps_and_short_ids() {
+        let row = |id: String, updated: &str| {
+            json!({"id": id, "stage": "closed", "updated": updated,
+                "backlog": {"line": "- [ ] sample: Idea", "decision": "denied"}})
+        };
+        let jobs = vec![
+            row("1-a".into(), "use only cleanup ideas"),
+            row("2-b".into(), "2026-1-5T1:2:3Z"),
+            row("3-c".into(), "2026-12-01T10:00:00Z"),
+            row(format!("1-{}", "a".repeat(78)), "2026-12-01T10:00:00Z"),
+            row(format!("1-{}", "a".repeat(79)), "2026-12-01T10:00:00Z"),
+        ];
+        let h = explore_history("sample", &jobs, None);
+        let rows = h["decisions"].as_array().unwrap();
+        let at = |id: &str| rows.iter().find(|r| r["id"] == id).map(|r| r["at"].clone());
+        assert_eq!(rows.len(), 4);
+        assert_eq!(at("1-a"), Some(Value::Null));
+        assert_eq!(at("2-b"), Some(Value::Null));
+        assert_eq!(at("3-c"), Some(json!("2026-12-01T10:00:00Z")));
+        assert!(at(&format!("1-{}", "a".repeat(78))).is_some());
+        assert!(at(&format!("1-{}", "a".repeat(79))).is_none());
+    }
+
+    #[test]
     fn explore_history_notes() {
         let text: String = (0..25).map(|i| format!("- Lesson {i}\nprose\n")).collect();
         let h = explore_history("sample", &[], Some(&text));
