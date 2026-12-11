@@ -713,6 +713,11 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .chip.CHANGES { background: var(--changes-bg); color: var(--changes-fg); font-weight: 600; }
   .chip.SKIPPED { background: transparent; color: var(--pending-fg); outline: 1px dashed var(--pending-fg); outline-offset: -1px; }
   .chip.unverified { background: transparent; color: var(--changes-fg); outline: 1px solid var(--changes-fg); outline-offset: -1px; }
+  .chip.stage-steps { display: inline-flex; align-items: center; gap: 5px; }
+  .chip.stage-steps .steps { display: inline-flex; gap: 2px; }
+  .chip.stage-steps i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--pending-fg); }
+  .chip.stage-steps i.done { background: var(--pending-fg); }
+  .chip.stage-steps i.here { background: var(--alert); box-shadow: none; }
 
   .detail {
     position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--drawer-w, 760px), 100%);
@@ -2588,6 +2593,16 @@ function duplicateOf(j) {
   return j.stage === 'idea' && typeof id === 'string' && id !== j.id ? id : null;
 }
 
+// A needs-you card's stage chip: five dots for the pipeline with the paused stage filled, or the plain chip for a stage outside it.
+const NEEDS_STEPS = ['spec', 'build', 'review', 'approve', 'pr-open'];
+function stageSteps(stage) {
+  const at = NEEDS_STEPS.indexOf(stage);
+  if (at < 0) return '<span class="chip">' + esc(stage) + '</span>';
+  const dots = NEEDS_STEPS.map((_, i) => '<i class="' + (i < at ? 'done' : i === at ? 'here' : 'todo') + '"></i>').join('');
+  return '<span class="chip stage-steps" title="' + esc('Paused at ' + stage + ', step ' + (at + 1) + ' of ' + NEEDS_STEPS.length) + '">' +
+    '<span class="steps" aria-hidden="true">' + dots + '</span>' + esc(stage) + '</span>';
+}
+
 // The link and the actions trigger sit beside the button, not inside it, so a click on them never reaches the card handler.
 // Each on-board ref and rider also gets a visually hidden stand-in link after the actions trigger, named for this card, so Tab reaches it.
 // A needs-you card shows its real stage and the ask, which is needs when set and the note otherwise. A rider's batch note is left out, and a rider with no ask says it waits on its lead, which its ref row names.
@@ -2603,7 +2618,7 @@ function card(j, inNeeds, archived = false) {
   const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
-    (inNeeds ? '<span class="chip">' + esc(j.stage) + '</span>' : '') +
+    (inNeeds ? stageSteps(j.stage) : '') +
     (j.stage === 'pr-open' && j.draft === true ? '<span class="chip draft" title="Draft PR, not meant to merge yet. It skips Needs you until its draft flag is cleared.">Draft</span>' : '') +
     (j.paused?.at ? '<span class="chip">Paused</span>' : '') +
     (j.close?.at && !TERMINAL.includes(j.stage) ? '<span class="chip">Closing</span>' : '') +
@@ -4096,20 +4111,33 @@ function renderSpend() {
   renderPacing();
 }
 
-// Pacing: the same /api/spend rows summed over every project, as cards and two SVG charts.
+// Pacing: the same /api/spend rows summed over every project, as cards and three SVG charts.
+function pacingMedian(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function cycleText(minutes) {
+  return minutes < 2880 ? (minutes / 60).toFixed(1) + ' h' : (minutes / 1440).toFixed(1) + ' d';
+}
+
 function pacingWeeks(rows, week) {
   const end = week ?? rows.reduce((max, row) => row.week > max ? row.week : max, '');
   const start = Date.parse(end + 'T00:00:00Z');
   return Array.from({ length: 8 }, (_, k) => {
     const w = new Date(start - (7 - k) * 7 * 86400000).toISOString().slice(0, 10);
-    const sum = { week: w, merged: 0, tokens: 0, judged: 0, reverted: 0 };
+    const sum = { week: w, merged: 0, tokens: 0, judged: 0, reverted: 0 }, cycles = [];
     for (const row of rows.filter((r) => r.week === w)) {
       sum.merged += row.merged_prs;
       sum.tokens += row.tokens;
       sum.judged += row.judged;
       sum.reverted += row.reverted;
+      cycles.push(...(Array.isArray(row.cycle_minutes) ? row.cycle_minutes : []));
     }
     sum.perPr = sum.merged ? Math.round(sum.tokens / sum.merged) : null;
+    sum.cycle = pacingMedian(cycles);
+    sum.cycleCount = cycles.length;
     return sum;
   });
 }
@@ -4158,30 +4186,29 @@ function pacingBarChart(weeks) {
   return figure;
 }
 
-function pacingLineChart(weeks) {
-  const num = (n) => n.toLocaleString('en-US');
-  const values = weeks.map((w) => w.perPr).filter((v) => v !== null), max = values.length ? Math.max(...values) : 1;
+function pacingLineChart(weeks, chart) {
+  const values = weeks.map((w) => w[chart.key]).filter((v) => v !== null), max = values.length ? Math.max(...values) : 1;
   const figure = document.createElement('figure'), caption = document.createElement('figcaption');
   const svg = svgEl('svg', { width: '100%', height: 150, role: 'img', class: 'pacing-svg',
-    'aria-label': 'Tokens per merged PR per week, last 8 weeks: ' + weeks.map((w) => w.perPr === null ? 'none merged' : num(w.perPr)).join(', ') });
+    'aria-label': chart.caption + ' per week, last 8 weeks: ' + weeks.map((w) => w[chart.key] === null ? chart.none : chart.text(w[chart.key])).join(', ') });
   figure.className = 'pacing-chart';
-  figure.id = 'pacing-cost-chart';
-  caption.textContent = 'Tokens per merged PR';
+  figure.id = chart.id;
+  caption.textContent = chart.caption;
   const points = weeks.map((w, i) => {
     const cx = 8 + i * 38 + 19, label = svgEl('text', { class: 'pacing-label' + (i === 0 ? ' is-first' : ''), x: pacingX(i === 0 ? 0 : cx), y: 138 });
     label.textContent = pacingWeekLabel(weeks, i);
     svg.append(label);
-    return w.perPr === null ? null : { w, cx, cy: 120 - w.perPr / max * 104 };
+    return w[chart.key] === null ? null : { w, cx, cy: 120 - w[chart.key] / max * 104 };
   });
   points.forEach((p, i) => {
     const prev = points[i - 1];
     if (p && prev) svg.append(svgEl('line', { class: 'pacing-line', x1: pacingX(prev.cx), y1: prev.cy, x2: pacingX(p.cx), y2: p.cy }));
   });
   for (const { w, cx, cy } of points.filter(Boolean)) {
-    const point = svgEl('circle', { class: 'pacing-point', cx: pacingX(cx), cy, r: 3.5, 'data-week': w.week, 'data-value': w.perPr }), title = svgEl('title', {});
+    const point = svgEl('circle', { class: 'pacing-point', cx: pacingX(cx), cy, r: 3.5, 'data-week': w.week, 'data-value': w[chart.key] }), title = svgEl('title', {});
     const value = svgEl('text', { class: 'pacing-value', x: pacingX(cx), y: cy - 8 });
-    title.textContent = 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR';
-    value.textContent = pacingShort(w.perPr);
+    title.textContent = chart.title(w);
+    value.textContent = chart.short(w[chart.key]);
     point.append(title);
     svg.append(point, value);
   }
@@ -4202,8 +4229,7 @@ function renderPacing() {
   }
   const weeks = pacingWeeks(rows, spendWeek), now = weeks[7], num = (n) => n.toLocaleString('en-US');
   const average = weeks.slice(0, 7).reduce((sum, w) => sum + w.merged, 0) / 7;
-  const costs = weeks.map((w) => w.perPr).filter((v) => v !== null).sort((a, b) => a - b), mid = costs.length >> 1;
-  const median = !costs.length ? null : costs.length % 2 ? costs[mid] : Math.round((costs[mid - 1] + costs[mid]) / 2);
+  const median = pacingMedian(weeks.map((w) => w.perPr).filter((v) => v !== null));
   const judged = weeks.reduce((sum, w) => sum + w.judged, 0), reverted = weeks.reduce((sum, w) => sum + w.reverted, 0);
   const chip = document.createElement('span');
   const [pace, word] = now.merged > average ? ['is-above', 'Above average'] : now.merged < average ? ['is-below', 'Below average'] : ['is-at', 'At average'];
@@ -4226,7 +4252,11 @@ function renderPacing() {
     card('Tokens per merged PR', now.perPr === null ? 'None merged' : num(now.perPr), median === null ? '8-week median: none merged' : '8-week median ' + num(median)),
     card('Reverted', judged ? Math.round(reverted * 100 / judged) + '%' : 'None judged', judged ? reverted + ' of ' + judged + ' judged PRs, 8 weeks' : '8 weeks'),
   );
-  $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks));
+  const COST = { id: 'pacing-cost-chart', caption: 'Tokens per merged PR', key: 'perPr', text: num, short: pacingShort, none: 'none merged',
+    title: (w) => 'Week of ' + w.week + ': ' + num(w.perPr) + ' tokens per merged PR' };
+  const CYCLE = { id: 'pacing-cycle-chart', caption: 'Median cycle time', key: 'cycle', text: cycleText, short: cycleText, none: 'none recorded',
+    title: (w) => 'Week of ' + w.week + ': median ' + cycleText(w.cycle) + ' from start to merge, ' + w.cycleCount + ' PR' + (w.cycleCount === 1 ? '' : 's') };
+  $('pacing-charts').replaceChildren(pacingBarChart(weeks), pacingLineChart(weeks, COST), pacingLineChart(weeks, CYCLE));
 }
 
 const RETRO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

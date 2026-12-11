@@ -13,6 +13,7 @@ This page walks through every dashboard view with a made-up job, `051-sample-ret
 
 - The columns are `backlog`, `idea`, `spec`, `build`, `review`, `approve`, `needs you`, `pr-open`, `merged` and `closed`.
 - Needs you collects every job that waits on you, whatever its stage. `051-sample-retry` sits there.
+- A Needs you card shows five dots for spec, build, review, approve and pr-open, with the stage it paused in filled red. `051-sample-retry` fills the second dot.
 - Starred jobs carry a "Starred" chip.
 - Click a card to open its job panel.
 
@@ -78,7 +79,7 @@ Route `#/retros`, key `R`.
 - Make an idea opens New idea, prefilled with the flag, target, job, host and agent.
 - A Backlog decision link appears when one exists.
 - Pacing sits above Cost per merged PR. Its cards show merged PRs this week so far against the average of the previous 7 weeks, tokens per merged PR, and the reverted share.
-- Two charts show merged PRs per week, with the average as a dashed line, and tokens per merged PR per week. Each bar and point shows its value. Tokens read in thousands, so 400k is 400,000.
+- Three charts show merged PRs per week, with the average as a dashed line, tokens per merged PR per week, and the median cycle time per week. Cycle time runs from a job's first claim to the board recording its merge. Each bar and point shows its value, and hovering shows its week. Tokens read in thousands, so 400k is 400,000.
 
 ![Pacing on Retros](screenshots/retros-spend.png)
 

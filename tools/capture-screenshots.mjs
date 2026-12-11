@@ -5,7 +5,7 @@
 // `node tools/capture-screenshots.mjs` to rewrite docs/screenshots/{board,idea-entry,
 // project-settings,inbox,notifications,retros-red-flags,retros-red-flags-phone,retros-spend,
 // retros-spend-phone,retros-findings,retros-findings-phone,settings-notifications,settings-display,
-// settings-hosts,settings-pipeline,board-phone,idea-attachment}.png.
+// settings-hosts,settings-pipeline,board-phone,board-needs-you-phone,idea-attachment}.png.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { prepareAssets } from "./assets.mjs";
@@ -207,6 +207,7 @@ const STUBS = {
         judged: 2,
         reverted: 1,
         reworked: 0,
+        cycle_minutes: [365, 5635],
       },
       {
         project: "sample",
@@ -217,6 +218,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [],
       },
       {
         project: "sample",
@@ -227,6 +229,7 @@ const STUBS = {
         judged: 3,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [120, 300, 360, 3000],
       },
       {
         project: "sample",
@@ -237,6 +240,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [360, 600],
       },
       {
         project: "sample",
@@ -247,6 +251,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [180, 420, 1500],
       },
       {
         project: "sample",
@@ -257,6 +262,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [],
       },
       {
         project: "sample",
@@ -267,6 +273,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [240, 480],
       },
       {
         project: "sample",
@@ -277,6 +284,7 @@ const STUBS = {
         judged: 0,
         reverted: 0,
         reworked: 0,
+        cycle_minutes: [300],
       },
     ],
     week: "2026-11-16",
@@ -508,6 +516,17 @@ async function capture() {
       await page.waitForSelector('#pipeline-pickup-hosts input[value="lab-linux"]');
     });
     await view("board-phone", async () => {}, { width: 390, height: 844 });
+    await view(
+      "board-needs-you-phone",
+      async (page) => {
+        await page.evaluate(() =>
+          document
+            .querySelector('.column-toggle[data-stage="needs-you"]')
+            .scrollIntoView({ block: "start" }),
+        );
+      },
+      { width: 390, height: 844 },
+    );
     const brief = persistDir + "brief.pdf";
     await writeFile(brief, "%PDF-1.4\n%%EOF\n");
     await view("idea-attachment", async (page) => {
