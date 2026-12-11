@@ -10,7 +10,9 @@
 //! replaced the file under it, the manifest would take R2's new ETag and the session's later save
 //! would push over the other host's work. Leaving such a job alone keeps today's protection: its
 //! stale save meets a 412 and both copies are kept. The session pulls when it chooses to. Its
-//! pushes still go up automatically. A job folder that is a symlink or junction is never followed.
+//! pushes still go up automatically. One exception: once a held row's needs clears, only
+//! answers.md is pulled, so the session's answers notice goes out at once. A job folder that is a
+//! symlink or junction is never followed.
 //!
 //! The folders are scanned for size and mtime every SCAN rather than watched through OS events:
 //! a handful of small folders costs microseconds a scan and needs no platform code. Job file
@@ -26,7 +28,7 @@ use serde_json::Value;
 
 use crate::commands::daemon_fast::FastLane;
 use crate::commands::mirror::Mirror;
-use crate::commands::sync::{locally_synced, pull_job_files, push_job, walk};
+use crate::commands::sync::{locally_synced, pull_answers, pull_job_files, push_job, walk};
 use crate::shared::consts::{IDEA, JOB_REL, TERMINAL};
 use crate::shared::fs::is_link;
 use crate::shared::home::{device_name, holder};
@@ -60,6 +62,10 @@ struct Job {
     held_until: Option<Instant>,
     push_at: Option<Instant>,
     pull_at: Option<Instant>,
+    /// Whether the row last seen asked a person something.
+    needs: bool,
+    /// When to pull answers.md alone for a held job whose needs just cleared.
+    answers_at: Option<Instant>,
     /// Failed pushes and pulls in a row, for the retry backoff.
     fails: u32,
 }
@@ -177,10 +183,18 @@ impl JobSync {
                 continue;
             }
             let held_until = held_for(row, &device, stale_minutes).map(|left| now + left);
+            let needs = row
+                .get("needs")
+                .and_then(Value::as_str)
+                .is_some_and(|n| !n.trim().is_empty());
             let row = row_key(row);
             let job = self.jobs.entry(key).or_default();
             job.active = true;
             job.held_until = held_until;
+            if held_until.is_some() && job.needs && !needs {
+                job.answers_at.get_or_insert(now);
+            }
+            job.needs = needs;
             if job.row != row {
                 job.row = row;
                 job.pull_at.get_or_insert(now);
@@ -220,21 +234,27 @@ impl JobSync {
             // A held job's pull stays queued until no live session here holds it: until the claim
             // moves or its deadline passes, whichever comes first.
             let held = job.held_until.is_some_and(|until| now < until);
+            if held && job.answers_at.is_some_and(|at| at <= now) {
+                job.answers_at = match pull_answers(&self.home, slug, id) {
+                    Ok((line, _, got)) => {
+                        log_pull(key, &line, &got, self.kick.as_ref(), log);
+                        job.fails = 0;
+                        None
+                    }
+                    Err(e) => {
+                        log(&format!(
+                            "job sync {key}: answers pull failed: {}",
+                            e.stderr.trim_end()
+                        ));
+                        job.retry(now)
+                    }
+                };
+            }
             if !held && job.pull_at.is_some_and(|at| at <= now) {
+                job.answers_at = None;
                 job.pull_at = match pull_job_files(&self.home, slug, id, true) {
                     Ok((line, _, got)) => {
-                        if !got.is_empty() {
-                            log(&format!("job sync {key}: pulled {}", got.join(", ")));
-                        }
-                        if got.iter().any(|name| name == "answers.md") {
-                            if let Some(kick) = &self.kick {
-                                kick.kick();
-                            }
-                        }
-                        // The rest of the summary: unpushed files and conflicts.
-                        if let Some((_, rest)) = line.split_once(", ") {
-                            log(&format!("job sync {key}: {rest}"));
-                        }
+                        log_pull(key, &line, &got, self.kick.as_ref(), log);
                         job.fails = 0;
                         None
                     }
@@ -287,6 +307,23 @@ impl JobSync {
             };
         }
         self.jobs.retain(|_, job| job.kept());
+    }
+}
+
+/// Logs a pull's downloaded files and the rest of its summary, and kicks the fast lane when the
+/// pull got answers.md, so pickup wakes the answered job.
+fn log_pull(key: &str, line: &str, got: &[String], kick: Option<&FastLane>, log: &dyn Fn(&str)) {
+    if !got.is_empty() {
+        log(&format!("job sync {key}: pulled {}", got.join(", ")));
+    }
+    if got.iter().any(|name| name == "answers.md") {
+        if let Some(kick) = kick {
+            kick.kick();
+        }
+    }
+    // The rest of the summary: unpushed files and conflicts.
+    if let Some((_, rest)) = line.split_once(", ") {
+        log(&format!("job sync {key}: {rest}"));
     }
 }
 
@@ -751,6 +788,50 @@ mod tests {
             .unwrap()
             .iter()
             .any(|l| l.contains("conflict in build.md")));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn held_job_pulls_answers_when_needs_clears() {
+        let (origin, seen, _store) = fake_r2(&[
+            ("build.md", "Other host\n", "b2"),
+            ("answers.md", "Pick: CSV\n", "a1"),
+        ]);
+        let home = with_job("job-sync-held-answers", &origin);
+        let f = folder(&home);
+        fs::write(f.join("build.md"), "Read here\n").unwrap();
+        let state = json!({"build.md": {"etag": "\"b1\"", "sha256": sha(b"Read here\n")}});
+        fs::write(f.join(".sync.json"), state.to_string()).unwrap();
+        let mut sync = JobSync::new(&home);
+        let (ran, runs) = std::sync::mpsc::channel();
+        sync.kick = Some(FastLane::new(move || ran.send(()).unwrap()));
+        let (lines, log) = logger();
+        let t0 = Instant::now();
+        let held = claimed(&home, "build", &crate::shared::time::now());
+        let mut asking = held.clone();
+        asking["needs"] = json!("Pick the export format in needs.md.");
+        sync.rows(&[asking], t0);
+        sync.run_due(t0, &log, &|| false);
+        assert!(seen.lock().unwrap().is_empty(), "a held job was pulled");
+        sync.rows(&[held], t0);
+        sync.run_due(t0, &log, &|| false);
+        assert_eq!(fs::read(f.join("answers.md")).unwrap(), b"Pick: CSV\n");
+        assert_eq!(fs::read(f.join("build.md")).unwrap(), b"Read here\n");
+        assert!(!f.join("build.md.remote").exists());
+        assert!(!seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.path.ends_with("/build.md")));
+        runs.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            lines
+                .lock()
+                .unwrap()
+                .contains(&format!("job sync alpha/{JOB}: pulled answers.md")),
+            "{:?}",
+            lines.lock().unwrap()
+        );
         fs::remove_dir_all(home).unwrap();
     }
 

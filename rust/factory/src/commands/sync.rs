@@ -797,8 +797,31 @@ pub(crate) fn pull_job_files(
     job_id: &str,
     auto: bool,
 ) -> Res<(String, Vec<String>, Vec<String>)> {
+    pull_files(home, slug, job_id, auto, None)
+}
+
+/// The daemon's pull of answers.md alone, for a job a live session here holds.
+pub(crate) fn pull_answers(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+) -> Res<(String, Vec<String>, Vec<String>)> {
+    pull_files(home, slug, job_id, true, Some("answers.md"))
+}
+
+/// `pull_job_files`, limited to the file named `only` when one is given.
+fn pull_files(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    auto: bool,
+    only: Option<&str>,
+) -> Res<(String, Vec<String>, Vec<String>)> {
     let _lock = job_lock(home, slug, job_id)?;
-    let (folder, mut manifest, remote) = sync_state(home, slug, job_id)?;
+    let (folder, mut manifest, mut remote) = sync_state(home, slug, job_id)?;
+    if let Some(name) = only {
+        remote.retain(|rel, _| rel == name);
+    }
     let (mut got, mut unpushed, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
     for (rel, tag) in &remote {
         let path = folder.join(rel);
