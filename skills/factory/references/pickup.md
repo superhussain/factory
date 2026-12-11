@@ -167,7 +167,7 @@ Each run, in order:
 - Answers wake: right after Resolve, launches at most one `/factory recover <id> --session <tag>`
   session for a `needs-human` job with no `resolve` whose local `answers.md` answers its
   local `needs.md` (the sha line matches) and was submitted after the job's newest agents
-  row with role `answers`. It claims the job and changes nothing else; the answer text
+  row of any role, since a session started after the answer has read it. It claims the job and changes nothing else; the answer text
   never enters argv. It skips as Resolve does and sends to the job's linked agent first
   in the same way. A send prints `sent answers <id> <project> to agent <agent> session <tag>`
   and a new session prints `launched answers <id> <project> on <route> session <tag>`;

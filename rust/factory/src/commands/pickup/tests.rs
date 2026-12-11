@@ -14744,9 +14744,12 @@ mod answers_wake_test {
     fn answers_wake_skips_stale_or_seen() {
         let seen = json!({"agents": [{"role": "answers", "at": "2026-12-11T16:05:00Z",
             "stage": "needs-human", "session": "a1b2c3", "delivery": "sent"}]});
+        let consumed = json!({"agents": [{"role": "build", "at": "2026-12-11T16:05:00Z",
+            "stage": "build", "session": "a1b2c3"}]});
         let cases = [
             ("sha mismatch", "0123456789ab".to_string(), json!({})),
             ("newer answers row", current(), seen),
+            ("newer build row", current(), consumed),
             (
                 "needs set",
                 current(),

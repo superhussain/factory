@@ -3,9 +3,9 @@ use super::*;
 /// A pass that launches at most one session per run: deny notes, resolve or answers.
 pub(super) struct OneLaunch<'a> {
     pub(super) noun: &'a str,
-    /// The command's own name in the one-per-run line: deny-notes or resolve.
+    /// The command's own name in the one-per-run line: deny-notes, resolve or answers.
     pub(super) command_name: &'a str,
-    /// The agents row role of a send to the linked agent: deny-notes or resolve.
+    /// The agents row role of a send to the linked agent: deny-notes, resolve or answers.
     pub(super) role: &'a str,
     pub(super) jobs: Vec<Value>,
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
@@ -367,12 +367,19 @@ pub(super) fn resolve_pass(
 }
 
 /// True when a needs-human job's local answers.md answers its local needs.md later than its newest
-/// answers row.
+/// agents row of any role. A session started after the answer has already read it.
 pub(super) fn answers_wake_due(home: &Path, j: &Value) -> bool {
+    let newest = j["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| get_str(r, "at"))
+        .max()
+        .unwrap_or("");
     get_str(j, "stage") == Some("needs-human")
         && safe_id(j).is_some()
         && !dated(j, "resolve")
-        && answered_stamp(home, j).is_some_and(|s| s.as_str() > newest_row_at(j, &["answers"]))
+        && answered_stamp(home, j).is_some_and(|s| s.as_str() > newest)
 }
 
 /// Launch at most one /factory recover session for a needs-human job whose needs.md was answered.
