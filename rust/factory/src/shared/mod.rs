@@ -5,6 +5,7 @@ pub mod conf;
 pub mod consts;
 pub mod exit;
 pub mod fs;
+pub mod guide;
 pub mod home;
 pub mod http;
 mod nfkc_table;
