@@ -9359,22 +9359,12 @@
     {
       "id": "checks/pr-queue-sibling-project",
       "from": "tests/cli/test_pr_queue.py::PrQueueTest.test_the_enqueue_mutation_queues_first",
-      "argv": [
-        "--home",
-        "{home}",
-        "pr-queue",
-        "sample/042-sample-export"
-      ],
+      "argv": ["--home", "{home}", "pr-queue", "sample/042-sample-export"],
       "home": "checks-sibling",
       "stubs": {
         "gh": [
           {
-            "argv": [
-              "api",
-              "repos/example/sibling",
-              "--jq",
-              ".default_branch"
-            ],
+            "argv": ["api", "repos/example/sibling", "--jq", ".default_branch"],
             "stdout": "main\n",
             "stderr": "",
             "code": 0
@@ -9454,12 +9444,7 @@
     {
       "id": "checks/pr-queue-unlisted-repo",
       "from": "tests/cli/test_pr_state.py::PrStateTest.test_archive_pr_is_read",
-      "argv": [
-        "--home",
-        "{home}",
-        "pr-queue",
-        "sample/042-sample-export"
-      ],
+      "argv": ["--home", "{home}", "pr-queue", "sample/042-sample-export"],
       "home": "checks-sibling",
       "stubs": {},
       "routes": {
