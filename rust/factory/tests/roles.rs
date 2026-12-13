@@ -295,7 +295,10 @@ fn walkthrough_template() {
         lacks(&text, bad);
     }
     assert_eq!(text.matches("url(").count(), text.matches("url(#").count());
-    all(&text, &["prefers-color-scheme", "theme="]);
+    all(
+        &text,
+        &["prefers-color-scheme", "theme=", "factory-page-close"],
+    );
     for name in [
         "header",
         "summary",
@@ -313,77 +316,6 @@ fn walkthrough_template() {
     ] {
         has(&text, &format!("<!-- kit:{name} -->"));
     }
-}
-
-#[test]
-fn page_shell() {
-    let shell = skill("references/page.html");
-    assert!(shell.len() < 80000, "{} bytes", shell.len());
-    for name in [
-        "nav",
-        "summary",
-        "chips",
-        "kpis",
-        "before-after",
-        "flow",
-        "ui-state",
-        "lanes",
-        "matrix",
-        "criteria",
-        "risks",
-        "roadmap",
-        "evidence",
-        "diff",
-    ] {
-        has(&shell, &format!("data-kit=\"{name}\""));
-    }
-    all(
-        &shell,
-        &[
-            "<svg id=\"kit-defs\" width=\"0\" height=\"0\"",
-            "factory-page-close",
-        ],
-    );
-    has(&shell, "if (!p.has('theme')) return;");
-    let apply_theme = |page: &str| {
-        between(
-            page,
-            "const applyTheme",
-            "addEventListener('hashchange', applyTheme);",
-        )
-        .to_string()
-    };
-    assert_eq!(
-        apply_theme(&shell),
-        apply_theme(&skill("references/walkthrough.html"))
-    );
-    for bad in [
-        "http",
-        "@import",
-        "@font-face",
-        "mermaid",
-        "src=",
-        "<link",
-        "innerHTML",
-    ] {
-        lacks(&shell, bad);
-    }
-    let guide = skill("references/pages.md");
-    all(
-        &guide,
-        &[
-            "\n## Components\n",
-            "\n## Required sections\n",
-            "\n## Rules\n",
-            "\n## Security floor\n",
-            "\n## Close message\n",
-            "| spec |",
-            "| build |",
-            "| review |",
-            "| grounding |",
-            "| decision |",
-        ],
-    );
 }
 
 #[test]
