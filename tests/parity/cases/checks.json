@@ -9355,6 +9355,116 @@
         ]
       },
       "exit": 4
+    },
+    {
+      "id": "checks/pr-queue-sibling-project",
+      "from": "tests/cli/test_pr_queue.py::PrQueueTest.test_the_enqueue_mutation_queues_first",
+      "argv": ["--home", "{home}", "pr-queue", "sample/042-sample-export"],
+      "home": "checks-sibling",
+      "stubs": {
+        "gh": [
+          {
+            "argv": ["api", "repos/example/sibling", "--jq", ".default_branch"],
+            "stdout": "main\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "view",
+              "https://github.com/example/sibling/pull/45",
+              "--json",
+              "headRefOid,baseRefName,id"
+            ],
+            "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node45\"}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node45",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "{\"data\": {\"enqueuePullRequest\": {\"mergeQueueEntry\": {\"state\": \"QUEUED\", \"position\": 3}}}}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "-X",
+              "PUT",
+              "repos/example/sibling/pulls/45/merge-async",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567",
+              "-f",
+              "merge_action=merge_queue"
+            ],
+            "stdout": "{\"id\": \"0190a1b2-0000-4000-8000-0000000000aa\", \"status\": \"pending\"}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "repos/example/sibling/pulls/45/merge-async/0190a1b2-0000-4000-8000-0000000000aa"
+            ],
+            "stdout": "{\"status\": \"failed\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sibling/pull/45"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "checks/pr-queue-unlisted-repo",
+      "from": "tests/cli/test_pr_state.py::PrStateTest.test_archive_pr_is_read",
+      "argv": ["--home", "{home}", "pr-queue", "sample/042-sample-export"],
+      "home": "checks-sibling",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/unlisted/pull/46"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 4
     }
   ]
 }

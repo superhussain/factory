@@ -16,7 +16,7 @@ and stop.
 ## Step zero
 
 Run step zero for an existing job: `factory job <id>` for its `project`, then
-`where <project>`, `hold <project>/<id>` and `worktree <project>/<id>`. If `hold`
+`where <project>`, `hold <project>/<id>` and `worktree <project>/<id>`. When the job's `pr` is not in `$REPO`, skip `worktree` and leave `$WT` unset, since the PR's branch lives in another repo. If `hold`
 exits 6, stop. If the job is not at `pr-open` or has no `babysit`, report that and
 stop. While `babysit` is set, every `hold` prints `babysit requested`, the holds in the
 `wait` and `wait-base` rows included. This session is already the babysitter, so ignore
@@ -82,7 +82,9 @@ When `rearm` is not empty, run `"$RUNTIME" pr-handled "$SLUG/<id>" --rearm <each
 
 After a push, reply or rerun on a `fix-reviews`, `rebase` or `fix-ci` reading, run `"$RUNTIME" pr-handled "$SLUG/<id>" <each sig in items>` once before the next read.
 
-When the job's pr is in the project's archive repo or another repo with the same owner as $REPO, not $REPO, babysit only reads it. Pass -R <the PR's owner/name> wherever this file says -R "$REPO". On such a PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit only reads PRs outside the project repo, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for a PR outside the project repo.
+When the job's pr is not in $REPO, pass -R <the PR's owner/name> wherever this file says -R "$REPO". It is a sibling PR when its repo has the same owner as $REPO and `grep -lixF --exclude='*.documents.md' "repo: <owner/name>" "$FACTORY"/projects/*.md` prints a file. Babysit drives a sibling PR like a project PR, with one limit: it has no `$WT`, so it never commits or pushes. On a `fix-reviews` or `rebase` reading, on a `fix-ci` reading it does not rerun as a flake, and on a `pr-queue` result that asks for a merge push, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit cannot push to a PR outside the project repo yet, so push the fix by hand, then press Babysit PR again", "babysit": null, "claim": null}` and stop.
+
+Any other PR outside $REPO, such as one in the project's archive repo, babysit only reads. On such a PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit only reads PRs outside the project repo and its sibling projects, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for such a PR.
 
 The session ends only after a `merged` or `closed` close-out, a `needs` or `needs-human`
 patch, or a hand-back. After a merge or queue command, read again. A queued PR reads

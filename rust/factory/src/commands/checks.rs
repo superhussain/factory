@@ -11,7 +11,7 @@ use crate::cli::Call;
 use crate::commands::ghpoll::Cached;
 use crate::shared::board::{dump_board, escalated, load_board, patch_job, read_board};
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
-use crate::shared::consts::SLUG;
+use crate::shared::consts::{PROJECT_SLUG, SLUG};
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::guide::{execution_section, MERGING};
@@ -217,8 +217,26 @@ pub(crate) fn same_owner(project_repo: &str, pr_repo: &str) -> bool {
     !project.is_empty() && project == owner(pr_repo)
 }
 
+/// Whether repo is the repo of a project file under home/projects, case-insensitive. Any read error is no match.
+pub(crate) fn sibling_repo(home: &Path, repo: &str) -> bool {
+    let Ok(dir) = std::fs::read_dir(home.join("projects")) else {
+        return false;
+    };
+    dir.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(slug) = name.strip_suffix(".md") else {
+            return false;
+        };
+        PROJECT_SLUG.is_full(slug)
+            && project_meta(home, slug).is_ok_and(|m| {
+                fm_get(&m, "repo").is_some_and(|r| r.to_lowercase() == repo.to_lowercase())
+            })
+    })
+}
+
 /// The job's PR URL from the board, after checking it is a pull request in the project file repo,
-/// or, when read_only is true, in its archive repo or another repo with the project repo's owner.
+/// another project's repo with the same owner, or, when read_only is true, in its archive repo or
+/// any repo with the project repo's owner.
 pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, read_only: bool) -> Res<String> {
     let data = read_board(home)?;
     let pr = match find_job(&data, job_id).and_then(|j| j.get("pr")) {
@@ -239,7 +257,7 @@ pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, read_only: bool) -
     let found = GH_PR.fullmatch(&pr).is_some_and(|m| {
         let repo = m.get(1).unwrap().as_str().to_lowercase();
         repos.iter().any(|r| r.to_lowercase() == repo)
-            || (read_only && same_owner(project_repo, &repo))
+            || (same_owner(project_repo, &repo) && (read_only || sibling_repo(home, &repo)))
     });
     if !found {
         let names = if repos.is_empty() {
@@ -1722,18 +1740,10 @@ pub fn pr_queue_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let pr = board_pr(&home, &slug, &job_id, false)?;
     let meta = project_meta(&home, &slug)?;
-    let base = fm_get(&meta, "base")
-        .filter(|b| !b.is_empty())
-        .unwrap_or("main");
+    let mut host = System::new();
+    let base = pr_base(&mut host, &meta, &pr)?;
     let number = pr.split('/').nth(6).unwrap();
-    pr_queue_run(
-        &mut System::new(),
-        &pr,
-        base,
-        number,
-        None,
-        &mut io::stdout(),
-    )
+    pr_queue_run(&mut host, &pr, &base, number, None, &mut io::stdout())
 }
 
 /// Read the PR's mergeability, again while GitHub still computes it, then merge pinned to the head checks
@@ -1899,15 +1909,14 @@ pub fn pr_merge_cmd(call: &Call) -> Res<()> {
     let pr = board_pr(&home, &slug, &job_id, false)?;
     merge_hold(&home, &slug, &job_id, &pr)?;
     let meta = project_meta(&home, &slug)?;
-    let base = fm_get(&meta, "base")
-        .filter(|b| !b.is_empty())
-        .unwrap_or("main");
+    let mut host = System::new();
+    let base = pr_base(&mut host, &meta, &pr)?;
     let data = read_board(&home)?;
     let checked = find_job(&data, &job_id)
         .and_then(|j| j.get("checked_head"))
         .and_then(Value::as_str)
         .filter(|s| COMMIT.is_full(s));
-    pr_merge_run(&mut System::new(), &pr, base, checked, &mut io::stdout())
+    pr_merge_run(&mut host, &pr, &base, checked, &mut io::stdout())
 }
 
 const CI_FAILED: &[&str] = &[
@@ -2313,6 +2322,26 @@ mod tests {
         assert!(same_owner("Example/Web", "example/api"));
         assert!(!same_owner("example/web", "other/web"));
         assert!(!same_owner("", "example/web"));
+    }
+
+    #[test]
+    fn sibling_repo_matches_registered_projects() {
+        let home = std::env::temp_dir().join(format!("sibling-repo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(!sibling_repo(&home, "example/sibling"));
+        let projects = home.join("projects");
+        std::fs::create_dir_all(&projects).unwrap();
+        for (file, repo) in [
+            ("sample.md", "example/sample"),
+            ("sibling.md", "Example/Sibling"),
+            ("notes.documents.md", "example/docs"),
+        ] {
+            std::fs::write(projects.join(file), format!("---\nrepo: {repo}\n---\n")).unwrap();
+        }
+        assert!(sibling_repo(&home, "example/sibling"));
+        assert!(!sibling_repo(&home, "example/unlisted"));
+        assert!(!sibling_repo(&home, "example/docs"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[cfg(unix)]
