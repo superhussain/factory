@@ -94,13 +94,21 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
       await frame.click("[data-st=exp]");
+      await page.evaluate(() => {
+        window.__kitBarrier = new Promise((resolve) =>
+          addEventListener("message", (e) => e.data?.type === "kit-test-barrier" && resolve()),
+        );
+      });
       await page.keyboard.press("Escape");
+      await frame.evaluate(() => parent.postMessage({ type: "kit-test-barrier" }, "*"));
+      await page.evaluate(() => window.__kitBarrier);
       assert.deepEqual(
         {
           pressed: await frame.$eval("[data-st=page]", (b) => b.getAttribute("aria-pressed")),
           expanded: await page.$eval("#d-doc .html-page", (b) => b.classList.contains("expanded")),
         },
         { pressed: "true", expanded: true },
+        "the sample Escape keeps the box expanded",
       );
       await page.keyboard.press("Escape");
       await page.waitForFunction(
