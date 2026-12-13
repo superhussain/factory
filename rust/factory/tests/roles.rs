@@ -805,6 +805,7 @@ fn checks_are_sized_to_the_change() {
             "babysit only reads PRs outside the project repo and its sibling projects, so handle it on GitHub",
             "babysit cannot push to a PR outside the project repo yet, so push the fix by hand",
             "skip `worktree` and leave `$WT` unset",
+            "grep -lixF --exclude='*.documents.md' \"repo: <owner/name>\"",
             "| `update` |",
             "\"rearm\",\"behind\"",
             "gh pr update-branch failed: <its first stderr line>",
