@@ -368,7 +368,7 @@ pub(super) fn resolve_pass(
 
 /// True when a needs-human job's local answers.md answers its local needs.md later than its newest
 /// agents row of any role. A session started after the answer has already read it. A job still
-/// waiting on a human is not due.
+/// waiting on a human or held at a gate is not due.
 pub(super) fn answers_wake_due(home: &Path, j: &Value) -> bool {
     let newest = j["agents"]
         .as_array()
@@ -381,6 +381,7 @@ pub(super) fn answers_wake_due(home: &Path, j: &Value) -> bool {
         && safe_id(j).is_some()
         && !dated(j, "resolve")
         && !gated(j)
+        && !crate::shared::board::gate_held(j)
         && answered_stamp(home, j).is_some_and(|s| s.as_str() > newest)
 }
 
