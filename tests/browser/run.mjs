@@ -3095,9 +3095,9 @@ async function capture(outdir, referencePath) {
     needsHumanBoard = true;
     try {
       // Reset before a fresh load, so the board the page reads holds no row from the other side.
-      const answerNeedsHuman = async (page) => {
+      const answerNeedsHuman = (row) => async (page) => {
         needsHumanAnswers = null;
-        needsHumanRow = null;
+        needsHumanRow = row;
         await page.reload({ waitUntil: "networkidle0" });
         await page.waitForSelector(".card");
         await page.evaluate(() => {
@@ -3108,14 +3108,25 @@ async function capture(outdir, referencePath) {
         await page.click("#ask-submit");
         await page.waitForFunction(
           () =>
-            document.getElementById("ask-status")?.textContent ===
-            "Saved to answers.md. This job is no longer waiting on you.",
+            document
+              .getElementById("ask-status")
+              ?.textContent.startsWith("Saved to answers.md. This job"),
           { timeout: 30000 },
         );
         return clipOf(page, "#needs-form");
       };
-      await view("needs-human-answered-390", 390, 844, "light", answerNeedsHuman);
-      await view("needs-human-answered-1280", 1280, 900, "light", answerNeedsHuman);
+      await view("needs-human-answered-390", 390, 844, "light", answerNeedsHuman(null));
+      await view("needs-human-answered-1280", 1280, 900, "light", answerNeedsHuman(null));
+      await view(
+        "needs-gate-answered-1280",
+        1280,
+        900,
+        "light",
+        answerNeedsHuman({
+          ...CAPTURE_JOBS.find((j) => j.id === "005-needs-human"),
+          note: "gate: spec-approval",
+        }),
+      );
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
