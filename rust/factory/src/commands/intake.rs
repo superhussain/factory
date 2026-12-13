@@ -11,8 +11,8 @@ use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::sync::{push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job, read_board, snoozed,
-    ANSWERED_NOTE,
+    answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
+    read_board, snoozed, ANSWERED_NOTE,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
