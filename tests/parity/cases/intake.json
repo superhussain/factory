@@ -898,6 +898,35 @@
       "from": "tests/cli/test_needs_answer.py::NeedsAnswerTest.test_needs_human_keeps_needs"
     },
     {
+      "id": "intake/needs-gate-keeps-note",
+      "argv": [
+        "--home",
+        "{home}",
+        "needs",
+        "answer",
+        "042-sample-export",
+        "--answers",
+        "{home}/needs-human-a.txt",
+        "--chat-file",
+        "{home}/needs-human-chat.txt"
+      ],
+      "home": "intake",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"007-old\",\"stage\":\"merged\",\"project\":\"sample\"},{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"Pick the export format in [needs.md](#042-sample-export/needs).\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/042-sample-export/needs.md": [
+          200,
+          "# Needs\n\nThe export needs a format before the build goes on.\n\n## Question: Export format\nWhich format should the export write?\nPick: one\n- CSV (recommended): Opens in any spreadsheet\n- JSON: Keeps nested fields\n"
+        ],
+        "PUT /api/jobs/sample/042-sample-export/answers.md": [200, ""]
+      },
+      "exit": 0
+    },
+    {
       "id": "intake/needs-job-missing-from-board",
       "argv": [
         "--home",

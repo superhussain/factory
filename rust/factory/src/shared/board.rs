@@ -243,6 +243,12 @@ pub fn answered(j: &Value) -> bool {
         && get_str(j, "note").is_some_and(|n| n.starts_with("answered:"))
 }
 
+/// True for a needs-human job held at a gate. A needs.md answer keeps its gate: note. Change with the dashboard gateHeld.
+pub fn gate_held(j: &Value) -> bool {
+    get_str(j, "stage") == Some("needs-human")
+        && get_str(j, "note").is_some_and(|n| n.starts_with("gate:"))
+}
+
 /// True for an escalated job, including ones from before the field that carry only the note prefix.
 pub fn escalated(j: &Value) -> bool {
     j.get("escalated") == Some(&Value::Bool(true))
@@ -274,6 +280,15 @@ mod tests {
         assert!(!answered(&row("needs-human", "stalled")));
         assert!(!answered(&row("build", ANSWERED_NOTE)));
         assert!(!answered(&json!({"stage": "needs-human"})));
+    }
+
+    #[test]
+    fn gate_held_reads_the_note() {
+        let row = |stage: &str, note: &str| json!({"stage": stage, "note": note});
+        assert!(gate_held(&row("needs-human", "gate: spec-approval")));
+        assert!(gate_held(&row("needs-human", "gate: tracer-scope")));
+        assert!(!gate_held(&row("needs-human", ANSWERED_NOTE)));
+        assert!(!gate_held(&row("build", "gate: spec-approval")));
     }
 
     #[test]

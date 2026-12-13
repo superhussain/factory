@@ -2454,6 +2454,8 @@ function snoozeLocal(ms) {
 // escalated(), which covers jobs from before the escalated field. Change both together with
 // worker/push.js waitsOnYou. An answered needs.md ask sets the answered: note, like the runtime's answered().
 const ANSWERED_NOTE = 'answered: waiting for pickup to resume this job';
+// A needs-human row held at a gate. An answer keeps its gate: note, like the runtime's gate_held().
+const gateHeld = (j) => j.stage === 'needs-human' && /^gate:/.test(String(j.note ?? ''));
 function waitsOnYou(j) {
   if (TERMINAL.includes(j.stage)) return false;
   if (j.stage === 'pr-open' && j.draft === true) return false;
@@ -2667,7 +2669,7 @@ function duplicateOf(j) {
   return j.stage === 'idea' && typeof id === 'string' && id !== j.id ? id : null;
 }
 
-// A needs-you card's stage chip: five dots for the pipeline with the paused stage filled, or the plain chip for a stage outside it.
+// A card's stage chip in Needs you, and on an answered needs-human card in Build: five dots for the pipeline with the paused stage filled, or the plain chip for a stage outside it.
 const NEEDS_STEPS = ['spec', 'build', 'review', 'approve', 'pr-open'];
 function stageSteps(stage) {
   const at = NEEDS_STEPS.indexOf(stage);
@@ -2693,7 +2695,7 @@ function card(j, inNeeds, archived = false) {
   const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
-    (inNeeds ? stageSteps(j.stage) : '') +
+    (inNeeds || j.stage === 'needs-human' ? stageSteps(j.stage) : '') +
     (j.stage === 'pr-open' && j.draft === true ? '<span class="chip draft" title="Draft PR, not meant to merge yet. It skips Needs you until its draft flag is cleared.">Draft</span>' : '') +
     (j.paused?.at ? '<span class="chip">Paused</span>' : '') +
     (j.close?.at && !TERMINAL.includes(j.stage) ? '<span class="chip">Closing</span>' : '') +
@@ -6770,7 +6772,7 @@ async function submitNeeds() {
       }
       submit.focus();
       if (result.boardError) $('ask-status').textContent = 'Saved to answers.md, but the board still shows this job waiting on you (' + result.boardError.message + '). Submit again to retry.';
-      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = 'Saved to answers.md. This job is no longer waiting on you.';
+      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = gateHeld(j) ? 'Saved to answers.md. This job still waits at ' + j.note + '.' : 'Saved to answers.md. This job is no longer waiting on you.';
       return;
     }
     message = result.message;
@@ -8966,7 +8968,7 @@ function clearNeeds(board, id, now) {
   const j = board.jobs.find((x) => x.id === id);
   if (!j || !String(j.needs ?? '').includes('#' + id + '/needs')) return BOARD_UNCHANGED;
   delete j.needs;
-  if (j.stage === 'needs-human') j.note = ANSWERED_NOTE;
+  if (j.stage === 'needs-human' && !gateHeld(j)) j.note = ANSWERED_NOTE;
   j.updated = board.updated = now;
   return 'cleared';
 }

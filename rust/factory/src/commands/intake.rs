@@ -11,8 +11,8 @@ use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::sync::{push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    answered, draft_pr, dump_board, escalated, lead_of, load_board, patch_job, read_board, snoozed,
-    ANSWERED_NOTE,
+    answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
+    read_board, snoozed, ANSWERED_NOTE,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
@@ -4888,7 +4888,7 @@ fn needs_answer(home: &Path, job_id: &str, answers: &str, chat_file: &str) -> Re
         }
         let stamp = now();
         j.as_object_mut().unwrap().shift_remove("needs");
-        if get_str(j, "stage") == Some("needs-human") {
+        if get_str(j, "stage") == Some("needs-human") && !gate_held(j) {
             j["note"] = ANSWERED_NOTE.into();
         }
         j["updated"] = Value::from(stamp.clone());

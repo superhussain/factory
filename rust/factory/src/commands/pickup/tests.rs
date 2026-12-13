@@ -14805,6 +14805,8 @@ mod answers_wake_test {
         let cases = [
             json!({"needs": "Pick again in needs.md."}),
             json!({"origin": {"gate": "human"}}),
+            json!({"note": "gate: spec-approval"}),
+            json!({"note": "gate: tracer-scope"}),
         ];
         for extra in cases {
             let fx = Fx::new();

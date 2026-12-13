@@ -52,6 +52,10 @@ const JOBS = [
   job("007-other", "build", { needs: "approve spec.md" }),
   job("008-fail", "build", { needs: "answer the questions at #008-fail/needs" }),
   job("009-human", "needs-human", { needs: "answer the questions at #009-human/needs" }),
+  job("010-gate", "needs-human", {
+    note: "gate: spec-approval",
+    needs: "answer the questions at #010-gate/needs",
+  }),
 ];
 const wait = { polling: 50 };
 
@@ -111,7 +115,7 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await putFile(origin, "003-steps", "needs.md", STEPS);
     await putFile(origin, "004-done", "needs.md", NEEDS);
     await putFile(origin, "005-conflict", "needs.md", NEEDS);
-    for (const id of ["006-build", "007-other", "008-fail", "009-human"])
+    for (const id of ["006-build", "007-other", "008-fail", "009-human", "010-gate"])
       await putFile(origin, id, "needs.md", NEEDS);
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
@@ -228,6 +232,27 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       assert.equal("needs" in j, false);
       assert.equal(j.note, "answered: waiting for pickup to resume this job");
       assert.equal(await page.$('.card.needs-you[data-id="009-human"]'), null);
+      await page.waitForSelector('.card[data-id="009-human"] .tags .chip');
+      assert.equal(
+        await page.$eval('.card[data-id="009-human"] .tags .chip', (el) => el.textContent),
+        "needs-human",
+      );
+    });
+
+    await t.test("gate note kept", async () => {
+      await fillAndSubmit("010-gate/needs");
+      await page.waitForFunction(
+        () => !document.getElementById("ask-status").textContent.startsWith("Saving"),
+        wait,
+      );
+      assert.equal(
+        await status(),
+        "Saved to answers.md. This job still waits at gate: spec-approval.",
+      );
+      const j = await boardJob(origin, "010-gate");
+      assert.equal("needs" in j, false);
+      assert.equal(j.note, "gate: spec-approval");
+      assert.notEqual(await page.$('.card.needs-you[data-id="010-gate"]'), null);
     });
 
     await t.test("submit clears needs", async () => {
