@@ -54,6 +54,7 @@ Pages: S = spec, B = build, R = review or decision.
 11. Use only facts from the source. Keep the `kit:` comments when copying.
 12. HTML-escape code and diff text: `&amp;`, `&lt;`, `&gt;`. Use synthetic or code-level values only.
 13. Mark the running example as made up and every measured number as measured.
+14. On Escape the page posts `{ type: 'factory-page-close', v: 1 }` to `parent`, as `walkthrough.html` does. Keep that listener. A control that handles Escape itself calls `preventDefault()`, so the page stays open.
 
 ## Markdown pages
 
