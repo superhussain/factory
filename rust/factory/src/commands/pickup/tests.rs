@@ -6590,7 +6590,7 @@ impl Files {
         let (files, conditions, state) = (f.files.clone(), f.conditions.clone(), fx.state.clone());
         let calls = Rc::downgrade(&state);
         let fake_api: Api = Rc::new(move |_, method, path, body, ok_codes, headers| {
-            if !path.starts_with("/api/jobs/") {
+            if !path.starts_with("/api/jobs/") && path != "/api/backlog" {
                 return request(&state, method, path, body, ok_codes, headers);
             }
             if let Some(s) = calls.upgrade() {
@@ -8076,6 +8076,58 @@ mod pr_sync_test {
         assert!(calls.borrow().is_empty());
         assert_eq!(ps.puts(), [("PUT".to_string(), "/api/board".to_string())]);
         assert_eq!(ps.files.get(MERGE_DECISION).unwrap(), done);
+    }
+
+    #[test]
+    fn test_person_merge_skips_a_queued_follow_up() {
+        let ps = setup();
+        let calls = backlog_calls(&ps, true);
+        merge_files(&ps.files);
+        ps.files.put(
+            "/api/backlog",
+            "# Backlog\n- [x] alpha: Add a CSV header test (follow-up-of 042-sample-export) (043-add-a-csv)\n",
+        );
+        merging(&ps);
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(
+                0,
+                &format!("{SYNCED}open items of 042-sample-export alpha already queued\n"),
+                ""
+            )
+        );
+        assert!(calls.borrow().is_empty());
+        assert_eq!(
+            ps.files.get(MERGE_DECISION).unwrap(),
+            MERGE_TABLE.replace("| queued |", "| already queued |")
+        );
+    }
+
+    #[test]
+    fn test_person_merge_ignores_other_follow_ups() {
+        let ps = setup();
+        let calls = backlog_calls(&ps, true);
+        merge_files(&ps.files);
+        ps.files.put(
+            "/api/backlog",
+            "# Backlog\n- [ ] alpha: Trim the report (follow-up-of 041-sample-report)\n  Context names (follow-up-of 042-sample-export).\n",
+        );
+        merging(&ps);
+        assert_eq!(
+            ps.pickup(&[]),
+            out_err(
+                0,
+                &format!(
+                    "{SYNCED}queued 2 open items of 042-sample-export alpha as one follow-up\n"
+                ),
+                ""
+            )
+        );
+        assert_eq!(
+            *calls.borrow(),
+            [(MERGE_ITEM.to_string(), Some(MERGE_CONTEXT.to_string()))]
+        );
+        assert_eq!(ps.files.get(MERGE_DECISION).unwrap(), MERGE_TABLE);
     }
 
     #[test]
