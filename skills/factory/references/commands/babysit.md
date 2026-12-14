@@ -89,8 +89,9 @@ When the job's pr is not in $REPO, pass -R <the PR's owner/name> wherever this f
 1. Run `gh pr view <n> -R <owner/name> --json headRefName,isCrossRepository`. When `headRefName` is not `factory/<id>` or `isCrossRepository` is true, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit pushes to a sibling PR only from its factory/<id> branch in that repo, so push the fix by hand, then press Babysit PR again", "babysit": null, "claim": null}` and stop.
 2. Run `"$RUNTIME" where <sibling project>` and keep its `repo_path` as `$SIBREPO`.
 3. Run `"$RUNTIME" worktree <sibling project>/<id>` and keep the path it prints as `$WT`.
+4. Read the commit author for the sibling repo: the first line that starts with `Commit author:` in `$FACTORY/projects/<sibling project>.md`, else in `$FACTORY/projects/$SLUG.md`. Keep the first backticked `Name <address>` on that line as `$AUTHOR_NAME` and `$AUTHOR_EMAIL`. When neither file has such a line, leave both unset and name `no Commit author: line for <owner/name>` in your final message.
 
-When step 2 or 3 exits non-zero, patch `{"needs": "<its stderr line>", "babysit": null, "claim": null}` and stop. Then fix, commit and push in `$WT` as the table says. For a sibling PR, skip the project file's Babysit push: and Babysit verify: lines, and push with git -C "$WT" push --no-verify origin HEAD:factory/<id>.
+When step 2 or 3 exits non-zero, patch `{"needs": "<its stderr line>", "babysit": null, "claim": null}` and stop. Then fix, commit and push in `$WT` as the table says. For a sibling PR, skip the project file's Babysit push: and Babysit verify: lines, and push with git -C "$WT" push --no-verify origin HEAD:factory/<id>. When `$AUTHOR_EMAIL` is set, run every git command that makes a commit in a sibling `$WT`, such as `commit` or `merge`, as `git -C "$WT" -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_EMAIL" <command>`. Never run `git config` in a sibling `$WT`, because it writes the sibling checkout's own config. Before each sibling push, `git -C "$WT" log -1 --format=%ae` must print `$AUTHOR_EMAIL`. When it prints another address, run `git -C "$WT" fetch -q origin factory/<id>` first. When `git -C "$WT" merge-base --is-ancestor HEAD origin/factory/<id>` exits 1, run `git -C "$WT" -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_EMAIL" commit --amend --no-edit --reset-author` once before the push. When the address still differs and no amend runs, name `head commit is not by $AUTHOR_EMAIL` in your final message.
 
 On a sibling PR, act on a `merge` or `update` reading only when `$SIBLING_MERGE` is `auto`, whatever the click or the notes say. Otherwise patch `{"needs": "PR #<n> reads <next>, but it is in <owner/name>, whose project pipeline sets merge: human. Merge it on GitHub, then press Babysit PR again to close out the job", "babysit": null, "claim": null}` and stop.
 
@@ -171,7 +172,11 @@ patch, or a hand-back. After a merge or queue command, read again. A queued PR r
 
 ## Close-out
 
-- When this session built `$WT` for a sibling PR, run `git -C "$SIBREPO" worktree remove "$WT"`, then `git -C "$SIBREPO" branch -d factory/<id>`, as the last step before the session ends, whatever ended it: a close-out, a needs or needs-human patch, or a hand-back. Never pass `--force` or `-D`. When either fails, name its first stderr line in your final message and go on.
+- When this session built `$WT` for a sibling PR, clean it up as the last step before the session ends, whatever ended it: a close-out, a needs or needs-human patch, or a hand-back. Run `git -C "$SIBREPO" worktree remove "$WT"`. Only when that exits 0, remove the local branch:
+  - On a `merged` reading, keep the output of `git -C "$SIBREPO" rev-parse refs/heads/factory/<id>` as `$TIP`, then run `git -C "$SIBREPO" fetch -q origin refs/pull/<n>/head`. When `git -C "$SIBREPO" merge-base --is-ancestor "$TIP" FETCH_HEAD` exits 0, run `git -C "$SIBREPO" update-ref -d refs/heads/factory/<id> "$TIP"`. The merged PR holds every local commit, so a squash merge loses nothing.
+  - On any other ending, run `git -C "$SIBREPO" branch -d factory/<id>`.
+
+  Never pass `--force` or `-D`. When a step fails, name its first stderr line in your final message and go on. When the ancestor check exits 1, name `factory/<id> has commits the merged PR lacks` instead.
 - `merged`: patch `{"stage": "merged", "babysit": null, "needs": null}`, then run
   [feature](feature.md) steps 7, 9 and 10.
 - `closed`: close the job as feature.md's "close a job without shipping" says, with
