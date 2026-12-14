@@ -5,8 +5,8 @@ button, and works the PR as the project's Babysit stage notes ask. `factory pick
 spawns it with the tag it claimed the job under, so export `FACTORY_SESSION=<tag>` in
 every shell call that runs the runtime, as [claims](../claims.md) says.
 
-The click counts as the person's merge go-ahead, so pipeline `merge: human` does not
-hold a PR that GitHub shows as approved. It does not lift any other gate.
+The click counts as the person's merge go-ahead, so the job's own pipeline `merge: human` does not
+hold a PR that GitHub shows as approved. It does not lift any other gate, nor a sibling project's `merge: human`.
 
 When `babysit.via` is `pickup`, pickup started this session on its own and no person
 clicked. On a `merge` or `update` reading, act only when `$PIPELINE.merge` is `auto`. Otherwise patch
@@ -23,6 +23,8 @@ stop. While `babysit` is set, every `hold` prints `babysit requested`, the holds
 that line and never restart from Step zero on it. Then run `pipeline "$SLUG"` and `documents "$SLUG"` as SKILL.md's Rules say, and
 keep `$PIPELINE.prompts.babysit` as `$NOTES`. It is absent when no scope has a Babysit
 note; treat that as no note.
+
+When the job's `pr` is a sibling PR, as the Loop defines it, run `"$RUNTIME" pipeline <sibling>` for each file the sibling grep prints, where `<sibling>` is that file's name without `.md`. Keep `$SIBLING_MERGE` as `auto` only when every run exits 0 and prints `"merge": "auto"`. Otherwise keep it as `human`. Read only `merge` from that JSON, and never patch its versions onto the job.
 
 ## Babysit notes
 
@@ -83,6 +85,8 @@ When `rearm` is not empty, run `"$RUNTIME" pr-handled "$SLUG/<id>" --rearm <each
 After a push, reply or rerun on a `fix-reviews`, `rebase` or `fix-ci` reading, run `"$RUNTIME" pr-handled "$SLUG/<id>" <each sig in items>` once before the next read.
 
 When the job's pr is not in $REPO, pass -R <the PR's owner/name> wherever this file says -R "$REPO". It is a sibling PR when its repo has the same owner as $REPO and `grep -lixF --exclude='*.documents.md' "repo: <owner/name>" "$FACTORY"/projects/*.md` prints a file. Babysit drives a sibling PR like a project PR, with one limit: it has no `$WT`, so it never commits or pushes. On a `fix-reviews` or `rebase` reading, on a `fix-ci` reading it does not rerun as a flake, and on a `pr-queue` result that asks for a merge push, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit cannot push to a PR outside the project repo yet, so push the fix by hand, then press Babysit PR again", "babysit": null, "claim": null}` and stop.
+
+On a sibling PR, act on a `merge` or `update` reading only when `$SIBLING_MERGE` is `auto`, whatever the click or the notes say. Otherwise patch `{"needs": "PR #<n> reads <next>, but it is in <owner/name>, whose project pipeline sets merge: human. Merge it on GitHub, then press Babysit PR again to close out the job", "babysit": null, "claim": null}` and stop.
 
 Any other PR outside $REPO, such as one in the project's archive repo, babysit only reads. On such a PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit only reads PRs outside the project repo and its sibling projects, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for such a PR.
 
