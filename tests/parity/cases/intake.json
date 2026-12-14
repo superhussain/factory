@@ -1495,13 +1495,7 @@
     },
     {
       "id": "intake/control-approve-press-writes-the-person-decision",
-      "argv": [
-        "--home",
-        "{home}",
-        "control",
-        "042-sample-export",
-        "approve"
-      ],
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
       "home": "intake-approve",
       "stubs": {},
       "routes": {
@@ -1515,13 +1509,7 @@
     },
     {
       "id": "intake/control-approve-press-refuses-without-a-press",
-      "argv": [
-        "--home",
-        "{home}",
-        "control",
-        "042-sample-export",
-        "approve"
-      ],
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
       "home": "intake-approve",
       "stubs": {},
       "routes": {
@@ -1535,13 +1523,7 @@
     },
     {
       "id": "intake/control-approve-press-refuses-an-escalated-job",
-      "argv": [
-        "--home",
-        "{home}",
-        "control",
-        "044-sample-escalated",
-        "approve"
-      ],
+      "argv": ["--home", "{home}", "control", "044-sample-escalated", "approve"],
       "home": "intake-approve",
       "stubs": {},
       "routes": {
@@ -1555,13 +1537,7 @@
     },
     {
       "id": "intake/control-approve-press-keeps-an-approved-decision",
-      "argv": [
-        "--home",
-        "{home}",
-        "control",
-        "045-sample-approved",
-        "approve"
-      ],
+      "argv": ["--home", "{home}", "control", "045-sample-approved", "approve"],
       "home": "intake-approve",
       "stubs": {},
       "routes": {
