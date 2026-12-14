@@ -1362,6 +1362,156 @@
       "from": "tests/cli/test_control.py::ControlTest.test_prioritize_writes_the_chat_record"
     },
     {
+      "id": "intake/control-approve-writes-the-person-decision",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/control-approve-refuses-the-spec-gate",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-other-stages",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"build\",\"note\":\"\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-an-escalated-job",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "044-sample-escalated",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"044-sample-escalated\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"escalated\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-a-missing-folder",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "043-sample-missing",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"043-sample-missing\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"escalated\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 4
+    },
+    {
+      "id": "intake/control-approve-keeps-an-approved-decision",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "045-sample-approved",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"045-sample-approved\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approved\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [
+          200,
+          ""
+        ]
+      },
+      "exit": 0
+    },
+    {
       "id": "intake/control-approve-spec-writes-the-chat-approval",
       "argv": [
         "--home",
