@@ -148,8 +148,20 @@ fn has_follow_ups(text: &str) -> bool {
     text.lines().any(|l| l == "## Follow-ups")
 }
 
+/// True when an open or queued backlog line already carries `(follow-up-of <id>)`, so an agent's
+/// feature.md step 9 or an earlier pass queued this job's open items.
+fn follow_up_queued(home: &Path, id: &str) -> Res<bool> {
+    let r = api(home, "GET", "/api/backlog", None, &[200, 404], &[])?;
+    if r.status != 200 {
+        return Ok(false);
+    }
+    let tag = format!("(follow-up-of {id})");
+    Ok(r.text()?.lines().any(|l| l.starts_with("- [") && l.contains(&tag)))
+}
+
 /// Queue a person-merged job's open items as one follow-up backlog line and record them in
-/// decision.md, unless decision.md already has a Follow-ups section.
+/// decision.md, unless decision.md already has a Follow-ups section. A backlog line that already
+/// follows up the job stands in for the new line.
 fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
     let (id, project) = (text_of(row.get("id")), text_of(row.get("project")));
     let base = format!("/api/jobs/{project}/{id}");
@@ -205,7 +217,10 @@ fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
         if crate::commands::intake::backlog_context_error(&context).is_some() {
             context = context.split('\n').take(3).collect::<Vec<_>>().join("\n");
         }
-        if backlog_add(home, &item, Some(&context))? {
+        if follow_up_queued(home, &id)? {
+            outln!(io, "open items of {id} {project} already queued");
+            outcome = "already queued";
+        } else if backlog_add(home, &item, Some(&context))? {
             outln!(
                 io,
                 "queued {} open items of {id} {project} as one follow-up",
