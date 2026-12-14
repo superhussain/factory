@@ -760,7 +760,10 @@ fn checks_are_sized_to_the_change() {
         ],
     );
     lacks(&babysit, "cannot push to a PR outside the project repo yet");
-    lacks(&babysit, "then `git -C \"$SIBREPO\" branch -d factory/<id>`, as the last step");
+    lacks(
+        &babysit,
+        "then `git -C \"$SIBREPO\" branch -d factory/<id>`, as the last step",
+    );
     has(
         &flat("references/claims.md"),
         "A session already running babysit.md is the babysitter: it ignores the line and goes on with its loop.",
