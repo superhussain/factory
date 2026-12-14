@@ -176,15 +176,15 @@ sections, newest last, under a summary of at most 120 words, with no code or sec
 
 ## Step zero, every command
 
-Setup and diagnostics are exceptions; [init](references/commands/init.md) says how. The steps below apply to job/work commands.
+Setup and diagnostics are exceptions; [init](references/commands/init.md) says how. The steps below cover job commands.
 
 1. Run `where`.
 2. Work out the job id (claim it for a new job).
 3. The first line of your reply is the deep link, `$DASHBOARD#<job-id>`. A link can
    also open one tab of the job: `$DASHBOARD#<job-id>/<file without .md>`, such as
    `#<job-id>/decision` or `#<job-id>/round-1/review-ux`.
-   A backlog line's link is `$DASHBOARD#/backlog/<key>`. `backlog add` prints it as
-   `link: <url>`. After the line is decided, the link opens the job it became.
+   A backlog line's link is `$DASHBOARD#/backlog/<key>`, printed by `backlog add` as
+   `link: <url>`. Once decided, it opens its job.
 
 For a command that acts on an existing job (`rework`, `approve`, resuming a round,
 shipping), steps 1 and 2 are: `<this skill's dir>/runtime/factory job <id>`
@@ -192,19 +192,19 @@ for its `project`, then `where <project>`, `hold <project>/<id>`, and
 `worktree <project>/<id>`. `hold` claims the job for this session and pulls its
 files. `worktree` creates `$WT` from `origin/factory/<id>`, or fast-forwards it, and
 prints the path. When `<home>/prebuild.json` lists the project, `worktree` also
-installs each listed folder from its frozen lockfile, so give that call a 600000 ms
-timeout. It also copies each file listed under `copy` from this device's checkout.
+installs each listed folder from its lockfile (600000 ms timeout). It also
+copies each file listed under `copy` from this device's checkout.
 See [pickup](references/pickup.md#prebuilt-dependencies).
 
 ## Claims
 
 Every job carries a `claim` naming the session running it. The first `claim`, `hold`
-or `next` without a session prints `new session <tag>` on stderr, so read stderr.
+or `next` without a session prints `new session <tag>` on stderr.
 With that tag or a launch prompt's `--session <tag>`, start every shell call that
 runs the runtime with `export FACTORY_SESSION=<tag>`, since shells start fresh.
 Without it, a write exits 6. Run `hold` before spawning each agent and after each
 one finishes. Read [claims](references/claims.md) when `hold` prints
-`babysit requested`, when a runtime call exits 5 or 6, or before you take over a job.
+`babysit requested`, a runtime call exits 5 or 6, or before you take over a job.
 
 ## Board
 
