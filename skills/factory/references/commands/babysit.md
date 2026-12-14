@@ -82,7 +82,13 @@ When `rearm` is not empty, run `"$RUNTIME" pr-handled "$SLUG/<id>" --rearm <each
 
 After a push, reply or rerun on a `fix-reviews`, `rebase` or `fix-ci` reading, run `"$RUNTIME" pr-handled "$SLUG/<id>" <each sig in items>` once before the next read.
 
-When the job's pr is not in $REPO, pass -R <the PR's owner/name> wherever this file says -R "$REPO". It is a sibling PR when its repo has the same owner as $REPO and `grep -lixF --exclude='*.documents.md' "repo: <owner/name>" "$FACTORY"/projects/*.md` prints a file. Babysit drives a sibling PR like a project PR, with one limit: it has no `$WT`, so it never commits or pushes. On a `fix-reviews` or `rebase` reading, on a `fix-ci` reading it does not rerun as a flake, and on a `pr-queue` result that asks for a merge push, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit cannot push to a PR outside the project repo yet, so push the fix by hand, then press Babysit PR again", "babysit": null, "claim": null}` and stop.
+When the job's pr is not in $REPO, pass -R <the PR's owner/name> wherever this file says -R "$REPO". It is a sibling PR when its repo has the same owner as $REPO and `grep -lixF --exclude='*.documents.md' "repo: <owner/name>" "$FACTORY"/projects/*.md` prints a file. Its sibling project is the first printed file's name without `.md`. Babysit drives a sibling PR like a project PR. Before the first commit on a `fix-reviews`, `rebase` or `fix-ci` reading, or on a `pr-queue` result that asks for a merge push, build `$WT` once:
+
+1. Run `gh pr view <n> -R <owner/name> --json headRefName,isCrossRepository`. When `headRefName` is not `factory/<id>` or `isCrossRepository` is true, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit pushes to a sibling PR only from its factory/<id> branch in that repo, so push the fix by hand, then press Babysit PR again", "babysit": null, "claim": null}` and stop.
+2. Run `"$RUNTIME" where <sibling project>` and keep its `repo_path` as `$SIBREPO`.
+3. Run `"$RUNTIME" worktree <sibling project>/<id>` and keep the path it prints as `$WT`.
+
+When step 2 or 3 exits non-zero, patch `{"needs": "<its stderr line>", "babysit": null, "claim": null}` and stop. Then fix, commit and push in `$WT` as the table says. For a sibling PR, skip the project file's Babysit push: and Babysit verify: lines, and push with git -C "$WT" push --no-verify origin HEAD:factory/<id>.
 
 Any other PR outside $REPO, such as one in the project's archive repo, babysit only reads. On such a PR, never push, comment, reply to or resolve a thread, rerun a check, merge or queue, whatever the notes say. Act only on `merged`, `closed`, `wait` and `wait-base`. On any other reading, patch `{"needs": "PR #<n> is in <owner/name> and reads <next>: babysit only reads PRs outside the project repo and its sibling projects, so handle it on GitHub", "babysit": null, "claim": null}` and stop. Never run `pr-queue` or `checks` on it: both exit 4 for such a PR.
 
@@ -161,6 +167,7 @@ patch, or a hand-back. After a merge or queue command, read again. A queued PR r
 
 ## Close-out
 
+- When this session built `$WT` for a sibling PR, run `git -C "$SIBREPO" worktree remove "$WT"`, then `git -C "$SIBREPO" branch -d factory/<id>`, as the last step before the session ends, whatever ended it: a close-out, a needs or needs-human patch, or a hand-back. Never pass `--force` or `-D`. When either fails, name its first stderr line in your final message and go on.
 - `merged`: patch `{"stage": "merged", "babysit": null, "needs": null}`, then run
   [feature](feature.md) steps 7, 9 and 10.
 - `closed`: close the job as feature.md's "close a job without shipping" says, with
