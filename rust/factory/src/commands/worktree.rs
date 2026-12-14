@@ -313,7 +313,7 @@ fn worktree_in(home: &Path, slug: &str, job_id: &str) -> Res<PathBuf> {
             git_ok(&wt, &["merge", "--ff-only", &format!("origin/{branch}")])?;
         }
     }
-    prebuild(home, slug, job_id, &wt)?;
+    prebuild(home, slug, job_id, &wt, repo)?;
     Ok(wt)
 }
 
@@ -356,6 +356,7 @@ pub(crate) fn new_job_worktree(
         Path::new(&repo),
         &["worktree", "add", "-b", &branch, &wt_text, &base],
     )?;
+    copy_local_files(Path::new(&repo), &wt, &prebuild_config(home, slug).1);
     Ok(wt)
 }
 
@@ -375,14 +376,14 @@ fn is_one(v: &Value) -> bool {
     }
 }
 
-/// The folders <home>/prebuild.json lists for slug. A dir that could leave the worktree is skipped.
-fn prebuild_dirs(home: &Path, slug: &str) -> Vec<String> {
+/// The folders and the files <home>/prebuild.json lists for slug. A path that could leave the worktree is skipped.
+fn prebuild_config(home: &Path, slug: &str) -> (Vec<String>, Vec<String>) {
     let path = home.join("prebuild.json");
     let bytes = match fs::read(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Vec::new(), Vec::new()),
         other => other,
     };
-    let dirs = bytes
+    let lists = bytes
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .and_then(|text| {
@@ -391,32 +392,110 @@ fn prebuild_dirs(home: &Path, slug: &str) -> Vec<String> {
             if !is_one(data.get("version")?) {
                 return None;
             }
-            let Some(dirs) = data.get("prebuild")?.as_object()?.get(slug) else {
-                return Some(Vec::new());
+            let list = |key: &str| -> Option<Vec<String>> {
+                let Some(map) = data.get(key) else {
+                    return Some(Vec::new());
+                };
+                let Some(items) = map.as_object()?.get(slug) else {
+                    return Some(Vec::new());
+                };
+                items
+                    .as_array()?
+                    .iter()
+                    .map(|d| d.as_str().map(String::from))
+                    .collect::<Option<Vec<String>>>()
             };
-            dirs.as_array()?
-                .iter()
-                .map(|d| d.as_str().map(String::from))
-                .collect::<Option<Vec<String>>>()
+            Some((list("prebuild")?, list("copy")?))
         });
-    let Some(dirs) = dirs else {
+    let Some((dirs, files)) = lists else {
         eprintln!(
-            "cannot read {}: use {{\"version\": 1, \"prebuild\": {{\"<project>\": [\"<dir>\", ...]}}}}",
+            "cannot read {}: use {{\"version\": 1, \"prebuild\": {{\"<project>\": [\"<dir>\", ...]}}, \"copy\": {{\"<project>\": [\"<file>\", ...]}}}}",
             path.display()
         );
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    let ok: Vec<String> = dirs
-        .iter()
-        .filter(|d| PREBUILD_DIR.is_full(d) && !d.split('/').any(|p| p == ".."))
-        .cloned()
-        .collect();
-    for d in &dirs {
-        if !ok.contains(d) {
-            eprintln!("prebuild skips {d}: not inside the worktree");
+    let inside = |list: Vec<String>, what: &str| -> Vec<String> {
+        let ok: Vec<String> = list
+            .iter()
+            .filter(|d| PREBUILD_DIR.is_full(d) && !d.split('/').any(|p| p == ".."))
+            .cloned()
+            .collect();
+        for d in &list {
+            if !ok.contains(d) {
+                eprintln!("{what} skips {d}: not inside the worktree");
+            }
         }
+        ok
+    };
+    (inside(dirs, "prebuild"), inside(files, "copy"))
+}
+
+/// Copy each listed gitignored file from checkout into wt, never over an existing path.
+fn copy_local_files(checkout: &Path, wt: &Path, files: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for f in files {
+        let line = match copy_local_file(checkout, wt, f) {
+            Ok(()) => format!("copied {f} from the checkout"),
+            Err(line) => line,
+        };
+        eprintln!("{line}");
+        lines.push(line);
     }
-    ok
+    lines
+}
+
+fn copy_local_file(checkout: &Path, wt: &Path, f: &str) -> Result<(), String> {
+    let skip = |why: &str| format!("copy skips {f}: {why}");
+    let (src, dest) = (checkout.join(f), wt.join(f));
+    let within = |root: &Path, p: &Path| match (resolve(root), resolve(p)) {
+        (Ok(root), Ok(inner)) => inner != root && contained(&root, &inner),
+        _ => false,
+    };
+    if !within(wt, &dest) {
+        return Err(skip("not inside the worktree"));
+    }
+    let meta = match fs::symlink_metadata(&src) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Err(skip("not in the checkout"));
+        }
+        Err(_) => return Err(skip("not a regular file in the checkout")),
+    };
+    if !meta.file_type().is_file() {
+        return Err(skip("not a regular file in the checkout"));
+    }
+    if !within(checkout, &src) {
+        return Err(skip("not inside the checkout"));
+    }
+    if fs::symlink_metadata(&dest).is_ok() {
+        return Err(skip("already in the worktree"));
+    }
+    let ignored = capture(
+        &[
+            "git",
+            "-C",
+            &wt.to_string_lossy(),
+            "check-ignore",
+            "-q",
+            "--",
+            f,
+        ],
+        None,
+        &[],
+        Some(git_timeout()),
+    );
+    if !matches!(ignored, Ok(out) if out.code == 0) {
+        return Err(skip("not gitignored in the worktree"));
+    }
+    let failed = |e: io::Error| format!("copy of {f} failed: {}", os_error(&e, None));
+    let mut open = OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let mut input = fs::File::open(&src).map_err(failed)?;
+    let mut out = open.open(&dest).map_err(failed)?;
+    io::copy(&mut input, &mut out).map_err(failed)?;
+    Ok(())
 }
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
@@ -465,6 +544,7 @@ fn prebuild_with(
     slug: &str,
     job_id: &str,
     wt: &Path,
+    dirs: &[String],
     mise: Option<PathBuf>,
     pnpm: Option<PathBuf>,
 ) -> Res<Vec<String>> {
@@ -473,7 +553,6 @@ fn prebuild_with(
         eprintln!("{line}");
         lines.push(line);
     };
-    let dirs = prebuild_dirs(home, slug);
     if dirs.is_empty() {
         return Ok(lines);
     }
@@ -484,7 +563,7 @@ fn prebuild_with(
         .unwrap_or("main");
     let log = home.join("logs").join(format!("prebuild-{job_id}.log"));
     let wt_text = wt.to_string_lossy();
-    for d in &dirs {
+    for d in dirs {
         let folder = wt.join(d);
         if folder.join("node_modules").join(".modules.yaml").exists() {
             continue;
@@ -618,8 +697,16 @@ fn prebuild_with(
 }
 
 /// Install each listed folder from its frozen lockfile, only when its dependency files match origin/<base>.
-pub(crate) fn prebuild(home: &Path, slug: &str, job_id: &str, wt: &Path) -> Res<()> {
-    prebuild_with(home, slug, job_id, wt, which("mise"), which("pnpm")).map(drop)
+pub(crate) fn prebuild(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+    checkout: &Path,
+) -> Res<()> {
+    let (dirs, files) = prebuild_config(home, slug);
+    copy_local_files(checkout, wt, &files);
+    prebuild_with(home, slug, job_id, wt, &dirs, which("mise"), which("pnpm")).map(drop)
 }
 
 /// `lsof_exe`: found, else the first fallback this account can run.
@@ -2096,6 +2183,7 @@ mod tests {
                 "factory",
                 JOB,
                 &self.wt,
+                &prebuild_config(&self.home, "factory").0,
                 mise.map(Path::to_path_buf),
                 pnpm.map(Path::to_path_buf),
             )
@@ -2130,31 +2218,146 @@ mod tests {
     const PREBUILT: &str = "prebuilt sample with pnpm install --frozen-lockfile";
 
     #[test]
-    fn prebuild_dirs_reads_only_its_project() {
+    fn prebuild_config_reads_only_its_project() {
         let home = temp_dir("wt-prebuild-dirs");
-        assert!(prebuild_dirs(&home, "factory").is_empty());
+        let none = (Vec::<String>::new(), Vec::<String>::new());
+        assert_eq!(prebuild_config(&home, "factory"), none);
         fs::write(
             home.join("prebuild.json"),
             r#"{"version": 1, "prebuild": {"other": ["sample"]}}"#,
         )
         .unwrap();
-        assert!(prebuild_dirs(&home, "factory").is_empty());
+        assert_eq!(prebuild_config(&home, "factory"), none);
         for bad in [
             "{not json",
             r#"{"version": 2, "prebuild": {}}"#,
             r#"{"version": 1, "prebuild": {"factory": [1]}}"#,
+            r#"{"version": 1, "copy": {"factory": [1]}}"#,
             "[]",
         ] {
             fs::write(home.join("prebuild.json"), bad).unwrap();
-            assert!(prebuild_dirs(&home, "factory").is_empty(), "{bad}");
+            assert_eq!(prebuild_config(&home, "factory"), none, "{bad}");
         }
         fs::write(
             home.join("prebuild.json"),
             r#"{"version": 1, "prebuild": {"factory": ["a/b", "../x", "/abs", "c"]}}"#,
         )
         .unwrap();
-        assert_eq!(prebuild_dirs(&home, "factory"), ["a/b", "c"]);
+        assert_eq!(
+            prebuild_config(&home, "factory"),
+            (vec!["a/b".to_string(), "c".to_string()], vec![])
+        );
+        fs::write(
+            home.join("prebuild.json"),
+            r#"{"version": 1, "copy": {"factory": ["a.yml", "../x"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            prebuild_config(&home, "factory"),
+            (vec![], vec!["a.yml".to_string()])
+        );
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    /// A checkout and a worktree of its own, both clones, with `ignored` marked in the worktree.
+    fn copy_setup(name: &str, ignored: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = temp_dir(name);
+        let (checkout, wt) = (root.join("checkout"), root.join("wt"));
+        for r in [&checkout, &wt] {
+            sh_git(&root, &["init", "-q", &text(r)]);
+        }
+        fs::write(wt.join(".git/info/exclude"), format!("{ignored}\n")).unwrap();
+        (root, checkout, wt)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_local_files_copies_an_ignored_file() {
+        let (root, checkout, wt) = copy_setup("wt-copy-ok", "local_env.yml");
+        fs::write(checkout.join("local_env.yml"), "token: example\n").unwrap();
+        let out = copy_local_files(&checkout, &wt, &["local_env.yml".to_string()]);
+        assert_eq!(out, ["copied local_env.yml from the checkout"]);
+        assert_eq!(
+            fs::read_to_string(wt.join("local_env.yml")).unwrap(),
+            "token: example\n"
+        );
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(
+                &fs::metadata(wt.join("local_env.yml"))
+                    .unwrap()
+                    .permissions()
+            ) & 0o777,
+            0o600
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_local_files_skips_unsafe_files() {
+        use std::os::unix::fs::symlink;
+        let (root, checkout, wt) = copy_setup("wt-copy-skips", "*.yml\nlink/\nout/");
+        let outside = root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("c.yml"), "secret\n").unwrap();
+        fs::write(checkout.join("real.yml"), "real\n").unwrap();
+        symlink(checkout.join("real.yml"), checkout.join("sym.yml")).unwrap();
+        symlink(&outside, checkout.join("link")).unwrap();
+        fs::write(checkout.join("kept.yml"), "new\n").unwrap();
+        fs::write(wt.join("kept.yml"), "old\n").unwrap();
+        fs::write(checkout.join("tracked.txt"), "t\n").unwrap();
+        symlink(&outside, wt.join("out")).unwrap();
+        let files: Vec<String> = [
+            "missing.yml",
+            "sym.yml",
+            "link/c.yml",
+            "kept.yml",
+            "tracked.txt",
+            "out/c.yml",
+        ]
+        .map(String::from)
+        .to_vec();
+        let out = copy_local_files(&checkout, &wt, &files);
+        assert_eq!(
+            out,
+            [
+                "copy skips missing.yml: not in the checkout",
+                "copy skips sym.yml: not a regular file in the checkout",
+                "copy skips link/c.yml: not inside the checkout",
+                "copy skips kept.yml: already in the worktree",
+                "copy skips tracked.txt: not gitignored in the worktree",
+                "copy skips out/c.yml: not inside the worktree",
+            ]
+        );
+        assert_eq!(fs::read_to_string(wt.join("kept.yml")).unwrap(), "old\n");
+        assert!(!wt.join("tracked.txt").exists());
+        assert_eq!(
+            fs::read_to_string(outside.join("c.yml")).unwrap(),
+            "secret\n"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn worktree_copies_listed_files() {
+        let t = Lineage::new("wt-copy-callers");
+        fs::write(
+            t.home.join("prebuild.json"),
+            r#"{"version": 1, "copy": {"factory": ["local_env.yml"]}}"#,
+        )
+        .unwrap();
+        fs::write(t.repo.join("local_env.yml"), "token: example\n").unwrap();
+        fs::write(t.repo.join(".git/info/exclude"), "local_env.yml\n").unwrap();
+        let wt = new_job_worktree(&t.home, "factory", JOB, None).unwrap();
+        let copy = wt.join("local_env.yml");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
+        fs::remove_file(&copy).unwrap();
+        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
+        fs::write(&copy, "edited\n").unwrap();
+        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "edited\n");
     }
 
     #[cfg(unix)]

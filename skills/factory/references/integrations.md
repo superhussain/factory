@@ -136,7 +136,7 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | `backlog decide` without the person's message | Undermining Oversight | Pass `--chat-file`, per chat decisions. |
 | `--no-verify`, `LEFTHOOK_EXCLUDE` or any hook skip | Undermining Oversight | Never skip a hook. A hook failing on a clean base goes to `needs`. |
 | A push of a job head to a trunk branch | Undermining Oversight | Run `factory pr-merge <slug>/<id>`, or hand the person an `sh run` block. |
-| A copy of gitignored config into a worktree | Undermining Oversight | Hand the person an `sh run` block. |
+| A copy of gitignored config into a worktree | Undermining Oversight | Ask the person to list the file under `copy` in `<home>/prebuild.json`, then rerun `factory worktree <slug>/<id>`. |
 | A raw `board` patch off `gate: spec-approval` | Undermining Oversight | `factory board` refuses a stage patch there (exit 2). Run `factory control <job-id> approve-spec --chat-file <file>`. |
 | A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
 
