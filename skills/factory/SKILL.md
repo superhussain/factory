@@ -446,7 +446,7 @@ rereads a task's output or calls TaskOutput.
 - Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
 - Commands run the factory binary directly, with no interpreter, or `git`, or `gh`.
   `$RUNTIME` (`runtime` from `where`) is that binary.
-- Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec` included) and `needs answer` only
+- Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec` and `approve` included) and `needs answer` only
   with person text in files, per [chat decisions](references/chat-decisions.md). They run
   /factory approve-spec only on a person's chat approval, through
   `factory control <job-id> approve-spec`, and never approve scope in Tracer.
