@@ -1,1 +1,1 @@
-usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec|approve> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>
+usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec|approve> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file> | control <job-id> approve

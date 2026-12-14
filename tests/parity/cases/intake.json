@@ -1494,6 +1494,172 @@
       "exit": 0
     },
     {
+      "id": "intake/control-approve-press-writes-the-person-decision",
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/control-approve-press-refuses-without-a-press",
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-press-refuses-an-escalated-job",
+      "argv": ["--home", "{home}", "control", "044-sample-escalated", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"044-sample-escalated\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"escalated\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-press-keeps-an-approved-decision",
+      "argv": ["--home", "{home}", "control", "045-sample-approved", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"045-sample-approved\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approved\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/control-approve-refuses-tracer-scope",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: tracer-scope\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-a-paused-job",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\",\"paused\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-a-closing-job",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\",\"close\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-a-rider",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\",\"refs\":[{\"kind\":\"batched-into\",\"id\":\"041-sample-lead\"}]}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-refuses-an-empty-quote",
+      "argv": [
+        "--home",
+        "{home}",
+        "control",
+        "042-sample-export",
+        "approve",
+        "--chat-file",
+        "{home}/control-approve-fence.txt"
+      ],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
       "id": "intake/control-approve-spec-writes-the-chat-approval",
       "argv": [
         "--home",

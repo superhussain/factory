@@ -52,7 +52,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("autonomy", intake::autonomy_cmd, 1, 3),
     ("halt", intake::halt_cmd, 1, 3),
     ("suggest", intake::suggest_cmd, 2, 5),
-    ("control", intake::control_cmd, 4, 6),
+    ("control", intake::control_cmd, 2, 6),
     ("routes", pipeline::routes_cmd, 1, 4),
     ("experiment", pipeline::experiment_cmd, 2, 2),
     ("trial", pipeline::trial_cmd, 1, 3),
