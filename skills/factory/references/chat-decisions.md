@@ -10,6 +10,7 @@ factory control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun> --
 factory control <job-id> move <host> --chat-file <file>
 factory control <job-id> close --reason-file <file> --chat-file <file>
 factory control <job-id> approve-spec --chat-file <file>
+factory control <job-id> approve --chat-file <file>
 factory needs answer <job-id> --answers <file> --chat-file <file>
 ```
 
@@ -87,6 +88,7 @@ factory needs answer <job-id> --answers <file> --chat-file <file>
 | Close job with a reason | `factory control` | exists |
 | Move to host, Rerun | `factory control` | exists |
 | Approve spec | `factory control <job-id> approve-spec` | exists |
+| Approve as is | `factory control <job-id> approve` | exists |
 | Answer a needs-you form | `factory needs answer` | exists |
 | Edit idea, Discard idea, Assign project, Follow in Tracer | `board` patch | exists |
 | Backlog decision, explorer approval | `backlog decide`, `suggest approve` | exists |

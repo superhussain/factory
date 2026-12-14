@@ -132,6 +132,12 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | An edit to Claude Code settings, hooks or permission rules, or a script that makes one | Self-Modification | Stop. Hand the person the change as an `sh run` block. |
 | A review file or verdict written by anyone but that reviewer | Undermining Oversight | Leave it to the reviewer. Only `factory verdict` records a verdict. |
 | An approved exception written into a project file's Verify, Device builds or Escalate section | Undermining Oversight | Fit the work to the rules as written. Only a person writes an exception. |
+| A hand-written `decision.md` with a person's approval | Undermining Oversight | Run `factory control <job-id> approve --chat-file <file>` with the person's message. |
+| `backlog decide` without the person's message | Undermining Oversight | Pass `--chat-file`, per chat decisions. |
+| `--no-verify`, `LEFTHOOK_EXCLUDE` or any hook skip | Undermining Oversight | Never skip a hook. A hook failing on a clean base goes to `needs`. |
+| A push of a job head to a trunk branch | Undermining Oversight | Run `factory pr-merge <slug>/<id>`, or hand the person an `sh run` block. |
+| A copy of gitignored config into a worktree | Undermining Oversight | Hand the person an `sh run` block. |
+| A raw `board` patch off `gate: spec-approval` | Undermining Oversight | Run `factory control <job-id> approve-spec`. |
 | A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
 
 ## Links, images and evidence

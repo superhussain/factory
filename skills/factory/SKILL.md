@@ -450,9 +450,8 @@ rereads a task's output or calls TaskOutput.
 - Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
 - Commands run the factory binary directly, with no interpreter, or `git`, or `gh`.
   `$RUNTIME` (`runtime` from `where`) is that binary.
-- Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec` included) and `needs answer` only
-  with person text in files, per [chat decisions](references/chat-decisions.md). They run
-  /factory approve-spec only on a person's chat approval, through
+- Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec`, `approve` included) and `needs answer` only
+  with person text in files, per [chat decisions](references/chat-decisions.md). They run /factory approve-spec only on a person's chat approval, through
   `factory control <job-id> approve-spec`, and never approve scope in Tracer.
 - No agent runs `autonomy resume`, `autonomy allow`, `autonomy restore` or `autonomy promote`,
   even when a person asks, and never under a pseudo-terminal such as `script -qc`. Tell the
