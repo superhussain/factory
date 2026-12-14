@@ -760,6 +760,7 @@ fn checks_are_sized_to_the_change() {
             "git -C \"$SIBREPO\" merge-base --is-ancestor \"$TIP\" FETCH_HEAD",
             "git -C \"$SIBREPO\" update-ref -d refs/heads/factory/<id> \"$TIP\"",
             "factory/<id> has commits the merged PR lacks",
+            "git -C \"$WT\" fetch -q origin factory/<id>",
             "git -C \"$WT\" merge-base --is-ancestor HEAD origin/factory/<id>` exits 1",
         ],
     );
