@@ -601,6 +601,10 @@ fn open_items_are_absorbed_before_queued() {
         has(&review, "goes under `### Fix now` or is dropped");
     }
     has(&skill_text, "Drop cosmetic nits");
+    has(
+        &skill_text,
+        r#"First run `pull "$SLUG/<id>"`, because pickup may have queued them already"#,
+    );
     has(&skill_text, "Cosmetic nits never become follow-ups");
     let approver = flat("agents/factory-approver.md");
     has(&approver, "which it drops");
