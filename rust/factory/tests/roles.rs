@@ -735,7 +735,11 @@ fn checks_are_sized_to_the_change() {
             "While `babysit` is set, every `hold` prints `babysit requested`, the holds in the `wait` and `wait-base` rows included. This session is already the babysitter, so ignore that line and never restart from Step zero on it.",
             "pickup started this babysit on its own and pipeline merge is human",
             "babysit only reads PRs outside the project repo and its sibling projects, so handle it on GitHub",
-            "babysit cannot push to a PR outside the project repo yet, so push the fix by hand",
+            "babysit pushes to a sibling PR only from its factory/<id> branch in that repo, so push the fix by hand",
+            "gh pr view <n> -R <owner/name> --json headRefName,isCrossRepository",
+            "\"$RUNTIME\" worktree <sibling project>/<id>",
+            "git -C \"$SIBREPO\" worktree remove \"$WT\"",
+            "Never pass `--force` or `-D`.",
             "skip `worktree` and leave `$WT` unset",
             "grep -lixF --exclude='*.documents.md' \"repo: <owner/name>\"",
             "| `update` |",
@@ -746,6 +750,7 @@ fn checks_are_sized_to_the_change() {
             "whose project pipeline sets merge: human",
         ],
     );
+    lacks(&babysit, "cannot push to a PR outside the project repo yet");
     has(
         &flat("references/claims.md"),
         "A session already running babysit.md is the babysitter: it ignores the line and goes on with its loop.",
