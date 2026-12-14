@@ -748,9 +748,18 @@ fn checks_are_sized_to_the_change() {
             "It does not lift any other gate, nor a sibling project's `merge: human`.",
             "Keep `$SIBLING_MERGE` as `auto` only when every run exits 0",
             "whose project pipeline sets merge: human",
+            "the first line that starts with `Commit author:` in `$FACTORY/projects/<sibling project>.md`",
+            "-c user.name=\"$AUTHOR_NAME\" -c user.email=\"$AUTHOR_EMAIL\"",
+            "Never run `git config` in a sibling `$WT`",
+            "git -C \"$WT\" log -1 --format=%ae",
+            "git -C \"$SIBREPO\" fetch -q origin refs/pull/<n>/head",
+            "git -C \"$SIBREPO\" merge-base --is-ancestor \"$TIP\" FETCH_HEAD",
+            "git -C \"$SIBREPO\" update-ref -d refs/heads/factory/<id> \"$TIP\"",
+            "factory/<id> has commits the merged PR lacks",
         ],
     );
     lacks(&babysit, "cannot push to a PR outside the project repo yet");
+    lacks(&babysit, "then `git -C \"$SIBREPO\" branch -d factory/<id>`, as the last step");
     has(
         &flat("references/claims.md"),
         "A session already running babysit.md is the babysitter: it ignores the line and goes on with its loop.",
