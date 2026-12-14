@@ -69,11 +69,16 @@ the runtime copied after a scope check. Check the head it names against that rou
 `review-plan.json`, and count it as that verdict.
 
 Before APPROVE, read build.md's `### Left open` and the final round's `### Fix now`
-nits. When your prompt's `Rounds left` is 1 or more and the `### Fix now` nits are
-worth one more review round, return CHANGES listing them, because this job already
-holds their context. Otherwise APPROVE, and the orchestrator queues them as
-follow-ups, except cosmetic nits (line wrapping, comment placement, punctuation,
-wording), which it drops. Never return CHANGES for an item outside the spec.
+and `### Follow-up` items. For each `### Follow-up` item, run `git diff -U0
+origin/main...factory/<id> -- <path>`, with `origin/<base>` when the orchestrator
+names a base branch, and check whether its line falls inside a `+` hunk range. When
+your prompt's `Rounds left` is 1 or more, return CHANGES and list each such item
+under a `## Own-diff follow-ups` heading, because the job wrote that line. Also
+return CHANGES when the `### Fix now` nits are worth one more review round, because
+this job already holds their context. Otherwise APPROVE, and the orchestrator queues
+them as follow-ups, except cosmetic nits (line wrapping, comment placement,
+punctuation, wording), which it drops. A line the diff added is inside the job.
+Never return CHANGES for an item outside the spec.
 
 Read each `round-N/grounding.md` the listing shows. A CHANGES gap may not rest only
 on a finding whose citation it lists, unless you opened the cited lines and confirmed
