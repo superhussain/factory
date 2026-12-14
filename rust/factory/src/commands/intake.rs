@@ -6617,6 +6617,23 @@ mod tests {
     }
 
     #[test]
+    fn approve_press_text_reads_as_a_person_decision() {
+        let text = approve_press_text("2026-11-01T00:00:00Z", "");
+        assert_eq!(
+            decision_verdict(&text),
+            Some(json!({"verdict": "APPROVE", "decider": "person"}))
+        );
+        assert!(text
+            .ends_with("## Dashboard press\n\nApprove as is, pressed at 2026-11-01T00:00:00Z.\n"));
+    }
+
+    #[test]
+    fn approve_press_text_keeps_the_earlier_decision() {
+        let text = approve_press_text("2026-11-01T00:00:00Z", "ESCALATE: needs a person\n");
+        assert!(text.ends_with("\n## Earlier decision\n\nESCALATE: needs a person\n"));
+    }
+
+    #[test]
     fn approve_decision_text_keeps_the_earlier_decision() {
         let text = approve_decision_text("Approve it.\nShip it.", "ESCALATE: needs a person\n");
         assert!(text.contains("> Approve it.\n> Ship it.\n"));
