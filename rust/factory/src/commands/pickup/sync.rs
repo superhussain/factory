@@ -156,7 +156,9 @@ fn follow_up_queued(home: &Path, id: &str) -> Res<bool> {
         return Ok(false);
     }
     let tag = format!("(follow-up-of {id})");
-    Ok(r.text()?.lines().any(|l| l.starts_with("- [") && l.contains(&tag)))
+    Ok(r.text()?
+        .lines()
+        .any(|l| l.starts_with("- [") && l.contains(&tag)))
 }
 
 /// Queue a person-merged job's open items as one follow-up backlog line and record them in
