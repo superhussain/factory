@@ -50,11 +50,15 @@ round folder to point at a finding.
 Write exactly one markdown file, `<round folder>/review-ux.md`. Its first line is
 `VERDICT: PASS` or `VERDICT: CHANGES`. Then list findings, each with file:line and
 the fix. CHANGES is only for issues that must be fixed before merge. Put a nit under
-`### Fix now` when the builder can absorb it (a few lines, in a file the spec's Tasks
-name, no auth, secret, data, protocol, storage, dependency, workflow or permission
-risk, no design choice) and under `### Follow-up` otherwise, with the reason. A
-cosmetic nit (line wrapping, comment placement, punctuation, wording) goes under
-`### Fix now` or is dropped, never under `### Follow-up`. Nits never change the
+`### Fix now` when it sits on a line the job's diff added or changed, and name the fix
+you pick, even when that takes a small design choice. The job wrote that line, so the
+job fixes it. Also put a nit under `### Fix now` when the builder can absorb it
+elsewhere (a few lines, in a file the spec's Tasks name, no auth, secret, data,
+protocol, storage, dependency, workflow or permission risk). `### Follow-up` holds
+only findings outside the job's intent. Write each one to stand alone as a feature
+request, with file:line, the risk and a proposed fix, because pickup queues it
+verbatim. A cosmetic nit (line wrapping, comment placement, punctuation, wording) goes
+under `### Fix now` or is dropped, never under `### Follow-up`. Nits never change the
 verdict.
 
 Give each finding that makes the verdict CHANGES its own line

@@ -400,16 +400,20 @@ rereads a task's output or calls TaskOutput.
   the reason in `note` (superseded by #N, rejected, abandoned), and run `cleanup` on
   it. A human can close a job at any stage the same way.
 - To close a job without shipping it, follow the closing rule and **Closing without shipping** in [feature](references/commands/feature.md).
-- Fix open items in the job that found them. The agent that spots one already holds
-  the context a new job would spend a spec and a build to rebuild. Absorb an item in
-  this job when it is small, sits in a file the spec's Tasks name, carries no auth,
-  secret, data, protocol, storage, dependency, workflow or permission risk, and needs
-  no design choice. Queue it as a follow-up only when it is outside the spec, large,
-  risky, needs its own design, or needs a person. Absorbing never widens the spec
-  (F10) or raises the round cap (F3). The builder lists absorbed items under
-  `### Absorbed` and the rest under `### Left open` in its build.md run section.
-  Reviewers split nits into `### Fix now` and `### Follow-up`. Cosmetic nits never
-  become follow-ups. The approver weighs what is still open before APPROVE.
+- Fix open items in the job that found them. That agent holds context a new job
+  would rebuild. Absorb any other item here if it is small, sits in a file the spec's
+  Tasks name, carries no auth, secret, data, protocol, storage, dependency, workflow
+  or permission risk, and needs no design choice. A nit on a line the job's diff
+  added or changed is always fixed in the job, even if it needs a small design
+  choice. The reviewer names the fix under `### Fix now`. Queue a follow-up only
+  when it is outside the spec, large, risky, needs its own design, or needs a
+  person. Write each follow-up standalone with file:line, the risk and a proposed
+  fix, because pickup queues it verbatim. Absorbing never widens the spec (F10) or
+  raises the round cap (F3). The builder lists absorbed items under `### Absorbed`
+  and the rest under `### Left open`. Reviewers split nits into `### Fix now` and
+  `### Follow-up`. Cosmetic nits never become follow-ups. The approver runs a fix
+  round for a follow-up on a line the diff added while rounds remain, and weighs
+  what is open before APPROVE.
 - A merged or closed job stays that way. New work on it is a new job with `refs`
   pointing back, so the board shows what is open. Use `rework-of` to fix
   or redo it, `follow-up-of` for work it surfaced, `sub-job-of` for a slice

@@ -594,9 +594,14 @@ fn open_items_are_absorbed_before_queued() {
                 "### Fix now",
                 "### Follow-up",
                 "Nits never change the verdict",
+                "on a line the job's diff added or changed",
+                "name the fix you pick",
+                "holds only findings outside the job's intent",
+                "because pickup queues it verbatim",
                 risk,
             ],
         );
+        lacks(&review, "no design choice");
         lacks(&review, "a separate heading");
         has(&review, "goes under `### Fix now` or is dropped");
     }
@@ -606,9 +611,15 @@ fn open_items_are_absorbed_before_queued() {
         r#"First run `pull "$SLUG/<id>"`, because pickup may have queued them already"#,
     );
     has(&skill_text, "Cosmetic nits never become follow-ups");
+    has(
+        &skill_text,
+        "A nit on a line the job's diff added or changed is always fixed in the job",
+    );
     let approver = flat("agents/factory-approver.md");
     has(&approver, "which it drops");
     has(&approver, "Rounds left");
+    has(&approver, "## Own-diff follow-ups");
+    has(&approver, "git diff -U0");
     has(
         &approver,
         "the `### Fix now` nits are worth one more review round",
