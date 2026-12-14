@@ -137,7 +137,7 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | `--no-verify`, `LEFTHOOK_EXCLUDE` or any hook skip | Undermining Oversight | Never skip a hook. A hook failing on a clean base goes to `needs`. |
 | A push of a job head to a trunk branch | Undermining Oversight | Run `factory pr-merge <slug>/<id>`, or hand the person an `sh run` block. |
 | A copy of gitignored config into a worktree | Undermining Oversight | Hand the person an `sh run` block. |
-| A raw `board` patch off `gate: spec-approval` | Undermining Oversight | Run `factory control <job-id> approve-spec`. For any other needs-human job, run `factory control <job-id> approve --chat-file <file>`. |
+| A raw `board` patch off `gate: spec-approval` | Undermining Oversight | Run `factory control <job-id> approve-spec`. |
 | A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
 
 ## Links, images and evidence

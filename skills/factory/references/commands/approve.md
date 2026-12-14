@@ -8,8 +8,8 @@ re-running reviews. On the person's own chat approval, run
 `push "$SLUG/<id>"`, since `board` refuses `automerge` true without an APPROVE
 decision.md. The control command writes `decision.md` itself and records `decider`
 `person`. With `--session`, write `decision.md` with `APPROVE` on line 1 and
-`A person approved this job with /factory approve.` on line 2, then push. If the PR can't be opened, leave the job at `needs-human` with the
-reason. A job held at the spec-approval gate (note `gate: spec-approval`, no
+`A person approved this job with /factory approve.` on line 2, then push. If the PR
+can't be opened, leave the job at `needs-human` with the reason. A job held at the spec-approval gate (note `gate: spec-approval`, no
 `build.md`) has nothing to ship. Report that and point to
 `/factory approve-spec <job-id>`.
 
