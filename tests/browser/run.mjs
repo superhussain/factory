@@ -3083,6 +3083,16 @@ async function capture(outdir, referencePath) {
           note: "gate: spec-approval",
         }),
       );
+      await view(
+        "needs-gate-answered-390",
+        390,
+        844,
+        "light",
+        answerNeedsHuman({
+          ...CAPTURE_JOBS.find((j) => j.id === "005-needs-human"),
+          note: "gate: spec-approval",
+        }),
+      );
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
