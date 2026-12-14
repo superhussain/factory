@@ -1379,10 +1379,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"resolve\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 0
     },
@@ -1404,10 +1401,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"gate: spec-approval\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 2
     },
@@ -1429,10 +1423,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"build\",\"note\":\"\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 2
     },
@@ -1454,10 +1445,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"044-sample-escalated\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"escalated\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 2
     },
@@ -1479,10 +1467,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"043-sample-missing\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"escalated\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 4
     },
@@ -1504,10 +1489,7 @@
           200,
           "{\"updated\":\"\",\"jobs\":[{\"id\":\"045-sample-approved\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approved\",\"needs\":\"approve it\"}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
         ],
-        "PUT /api/board": [
-          200,
-          ""
-        ]
+        "PUT /api/board": [200, ""]
       },
       "exit": 0
     },
