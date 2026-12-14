@@ -745,6 +745,9 @@ fn checks_are_sized_to_the_change() {
             "| `update` |",
             "\"rearm\",\"behind\"",
             "gh pr update-branch failed: <its first stderr line>",
+            "It does not lift any other gate, nor a sibling project's `merge: human`.",
+            "Keep `$SIBLING_MERGE` as `auto` only when every run exits 0",
+            "whose project pipeline sets merge: human",
         ],
     );
     lacks(&babysit, "cannot push to a PR outside the project repo yet");
