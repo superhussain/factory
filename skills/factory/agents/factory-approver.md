@@ -70,7 +70,7 @@ the runtime copied after a scope check. Check the head it names against that rou
 
 Before APPROVE, read build.md's `### Left open` and the final round's `### Fix now`
 and `### Follow-up` items. For each `### Follow-up` item, run `git diff -U0
-origin/main...factory/<id> -- <path>`, with `origin/<base>` when the orchestrator
+origin/main...factory/<id> -- '<path>'`, with `origin/<base>` when the orchestrator
 names a base branch, and check whether its line falls inside a `+` hunk range. When
 your prompt's `Rounds left` is 1 or more, return CHANGES and list each such item
 under a `## Own-diff follow-ups` heading, because the job wrote that line. Also

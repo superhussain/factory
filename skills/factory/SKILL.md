@@ -401,7 +401,7 @@ rereads a task's output or calls TaskOutput.
   it. A human can close a job at any stage the same way.
 - To close a job without shipping it, follow the closing rule and **Closing without shipping** in [feature](references/commands/feature.md).
 - Fix open items in the job that found them. That agent holds context a new job
-  would rebuild. Absorb any other item here if small, sits in a file the spec's
+  would rebuild. Absorb any other item here if it is small, sits in a file the spec's
   Tasks name, carries no auth, secret, data, protocol, storage, dependency, workflow
   or permission risk, and needs no design choice. A nit on a line the job's diff
   added or changed is always fixed in the job, even if it needs a small design
