@@ -1022,6 +1022,23 @@ pub(crate) fn board_write(
                 return Err(fail(format!("{job_id} waits on a human decision"), 2));
             }
         }
+        let at_spec_gate = found.is_some_and(|f| {
+            get_str(f, "stage") == Some("needs-human")
+                && get_str(f, "note") == Some("gate: spec-approval")
+        });
+        let approving = at_spec_gate
+            && is_one_of(patch.get("stage"), &["build"])
+            && is_one_of(patch.get("note"), &[COMMAND_APPROVED_NOTE]);
+        if at_spec_gate
+            && patch.contains_key("stage")
+            && !approving
+            && !is_one_of(patch.get("stage"), &["needs-human", "spec", "closed"])
+        {
+            return Err(fail(
+                format!("{job_id} waits at the spec-approval gate, and only a person passes it. Run factory control {job_id} approve-spec --chat-file <file> with their message. Nothing was written."),
+                2,
+            ));
+        }
         if patch.contains_key("stage") && !truthy(patch.get("stage")) {
             return Err(fail(
                 format!(
@@ -1068,11 +1085,6 @@ pub(crate) fn board_write(
                 or_null(priority.unwrap().get("at")),
                 or_null(babysit.unwrap().get("at")),
             );
-        let approving = found.is_some_and(|f| {
-            get_str(f, "stage") == Some("needs-human")
-                && get_str(f, "note") == Some("gate: spec-approval")
-        }) && is_one_of(patch.get("stage"), &["build"])
-            && is_one_of(patch.get("note"), &[COMMAND_APPROVED_NOTE]);
         patch_job(&mut data, job_id, &Value::Object(patch.clone()));
         let i = index(&data).unwrap();
         let job = data["jobs"][i].as_object_mut().unwrap();

@@ -215,6 +215,9 @@ usage:
                                             make the dashboard's Prioritize, Remove priority, Pause,
                                             Resume, Babysit PR, Move, Rerun or Close from a person's
                                             chat message, print the result as JSON
+  factory control <job-id> approve
+                                            turn the dashboard's Approve as is press into a person's
+                                            APPROVE decision.md, print the result as JSON
   factory needs answer <job-id> --answers <file> --chat-file <file>
                                             submit a person's chat answers to a job's needs.md form
                                             with the dashboard's writes, print the result as JSON

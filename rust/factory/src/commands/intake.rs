@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -84,7 +84,7 @@ const CONTROL_ACTIONS: &[&str] = &[
     "approve-spec",
     "approve",
 ];
-const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec|approve> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>";
+const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec|approve> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file> | control <job-id> approve";
 static DEPENDS_ON: Pattern = Pattern::new(r"^Depends on: ([\w-]+: \S.*)$", Flags::M);
 const ENV_SECRET_MIN: usize = 12;
 static GH_PR: Pattern = Pattern::new(
@@ -5367,9 +5367,45 @@ fn approve_decision_text(quote: &str, earlier: &str) -> String {
     text
 }
 
-/// Write a job's decision.md as an APPROVE by a person, from the person's chat message.
-fn control_approve(home: &Path, job_id: &str, quote: Option<String>) -> Res<()> {
-    let slug = cas(home, "/api/board", |text| {
+/// The decision.md the dashboard's Approve as is press writes, with any earlier decision kept below it.
+fn approve_press_text(at: &str, earlier: &str) -> String {
+    let mut text = format!(
+        "APPROVE\nA person approved this job with /factory approve.\n\n**Summary.** A person pressed Approve as is on the dashboard, so it ships as an APPROVE without another review round. factory control wrote this file from the board's resolve record.\n\n## Dashboard press\n\nApprove as is, pressed at {at}.\n"
+    );
+    if !earlier.trim().is_empty() {
+        text.push_str(&format!("\n## Earlier decision\n\n{earlier}"));
+    }
+    text
+}
+
+/// Where a job's decision.md goes, and what it holds now; refuses an escalated job or a missing folder.
+fn approve_target(home: &Path, slug: &str, job_id: &str) -> Res<(PathBuf, String)> {
+    let folder = safe_job_folder(home, slug, job_id)?;
+    let file = folder.join("decision.md");
+    let earlier = read_text(&file).unwrap_or_default();
+    if decision_verdict(&earlier).is_some_and(|v| v["verdict"] == "ESCALATE") {
+        return Err(fail(
+            format!("{job_id} escalated; /factory approve does not ship an ESCALATE job. Nothing was written."),
+            2,
+        ));
+    }
+    if !folder.is_dir() {
+        return Err(fail(
+            format!("no local job folder {slug}/{job_id}; run factory hold {slug}/{job_id} first. Nothing was written."),
+            4,
+        ));
+    }
+    Ok((file, earlier))
+}
+
+enum ApproveVia {
+    Chat(Option<String>),
+    Press,
+}
+
+/// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
+fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
+    let (file, earlier, pressed) = cas(home, "/api/board", |text| {
         let mut data = load_board(text)?;
         let Some(job) = find_job(&mut data, job_id) else {
             return Err(fail(
@@ -5417,33 +5453,50 @@ fn control_approve(home: &Path, job_id: &str, quote: Option<String>) -> Res<()> 
                 2,
             ));
         }
-        Ok((None, slug.unwrap()))
+        let pressed = match &via {
+            ApproveVia::Press => {
+                let resolve = job.get("resolve");
+                if resolve
+                    .and_then(|r| r.get("action"))
+                    .and_then(Value::as_str)
+                    != Some("approve")
+                {
+                    return Err(fail(
+                        format!("{job_id} has no Approve as is press: its resolve.action is not approve. Nothing was written."),
+                        2,
+                    ));
+                }
+                resolve
+                    .and_then(|r| r.get("at"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            }
+            ApproveVia::Chat(_) => String::new(),
+        };
+        let (file, earlier) = approve_target(home, &slug.unwrap(), job_id)?;
+        if matches!(via, ApproveVia::Chat(None)) {
+            return Err(fail("--chat-file holds no message; nothing was changed", 2));
+        }
+        if matches!(via, ApproveVia::Press) {
+            let stamp = now();
+            job.as_object_mut().unwrap().shift_remove("resolve");
+            job["updated"] = Value::from(stamp.clone());
+            data["updated"] = Value::from(stamp);
+            return Ok((Some(dump_board(&data)), (file, earlier, pressed)));
+        }
+        Ok((None, (file, earlier, pressed)))
     })?;
-    let folder = safe_job_folder(home, &slug, job_id)?;
-    let file = folder.join("decision.md");
-    let earlier = read_text(&file).unwrap_or_default();
     let verdict = decision_verdict(&earlier);
     let said = |key: &str, want: &str| verdict.as_ref().is_some_and(|v| v[key] == want);
-    if said("verdict", "ESCALATE") {
-        return Err(fail(
-            format!("{job_id} escalated; /factory approve does not ship an ESCALATE job. Nothing was written."),
-            2,
-        ));
-    }
-    if !folder.is_dir() {
-        return Err(fail(
-            format!("no local job folder {slug}/{job_id}; run factory hold {slug}/{job_id} first. Nothing was written."),
-            4,
-        ));
-    }
-    let Some(quote) = &quote else {
-        return Err(fail("--chat-file holds no message; nothing was changed", 2));
-    };
     let result = if said("verdict", "APPROVE") && said("decider", "person") {
         "unchanged"
     } else {
-        write_atomic(&file, approve_decision_text(quote, &earlier).as_bytes())
-            .map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
+        let text = match &via {
+            ApproveVia::Chat(quote) => approve_decision_text(quote.as_deref().unwrap(), &earlier),
+            ApproveVia::Press => approve_press_text(&pressed, &earlier),
+        };
+        write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
         "written"
     };
     println!(
@@ -5470,6 +5523,8 @@ fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
     let pairs = flags_of(flags, 0);
     let want: BTreeSet<&str> = if action == "close" {
         BTreeSet::from(["--reason-file", "--chat-file"])
+    } else if action == "approve" && flags.is_empty() {
+        BTreeSet::new()
     } else {
         BTreeSet::from(["--chat-file"])
     };
@@ -5480,6 +5535,9 @@ fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
         || flag_names(&pairs) != want
     {
         return Err(fail(CONTROL_USAGE, 2));
+    }
+    if action == "approve" && want.is_empty() {
+        return control_approve(home, job_id, ApproveVia::Press);
     }
     let quote = chat_quote(
         Some(&read_chat_file(
@@ -5492,7 +5550,7 @@ fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
         return control_approve_spec(home, job_id, quote);
     }
     if action == "approve" {
-        return control_approve(home, job_id, quote);
+        return control_approve(home, job_id, ApproveVia::Chat(quote));
     }
     let mut reason = String::new();
     if action == "close" {
@@ -6556,6 +6614,23 @@ mod tests {
             decision_verdict(&text),
             Some(json!({"verdict": "APPROVE", "decider": "person"}))
         );
+    }
+
+    #[test]
+    fn approve_press_text_reads_as_a_person_decision() {
+        let text = approve_press_text("2026-11-01T00:00:00Z", "");
+        assert_eq!(
+            decision_verdict(&text),
+            Some(json!({"verdict": "APPROVE", "decider": "person"}))
+        );
+        assert!(text
+            .ends_with("## Dashboard press\n\nApprove as is, pressed at 2026-11-01T00:00:00Z.\n"));
+    }
+
+    #[test]
+    fn approve_press_text_keeps_the_earlier_decision() {
+        let text = approve_press_text("2026-11-01T00:00:00Z", "ESCALATE: needs a person\n");
+        assert!(text.ends_with("\n## Earlier decision\n\nESCALATE: needs a person\n"));
     }
 
     #[test]

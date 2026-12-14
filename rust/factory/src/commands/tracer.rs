@@ -3410,6 +3410,38 @@ Nothing.
     }
 
     #[test]
+    fn board_refuses_a_stage_patch_at_the_spec_gate() {
+        let fake = Fake::on();
+        let t = home(&fake);
+        set_job(&fake, "stage", json!("needs-human"));
+        set_job(&fake, "note", json!("gate: spec-approval"));
+        let before = fake.state().board.clone();
+        let e = board_write(&t, json!({"stage": "review"})).unwrap_err();
+        let id = fake.job()["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            (e.code, e.stderr),
+            (
+                2,
+                format!("{id} waits at the spec-approval gate, and only a person passes it. Run factory control {id} approve-spec --chat-file <file> with their message. Nothing was written.\n")
+            )
+        );
+        assert_eq!(fake.state().board, before);
+    }
+
+    #[test]
+    fn board_lets_a_spec_gate_job_go_back_or_close() {
+        let fake = Fake::on();
+        let t = home(&fake);
+        set_job(&fake, "stage", json!("needs-human"));
+        set_job(&fake, "note", json!("gate: spec-approval"));
+        board_write(&t, json!({"stage": "spec"})).unwrap();
+        assert_eq!(fake.job()["stage"], "spec");
+        set_job(&fake, "stage", json!("needs-human"));
+        board_write(&t, json!({"stage": "closed"})).unwrap();
+        assert_eq!(fake.job()["stage"], "closed");
+    }
+
+    #[test]
     fn spec_approved_patch_off_the_gate_records_nothing() {
         let fake = Fake::on();
         let t = home(&fake);
