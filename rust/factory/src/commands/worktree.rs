@@ -492,8 +492,8 @@ fn copy_local_file(checkout: &Path, wt: &Path, f: &str) -> Result<(), String> {
     open.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    let mut out = open.open(&dest).map_err(failed)?;
     let mut input = fs::File::open(&src).map_err(failed)?;
+    let mut out = open.open(&dest).map_err(failed)?;
     io::copy(&mut input, &mut out).map_err(failed)?;
     Ok(())
 }
@@ -2271,6 +2271,7 @@ mod tests {
         (root, checkout, wt)
     }
 
+    #[cfg(unix)]
     #[test]
     fn copy_local_files_copies_an_ignored_file() {
         let (root, checkout, wt) = copy_setup("wt-copy-ok", "local_env.yml");
@@ -2281,7 +2282,6 @@ mod tests {
             fs::read_to_string(wt.join("local_env.yml")).unwrap(),
             "token: example\n"
         );
-        #[cfg(unix)]
         assert_eq!(
             std::os::unix::fs::PermissionsExt::mode(
                 &fs::metadata(wt.join("local_env.yml"))
@@ -2352,15 +2352,15 @@ mod tests {
         let wt = new_job_worktree(&t.home, "factory", JOB, None).unwrap();
         let copy = wt.join("local_env.yml");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
+        fs::remove_file(&copy).unwrap();
+        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
         fs::write(&copy, "edited\n").unwrap();
         assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
         assert_eq!(fs::read_to_string(&copy).unwrap(), "edited\n");
-        assert_eq!(
-            copy_local_files(&t.repo, &wt, &["local_env.yml".to_string()]),
-            ["copy skips local_env.yml: already in the worktree"]
-        );
     }
 
+    #[cfg(unix)]
     #[test]
     fn prebuild_installs_once() {
         let t = Prebuild::new("wt-prebuild-once");

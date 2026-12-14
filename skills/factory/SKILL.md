@@ -192,8 +192,8 @@ for its `project`, then `where <project>`, `hold <project>/<id>`, and
 `worktree <project>/<id>`. `hold` claims the job for this session and pulls its
 files. `worktree` creates `$WT` from `origin/factory/<id>`, or fast-forwards it, and
 prints the path. When `<home>/prebuild.json` lists the project, `worktree` also
-installs each listed folder from its lockfile (600000 ms timeout). It also
-copies each file listed under `copy` from this device's checkout.
+installs each listed folder from its lockfile; give it a 600000 ms timeout. It also
+copies each file listed under `copy` from the checkout.
 See [pickup](references/pickup.md#prebuilt-dependencies).
 
 ## Claims

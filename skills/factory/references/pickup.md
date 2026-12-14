@@ -868,7 +868,8 @@ only the worktree path. Every outcome keeps exit 0, and each folder reports on s
 | success | `prebuilt <dir> with pnpm install --frozen-lockfile` |
 
 A bad file prints `cannot read <path>: use {"version": 1, "prebuild":
-{"<project>": ["<dir>", ...]}, "copy": {"<project>": ["<file>", ...]}}`. pnpm writes `.modules.yaml` last, so a killed
+{"<project>": ["<dir>", ...]}, "copy": {"<project>": ["<file>", ...]}}`.
+pnpm writes `.modules.yaml` last, so a killed
 install retries on the next `worktree` call. A cold install can take minutes, so give
 the `worktree` call a 600000 ms timeout.
 
