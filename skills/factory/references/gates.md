@@ -24,7 +24,7 @@ moves the job to `build` with note `spec approved in Tracer`, and pickup launche
 `gate: spec-approval`. When Tracer already approved the scope, factory turns
 either hold patch into `build` with note `spec approved in Tracer`. The printed job
 shows it. Dispatch nothing, and pickup launches `/factory recover <id>`. With the
-gate off, Tracer never holds the build. Only a person passes this gate: by
+gate off, Tracer never holds the build. Only a person passes this gate. `factory board` refuses a stage patch that moves a gate job anywhere but `needs-human`, `spec` or `closed`, except the `/factory approve-spec` patch. A person passes it by
 `/factory approve-spec`, by approving scope in Tracer, or by pressing Approve spec on the
 dashboard, which moves the job to `build` with note `spec approved on the dashboard`, or by a chat approval through
 `factory control <job-id> approve-spec`, which moves the job to `build` with note `spec approved in chat`.
