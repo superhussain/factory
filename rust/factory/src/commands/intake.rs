@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
+use crate::commands::pipeline::decision_verdict;
 use crate::commands::sync::{push_target, sync_problems, sync_state};
 use crate::shared::board::{
     answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
@@ -81,8 +82,9 @@ const CONTROL_ACTIONS: &[&str] = &[
     "move",
     "rerun",
     "approve-spec",
+    "approve",
 ];
-const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>";
+const CONTROL_USAGE: &str = "usage: control <job-id> <prioritize|unprioritize|pause|resume|babysit|rerun|approve-spec|approve> --chat-file <file> | control <job-id> move <host> --chat-file <file> | control <job-id> close --reason-file <file> --chat-file <file>";
 static DEPENDS_ON: Pattern = Pattern::new(r"^Depends on: ([\w-]+: \S.*)$", Flags::M);
 const ENV_SECRET_MIN: usize = 12;
 static GH_PR: Pattern = Pattern::new(
@@ -5352,6 +5354,108 @@ fn control_approve_spec(home: &Path, job_id: &str, quote: Option<String>) -> Res
     Ok(())
 }
 
+/// The decision.md a person's chat approval writes, with any earlier decision kept below it.
+fn approve_decision_text(quote: &str, earlier: &str) -> String {
+    let quoted: Vec<String> = quote.lines().map(|l| format!("> {l}")).collect();
+    let mut text = format!(
+        "APPROVE\nA person approved this job with /factory approve.\n\n**Summary.** A person approved this job in chat, so it ships as an APPROVE without another review round. factory control wrote this file from the person's message.\n\n## Person's message\n\n{}\n",
+        quoted.join("\n")
+    );
+    if !earlier.trim().is_empty() {
+        text.push_str(&format!("\n## Earlier decision\n\n{earlier}"));
+    }
+    text
+}
+
+/// Write a job's decision.md as an APPROVE by a person, from the person's chat message.
+fn control_approve(home: &Path, job_id: &str, quote: Option<String>) -> Res<()> {
+    let slug = cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let Some(job) = find_job(&mut data, job_id) else {
+            return Err(fail(
+                format!("no job {job_id} on the board. Nothing was written."),
+                4,
+            ));
+        };
+        let stage = get_str(job, "stage").unwrap_or("").to_string();
+        let note = get_str(job, "note");
+        if stage == "needs-human" && note == Some("gate: spec-approval") {
+            return Err(fail(
+                format!("{job_id} waits at the spec-approval gate; run factory control {job_id} approve-spec --chat-file <file> instead. Nothing was written."),
+                2,
+            ));
+        }
+        if stage == "needs-human" && note == Some("gate: tracer-scope") {
+            return Err(fail(
+                "Tracer is still gathering scope; approve or decline it in Tracer first. Nothing was written.",
+                2,
+            ));
+        }
+        if stage != "needs-human" {
+            return Err(fail(
+                format!("{job_id} is at {stage}, not needs-human. Nothing was written."),
+                2,
+            ));
+        }
+        let slug = get_str(job, "project")
+            .filter(|p| SLUG.is_full(p))
+            .map(str::to_string);
+        let why = if paused(job) {
+            Some("it is paused".to_string())
+        } else if closing(job) {
+            Some("it is closing".to_string())
+        } else if let Some(lead) = lead_of(job) {
+            Some(format!("it is a rider of {lead}"))
+        } else if slug.is_none() {
+            Some("it has no project".to_string())
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            return Err(fail(
+                format!("{job_id} cannot be approved: {why}. Nothing was written."),
+                2,
+            ));
+        }
+        Ok((None, slug.unwrap()))
+    })?;
+    let folder = safe_job_folder(home, &slug, job_id)?;
+    let file = folder.join("decision.md");
+    let earlier = read_text(&file).unwrap_or_default();
+    let verdict = decision_verdict(&earlier);
+    let said = |key: &str, want: &str| verdict.as_ref().is_some_and(|v| v[key] == want);
+    if said("verdict", "ESCALATE") {
+        return Err(fail(
+            format!("{job_id} escalated; /factory approve does not ship an ESCALATE job. Nothing was written."),
+            2,
+        ));
+    }
+    if !folder.is_dir() {
+        return Err(fail(
+            format!("no local job folder {slug}/{job_id}; run factory hold {slug}/{job_id} first. Nothing was written."),
+            4,
+        ));
+    }
+    let Some(quote) = &quote else {
+        return Err(fail("--chat-file holds no message; nothing was changed", 2));
+    };
+    let result = if said("verdict", "APPROVE") && said("decider", "person") {
+        "unchanged"
+    } else {
+        write_atomic(&file, approve_decision_text(quote, &earlier).as_bytes())
+            .map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
+        "written"
+    };
+    println!(
+        "{}",
+        dumps(
+            &json!({"id": job_id, "action": "approve", "result": result}),
+            DEFAULT
+        )
+    );
+    Ok(())
+}
+
 fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
     let (job_id, action) = (&args[0], args[1].as_str());
     let mut flags = &args[2..];
@@ -5386,6 +5490,9 @@ fn control_cmd_in(home: &Path, args: &[String]) -> Res<()> {
     )?;
     if action == "approve-spec" {
         return control_approve_spec(home, job_id, quote);
+    }
+    if action == "approve" {
+        return control_approve(home, job_id, quote);
     }
     let mut reason = String::new();
     if action == "close" {
@@ -6440,6 +6547,22 @@ mod tests {
     fn secret_check_stops_at_the_backtrack_limit() {
         crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
         check_untrusted("ghp_ eyJ plain text");
+    }
+
+    #[test]
+    fn approve_decision_text_reads_as_a_person_decision() {
+        let text = approve_decision_text("Approve 042-sample-export, CI gates the merge.", "");
+        assert_eq!(
+            decision_verdict(&text),
+            Some(json!({"verdict": "APPROVE", "decider": "person"}))
+        );
+    }
+
+    #[test]
+    fn approve_decision_text_keeps_the_earlier_decision() {
+        let text = approve_decision_text("Approve it.\nShip it.", "ESCALATE: needs a person\n");
+        assert!(text.contains("> Approve it.\n> Ship it.\n"));
+        assert!(text.ends_with("\n## Earlier decision\n\nESCALATE: needs a person\n"));
     }
 
     const PARSE: &str = "sample: Parse recipe URLs (sub-job-of 041-recipe-import)";
