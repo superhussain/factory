@@ -171,7 +171,8 @@ feature.
    the spec, for the item and for your recommendation. Then add up to three
    `## Question:` sections in the needs.md format, only for choices the person
    should settle before the item is built. The `next` that runs one sets its `refs`.
-9. After a merge, queue the job's open items. If `decision.md` already has a
+9. After a merge, queue the job's open items. First run `pull "$SLUG/<id>"`,
+   because pickup may have queued them already. If `decision.md` then has a
    `## Follow-ups` heading, this step is done, so skip it. Open items are what
    `build.md`'s last run lists under `### Left open` (or, in an older build.md, as
    unresolved or left out), and final-round review nits under `### Fix now`,
