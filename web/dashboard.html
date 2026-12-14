@@ -6750,6 +6750,11 @@ async function saveAnswers(j, f, answersFile, answers) {
   return { saved: true, boardError, cleared };
 }
 
+// The status after a saved answer. A gate-held row names its gate.
+function answeredStatus(row) {
+  return gateHeld(row) ? 'Saved to answers.md. This job still waits at ' + row.note + '.' : 'Saved to answers.md. This job is no longer waiting on you.';
+}
+
 async function submitNeeds() {
   const [j, f] = needsFile();
   const id = j.id;
@@ -6767,12 +6772,12 @@ async function submitNeeds() {
       if (!submit) return;
       if (submit.disabled) {
         $('d-tabs').querySelector('.tab.active')?.focus();
-        $('ask-status').textContent = 'Saved to answers.md. This job is no longer waiting on you.';
+        $('ask-status').textContent = answeredStatus(needsFile()[0] ?? j);
         return;
       }
       submit.focus();
       if (result.boardError) $('ask-status').textContent = 'Saved to answers.md, but the board still shows this job waiting on you (' + result.boardError.message + '). Submit again to retry.';
-      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = gateHeld(j) ? 'Saved to answers.md. This job still waits at ' + j.note + '.' : 'Saved to answers.md. This job is no longer waiting on you.';
+      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = answeredStatus(j);
       return;
     }
     message = result.message;
