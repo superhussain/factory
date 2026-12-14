@@ -193,7 +193,8 @@ for its `project`, then `where <project>`, `hold <project>/<id>`, and
 files. `worktree` creates `$WT` from `origin/factory/<id>`, or fast-forwards it, and
 prints the path. When `<home>/prebuild.json` lists the project, `worktree` also
 installs each listed folder from its frozen lockfile, so give that call a 600000 ms
-timeout. See [pickup](references/pickup.md#prebuilt-dependencies).
+timeout. It also copies each file listed under `copy` from this device's checkout.
+See [pickup](references/pickup.md#prebuilt-dependencies).
 
 ## Claims
 

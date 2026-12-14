@@ -868,9 +868,34 @@ only the worktree path. Every outcome keeps exit 0, and each folder reports on s
 | success | `prebuilt <dir> with pnpm install --frozen-lockfile` |
 
 A bad file prints `cannot read <path>: use {"version": 1, "prebuild":
-{"<project>": ["<dir>", ...]}}`. pnpm writes `.modules.yaml` last, so a killed
+{"<project>": ["<dir>", ...]}, "copy": {"<project>": ["<file>", ...]}}`. pnpm writes `.modules.yaml` last, so a killed
 install retries on the next `worktree` call. A cold install can take minutes, so give
 the `worktree` call a 600000 ms timeout.
+
+### Device-local files
+
+`factory start` and `factory worktree` also copy each file listed under `copy` from
+the project's checkout in `paths.md` into the job worktree, so agents never `cp`
+config by hand. Both keys are optional:
+
+```json
+{"version": 1, "prebuild": {"sample": ["web"]}, "copy": {"sample": ["backend/config/local_env.yml"]}}
+```
+
+Only gitignored regular files are copied, with mode 0600. Nothing is overwritten and no
+folder is created. Every outcome keeps exit 0, and each file reports on stderr, checked
+in this order:
+
+| Condition | stderr line |
+| --- | --- |
+| the path leaves the worktree | `copy skips <file>: not inside the worktree` |
+| missing in the checkout | `copy skips <file>: not in the checkout` |
+| a symlink, folder or other non-file in the checkout | `copy skips <file>: not a regular file in the checkout` |
+| the resolved source leaves the checkout | `copy skips <file>: not inside the checkout` |
+| anything already at the destination | `copy skips <file>: already in the worktree` |
+| `git check-ignore` fails in the worktree | `copy skips <file>: not gitignored in the worktree` |
+| the write fails, such as a missing parent folder | `copy of <file> failed: <os_error>` |
+| success | `copied <file> from the checkout` |
 
 ## Logs and limits
 
