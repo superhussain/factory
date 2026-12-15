@@ -492,10 +492,49 @@ fn copy_local_file(checkout: &Path, wt: &Path, f: &str) -> Result<(), String> {
     open.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    let mut input = fs::File::open(&src).map_err(failed)?;
+    let mut input = open_source(&src, &meta).map_err(|e| match e {
+        Some(e) => failed(e),
+        None => skip("changed in the checkout"),
+    })?;
     let mut out = open.open(&dest).map_err(failed)?;
     io::copy(&mut input, &mut out).map_err(failed)?;
     Ok(())
+}
+
+/// src opened for reading without following a final link. Err(None) when it is not the file checked describes.
+fn open_source(src: &Path, checked: &fs::Metadata) -> Result<fs::File, Option<io::Error>> {
+    let mut open = OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, crate::shared::fs::O_NOFOLLOW);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut open, 0x0020_0000);
+    let file = open.open(src).map_err(Some)?;
+    let opened = file.metadata().map_err(Some)?;
+    #[cfg(unix)]
+    let same = {
+        use std::os::unix::fs::MetadataExt;
+        (opened.dev(), opened.ino()) == (checked.dev(), checked.ino())
+    };
+    #[cfg(windows)]
+    let same = {
+        use std::os::windows::fs::MetadataExt;
+        opened.file_attributes() & 0x400 == 0
+            && (
+                opened.creation_time(),
+                opened.last_write_time(),
+                opened.file_size(),
+            ) == (
+                checked.creation_time(),
+                checked.last_write_time(),
+                checked.file_size(),
+            )
+    };
+    if same {
+        Ok(file)
+    } else {
+        Err(None)
+    }
 }
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
@@ -2337,6 +2376,47 @@ mod tests {
             "secret\n"
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_source_reads_the_checked_file() {
+        let dir = temp_dir("open-source-ok");
+        fs::write(dir.join("a.yml"), "a\n").unwrap();
+        let meta = fs::symlink_metadata(dir.join("a.yml")).unwrap();
+        let mut text = String::new();
+        io::Read::read_to_string(
+            &mut open_source(&dir.join("a.yml"), &meta).unwrap(),
+            &mut text,
+        )
+        .unwrap();
+        assert_eq!(text, "a\n");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_source_refuses_another_file() {
+        let dir = temp_dir("open-source-other");
+        fs::write(dir.join("a.yml"), "a\n").unwrap();
+        fs::write(dir.join("b.yml"), "b\n").unwrap();
+        let meta = fs::symlink_metadata(dir.join("a.yml")).unwrap();
+        assert!(matches!(open_source(&dir.join("b.yml"), &meta), Err(None)));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_source_refuses_a_final_symlink() {
+        let dir = temp_dir("open-source-link");
+        fs::write(dir.join("a.yml"), "a\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("a.yml"), dir.join("link.yml")).unwrap();
+        let meta = fs::symlink_metadata(dir.join("a.yml")).unwrap();
+        assert!(matches!(
+            open_source(&dir.join("link.yml"), &meta),
+            Err(Some(_))
+        ));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
