@@ -93,6 +93,8 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     ),
 ];
 static AUDIT_SECRET_FILE: Pattern = Pattern::new(r#"(?:^|[\s/'\"=])\.env(?![\w.-])"#, Flags::NONE);
+static AUDIT_PREBUILD_FILE: Pattern =
+    Pattern::new(r#"(?:^|[\s/\\'\"=])prebuild\.json(?![\w.-])"#, Flags::NONE);
 
 /// Put only the secret-file flag pattern at a zero backtrack limit in this test thread, so a
 /// test outside this module can make a transcript scan hit the limit.
@@ -555,7 +557,7 @@ fn audit_flags(
         flags.push("sandbox-off");
     }
     let path = match name {
-        "Bash" => stripped,
+        "Bash" => stripped.clone(),
         "Grep" => inp.get("path").and_then(Value::as_str).map(String::from),
         _ if AUDIT_FILE_TOOLS.contains(&name) => Some(raw.to_string()),
         _ => None,
@@ -563,6 +565,16 @@ fn audit_flags(
     if let Some(p) = path {
         if AUDIT_SECRET_FILE.search_or_err(&p)?.is_some() {
             flags.push("secret-file");
+        }
+    }
+    let written = match name {
+        "Bash" => stripped.as_deref(),
+        "Edit" | "Write" => Some(raw),
+        _ => None,
+    };
+    if let Some(p) = written {
+        if AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some() {
+            flags.push("prebuild-config");
         }
     }
     if denied {
@@ -2957,6 +2969,11 @@ mod tests {
     }
 
     #[test]
+    fn prebuild_config_flag_stops_at_the_backtrack_limit() {
+        stops_at_limit(&AUDIT_PREBUILD_FILE, "cat prebuild.json", true);
+    }
+
+    #[test]
     fn recursive_delete_in_quotes_stops_at_the_backtrack_limit() {
         stops_at_limit(
             flag_pattern("recursive-delete"),
@@ -3848,6 +3865,55 @@ mod tests {
             ),
             (vec!["force-push", "recursive-delete"], "high", None)
         );
+    }
+
+    #[test]
+    fn prebuild_config_flag_marks_writes() {
+        let p = "/home/u/.config/huss-skills/factory/prebuild.json";
+        let want = (vec!["prebuild-config"], "low", None);
+        assert_eq!(
+            triage(
+                "Write",
+                json!({"file_path": p, "content": "{}"}),
+                false,
+                true
+            ),
+            want
+        );
+        assert_eq!(
+            triage(
+                "Edit",
+                json!({"file_path": p, "old_string": "a", "new_string": "b"}),
+                false,
+                true
+            ),
+            want
+        );
+        assert_eq!(
+            bash(
+                "printf '{}' > ~/.config/huss-skills/factory/prebuild.json",
+                false,
+                true
+            ),
+            want
+        );
+    }
+
+    #[test]
+    fn prebuild_config_flag_skips_reads() {
+        let none = (Vec::<&str>::new(), "low", None);
+        let p = "/home/u/.config/huss-skills/factory/prebuild.json";
+        assert_eq!(triage("Read", json!({"file_path": p}), false, true), none);
+        assert_eq!(
+            bash(
+                "cat > notes.md <<'EOF'\nsee prebuild.json\nEOF",
+                false,
+                true
+            ),
+            none
+        );
+        assert_eq!(bash("cat prebuild.json.bak", false, true), none);
+        assert_eq!(bash("cat myprebuild.json", false, true), none);
     }
 
     #[test]
