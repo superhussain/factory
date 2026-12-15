@@ -5403,102 +5403,147 @@ enum ApproveVia {
     Press,
 }
 
-/// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
-fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
-    let (file, earlier, pressed) = cas(home, "/api/board", |text| {
-        let mut data = load_board(text)?;
-        let Some(job) = find_job(&mut data, job_id) else {
-            return Err(fail(
-                format!("no job {job_id} on the board. Nothing was written."),
-                4,
-            ));
-        };
-        let stage = get_str(job, "stage").unwrap_or("").to_string();
-        let note = get_str(job, "note");
-        if stage == "needs-human" && note == Some("gate: spec-approval") {
-            return Err(fail(
+/// Every check `control_approve` makes, with no mutation: the board row, the gate and the decision file.
+/// Returns the board, the decision file, what it holds now, and the press time.
+fn approve_checks(
+    home: &Path,
+    text: Option<&str>,
+    job_id: &str,
+    via: &ApproveVia,
+) -> Res<(Value, PathBuf, String, String)> {
+    let mut data = load_board(text)?;
+    let Some(job) = find_job(&mut data, job_id) else {
+        return Err(fail(
+            format!("no job {job_id} on the board. Nothing was written."),
+            4,
+        ));
+    };
+    let stage = get_str(job, "stage").unwrap_or("").to_string();
+    let note = get_str(job, "note");
+    if stage == "needs-human" && note == Some("gate: spec-approval") {
+        return Err(fail(
                 format!("{job_id} waits at the spec-approval gate; run factory control {job_id} approve-spec --chat-file <file> instead. Nothing was written."),
                 2,
             ));
-        }
-        if stage == "needs-human" && note == Some("gate: tracer-scope") {
-            return Err(fail(
+    }
+    if stage == "needs-human" && note == Some("gate: tracer-scope") {
+        return Err(fail(
                 "Tracer is still gathering scope; approve or decline it in Tracer first. Nothing was written.",
                 2,
             ));
-        }
-        if stage != "needs-human" {
-            return Err(fail(
-                format!("{job_id} is at {stage}, not needs-human. Nothing was written."),
-                2,
-            ));
-        }
-        let slug = get_str(job, "project")
-            .filter(|p| SLUG.is_full(p))
-            .map(str::to_string);
-        let why = if paused(job) {
-            Some("it is paused".to_string())
-        } else if closing(job) {
-            Some("it is closing".to_string())
-        } else if let Some(lead) = lead_of(job) {
-            Some(format!("it is a rider of {lead}"))
-        } else if slug.is_none() {
-            Some("it has no project".to_string())
-        } else {
-            None
-        };
-        if let Some(why) = why {
-            return Err(fail(
-                format!("{job_id} cannot be approved: {why}. Nothing was written."),
-                2,
-            ));
-        }
-        let pressed = match &via {
-            ApproveVia::Press => {
-                let resolve = job.get("resolve");
-                if resolve
-                    .and_then(|r| r.get("action"))
-                    .and_then(Value::as_str)
-                    != Some("approve")
-                {
-                    return Err(fail(
+    }
+    if stage != "needs-human" {
+        return Err(fail(
+            format!("{job_id} is at {stage}, not needs-human. Nothing was written."),
+            2,
+        ));
+    }
+    let slug = get_str(job, "project")
+        .filter(|p| SLUG.is_full(p))
+        .map(str::to_string);
+    let why = if paused(job) {
+        Some("it is paused".to_string())
+    } else if closing(job) {
+        Some("it is closing".to_string())
+    } else if let Some(lead) = lead_of(job) {
+        Some(format!("it is a rider of {lead}"))
+    } else if slug.is_none() {
+        Some("it has no project".to_string())
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return Err(fail(
+            format!("{job_id} cannot be approved: {why}. Nothing was written."),
+            2,
+        ));
+    }
+    let pressed = match &via {
+        ApproveVia::Press => {
+            let resolve = job.get("resolve");
+            if resolve
+                .and_then(|r| r.get("action"))
+                .and_then(Value::as_str)
+                != Some("approve")
+            {
+                return Err(fail(
                         format!("{job_id} has no Approve as is press: its resolve.action is not approve. Nothing was written."),
                         2,
                     ));
-                }
-                resolve
-                    .and_then(|r| r.get("at"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string()
             }
-            ApproveVia::Chat(_) => String::new(),
-        };
-        let (file, earlier) = approve_target(home, &slug.unwrap(), job_id)?;
-        if matches!(via, ApproveVia::Chat(None)) {
-            return Err(fail("--chat-file holds no message; nothing was changed", 2));
+            resolve
+                .and_then(|r| r.get("at"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
         }
-        if matches!(via, ApproveVia::Press) {
-            let stamp = now();
-            job.as_object_mut().unwrap().shift_remove("resolve");
-            job["updated"] = Value::from(stamp.clone());
-            data["updated"] = Value::from(stamp);
-            return Ok((Some(dump_board(&data)), (file, earlier, pressed)));
-        }
-        Ok((None, (file, earlier, pressed)))
-    })?;
-    let verdict = decision_verdict(&earlier);
-    let said = |key: &str, want: &str| verdict.as_ref().is_some_and(|v| v[key] == want);
-    let result = if said("verdict", "APPROVE") && said("decider", "person") {
-        "unchanged"
-    } else {
-        let text = match &via {
-            ApproveVia::Chat(quote) => approve_decision_text(quote.as_deref().unwrap(), &earlier),
-            ApproveVia::Press => approve_press_text(&pressed, &earlier),
-        };
-        write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
-        "written"
+        ApproveVia::Chat(_) => String::new(),
     };
+    let (file, earlier) = approve_target(home, &slug.unwrap(), job_id)?;
+    if matches!(via, ApproveVia::Chat(None)) {
+        return Err(fail("--chat-file holds no message; nothing was changed", 2));
+    }
+    Ok((data, file, earlier, pressed))
+}
+
+/// Whether a person already approved in this decision.md.
+fn person_approved(earlier: &str) -> bool {
+    let verdict = decision_verdict(earlier);
+    let said = |key: &str, want: &str| verdict.as_ref().is_some_and(|v| v[key] == want);
+    said("verdict", "APPROVE") && said("decider", "person")
+}
+
+/// Put a decision.md back to what it held before, or remove it when it held nothing.
+fn undo_decision(file: &Path, prior: Option<&str>) -> Res<()> {
+    match prior {
+        Some(text) => write_atomic(file, text.as_bytes()),
+        None => std::fs::remove_file(file),
+    }
+    .map_err(|e| fail(os_error(&e, Some(file)), 1))
+}
+
+/// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
+/// A press writes the file before it clears `resolve`, so a failed write keeps the press on the board.
+fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
+    let mut wrote: Option<(PathBuf, Option<String>)> = None;
+    let mut result = "unchanged";
+    let (file, earlier) = cas(home, "/api/board", |text| {
+        let (mut data, file, earlier, pressed) = match approve_checks(home, text, job_id, &via) {
+            Ok(checked) => checked,
+            Err(refusal) => {
+                if let Some((written, prior)) = wrote.take() {
+                    undo_decision(&written, prior.as_deref())?;
+                }
+                return Err(refusal);
+            }
+        };
+        if !matches!(via, ApproveVia::Press) {
+            return Ok((None, (file, earlier)));
+        }
+        if wrote.is_none() && !person_approved(&earlier) {
+            let prior = read_text(&file).ok();
+            let text = approve_press_text(&pressed, &earlier);
+            write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
+            wrote = Some((file.clone(), prior));
+            result = "written";
+        }
+        let stamp = now();
+        find_job(&mut data, job_id)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("resolve");
+        find_job(&mut data, job_id).unwrap()["updated"] = Value::from(stamp.clone());
+        data["updated"] = Value::from(stamp);
+        Ok((Some(dump_board(&data)), (file, earlier)))
+    })?;
+    if let ApproveVia::Chat(quote) = &via {
+        if !person_approved(&earlier) {
+            let text = approve_decision_text(quote.as_deref().unwrap(), &earlier);
+            write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
+            result = "written";
+        }
+    }
     println!(
         "{}",
         dumps(
@@ -6599,12 +6644,23 @@ fn random_tag() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::fs::temp_dir;
 
     #[test]
     #[should_panic(expected = "hit the regex backtrack limit; stopping")]
     fn secret_check_stops_at_the_backtrack_limit() {
         crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
         check_untrusted("ghp_ eyJ plain text");
+    }
+
+    #[test]
+    fn undo_decision_restores_or_removes() {
+        let file = temp_dir("undo-decision").join("decision.md");
+        write_atomic(&file, b"APPROVE\n").unwrap();
+        undo_decision(&file, Some("REVISE\n")).unwrap();
+        assert_eq!(read_text(&file).unwrap(), "REVISE\n");
+        undo_decision(&file, None).unwrap();
+        assert!(!file.exists());
     }
 
     #[test]
