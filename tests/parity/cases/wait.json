@@ -399,6 +399,51 @@
       "from": "tests/cli/test_watch.py::WatchTest.test_timeout_exits_0"
     },
     {
+      "id": "wait/watch-build-scaffold",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "build.md",
+        "--timeout",
+        "1"
+      ],
+      "home": "watch-scaffold",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0,
+      "from": "tests/parity/cases/wait.json"
+    },
+    {
       "id": "wait/watch-malformed",
       "argv": ["--home", "{home}", "watch", "sample/044-malformed", "decision.md"],
       "home": "wait",

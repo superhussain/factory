@@ -936,6 +936,33 @@ mod tests {
     }
 
     #[test]
+    fn watch_build_waits_for_filled_run() {
+        let (home, folder) = home("watch-build-filled", "042-sample-export");
+        crate::commands::build_scaffold::scaffold(&folder).unwrap();
+        let half = "## Run 1\n\nRouting: synthetic\n\n### Tasks and commits\n\n- Task 1\n\n### Verification\n\n### Left open\n\nNone.\n";
+        let clock = Cell::new(0.0);
+        let sleep = |s: f64| {
+            clock.set(clock.get() + s);
+            if clock.get() == 300.0 {
+                fs::write(folder.join("build.md"), half).unwrap();
+            }
+            if clock.get() == 720.0 {
+                let full = half.replace("### Verification\n", "### Verification\n\nNone.\n");
+                fs::write(folder.join("build.md"), full).unwrap();
+            }
+        };
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &sleep,
+        };
+        let out = watch(&home, &["build.md", "--timeout", "7080"], &io).unwrap();
+        assert!(out.starts_with("{\"event\": \"files\""), "{out}");
+        assert!(out.contains("\"elapsed\": 720"), "{out}");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn watch_agent_background_work_keeps_waiting() {
         let (home, _) = home("watch-agent-background", "042-sample-export");
         let clock = Cell::new(0.0);
