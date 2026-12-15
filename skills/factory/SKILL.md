@@ -227,7 +227,12 @@ patch exits non-zero, or when you need a field's meaning.
 | A test run or other command | the Bash tool's `run_in_background`, then its completion notification |
 
 Run each once in the background, with the Bash tool timeout at 7200000 ms, and act
-on its completion. In pickup sessions, `poll-nudge` adds a reminder when a session
+on its completion. `watch` and `round-wait` block until the stage settles or 7080
+seconds pass, then end with one `status:` line. After the completion notification,
+run `tail -n 3 <output file>` once, in the same Bash call that reads the next file
+you need. The harness adds two lines after the status line, so `tail -n 1` misses
+it. Never read the whole output file. After a non-zero exit the same read shows the
+error. In pickup sessions, `poll-nudge` adds a reminder when a session
 rereads a task's output or calls TaskOutput.
 
 ## Rules
@@ -275,18 +280,19 @@ rereads a task's output or calls TaskOutput.
   `<file>-evidence.md` beside it instead of dropping it.
 - Run the agents in the background and act on each completion notification. Then
   read the agent's file. While an agent runs and nothing else can move, start
-  `"$RUNTIME" watch "$SLUG/<id>" <artifact>... --timeout 7080` once, with the Bash
+  `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash
   tool's `run_in_background` and its timeout at 7200000 ms. Run one watch per
   stage, never a second while one runs. For a Paseo worker, add `--agent <agent-id>`,
-  the id `agent record` took, so the watch also ends with `"event": "agent"` once
+  the id `agent record` took, so the watch also ends with `status: agent` once
   that worker stops. Then read its file, and resume or redispatch it when the file
   is missing. Never loop on `paseo ls`. With a session tag it holds the claim first and every 600 seconds;
-  without one it only reads. It prints one JSON line when every file has a
-  valid first line, after its `--timeout` with `"event": "timeout"`, or with
-  `"event": "malformed"` once a file keeps an invalid first line for two checks;
-  then resume that file's agent to fix it. On a timeout, start it
-  again. With no background commands, run the watch in the foreground with no
-  `--timeout` and the Bash tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
+  without one it only reads. It ends with `status: files` when every file has a
+  valid first line, with `status: timeout` after 7080 seconds, or with
+  `status: malformed` once a file keeps an invalid first line for two checks;
+  then resume that file's agent to fix it. `build.md` counts only once its latest run
+  section is filled in. On a timeout, start it
+  again. With no background commands, run the watch in the foreground with
+  `--timeout 540` and the Bash tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
   600000 ms. Pass `--hold` to refresh
   this session's claim first, so a re-run during a long build needs no separate
@@ -316,11 +322,11 @@ rereads a task's output or calls TaskOutput.
   `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
   Never copy a review file or write a reviewer verdict with `board`. `carry`
   keeps an unchanged PASS. Start
-  `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
+  `"$RUNTIME" round-wait "$SLUG/<id>" <N>` once per round, with the
   Bash tool's `run_in_background`, as loop step 4 says. It holds the claim first and
   every 600 seconds. Never start a second `round-wait` for a round while
   one runs. On `gone`, a Paseo reviewer stopped
-  without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
+  without a verdict. Redispatch each reviewer the status line marks `gone` with a fresh `prompt`
   and `agent record`, then rerun `round-wait`.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to

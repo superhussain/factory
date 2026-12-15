@@ -895,7 +895,7 @@ fn round_wait_is_called_once_per_round() {
     let skill_md = flat("SKILL.md");
     has(
         &skill_md,
-        "Start `\"$RUNTIME\" round-wait \"$SLUG/<id>\" <N> --timeout 7080` once per round, with the Bash tool's `run_in_background`",
+        "Start `\"$RUNTIME\" round-wait \"$SLUG/<id>\" <N>` once per round, with the Bash tool's `run_in_background`",
     );
     lacks(&skill_md, "Its 540-second default");
     has(
@@ -905,7 +905,7 @@ fn round_wait_is_called_once_per_round() {
     let feature_md = flat("references/commands/feature.md");
     has(
         &feature_md,
-        "or in the foreground with no `--timeout` and the Bash tool timeout at 600000 ms",
+        "or in the foreground with `--timeout 540` and the Bash tool timeout at 600000 ms",
     );
     has(
         &feature_md,

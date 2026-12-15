@@ -105,18 +105,18 @@ feature.
    With a stacked rider, every reviewer and the approver get `$WORKTREES/<rider-id>`
    and `factory/<rider-id>` in place of the job's worktree and branch, since that
    branch holds the whole stack.
-   Then start `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` with the
+   Then start `"$RUNTIME" round-wait "$SLUG/<id>" <N>` with the
    Bash tool's `run_in_background` and its timeout at 7200000 ms, never inside a
-   shell loop, or in the foreground with no `--timeout` and the Bash tool timeout
+   shell loop, or in the foreground with `--timeout 540` and the Bash tool timeout
    at 600000 ms where the runtime has no background commands. It records each
    verdict on the board. It prints `review-<r>: <verdict> at <n>s` as each
-   verdict lands. Never start a second one for the same round while one runs.
+   verdict lands, and ends with one `status:` line. Read that line as SKILL.md's
+   Waiting section says. Never start a second one for the same round while one runs.
    On `timeout`, start it again. On `gone`, a Paseo reviewer stopped without a
-   verdict. Dispatch each reviewer its `gone` list names again, with a fresh
+   verdict. Dispatch each reviewer that line marks `gone` again, with a fresh
    `prompt` and `agent record`, then start `round-wait` again. On
-   `malformed`, read the review file whose `files` entry is not a valid `VERDICT:`
-   line, resume its agent, then run `round-wait` again.
-5. Once `round-wait` prints `round`, run `"$RUNTIME" grounding "$SLUG/<id>" <N>`.
+   `malformed`, read the review file that line marks `malformed`, resume its agent, then run `round-wait` again.
+5. Once `round-wait` ends with `status: round`, run `"$RUNTIME" grounding "$SLUG/<id>" <N>`.
    It flags citations and never changes a verdict. A non-zero exit puts its stderr line in
    the board `note`, and the loop goes on. When it prints `"result": "unverified"`, the
    builder dispatch below and the approver in step 6 get `round-<N>/grounding.md` on a
