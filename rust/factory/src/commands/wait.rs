@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
+use crate::commands::build_landed::run_unfinished;
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
@@ -97,9 +98,13 @@ fn wait_valid(artifact: &str, line: &str) -> bool {
     line == "VERDICT: PASS" || line == "VERDICT: CHANGES"
 }
 
-/// `read_text(errors="replace").splitlines()[0]`, or "" for an empty file.
-fn first_line(p: &Path) -> io::Result<String> {
+/// `read_text(errors="replace").splitlines()[0]`, or "" for an empty file or a build.md whose
+/// latest run is unfinished.
+fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
     let text = universal_newlines(String::from_utf8_lossy(&fs::read(p)?).into_owned());
+    if artifact == "build.md" && run_unfinished(&text) {
+        return Ok(String::new());
+    }
     Ok(splitlines(&text, false)
         .first()
         .map_or(String::new(), |l| l.to_string()))
@@ -122,7 +127,8 @@ fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, Str
             }
         }
         if path.is_file() {
-            let line = first_line(&path).map_err(|e| fail(os_error(&e, Some(&path)), 1))?;
+            let line =
+                first_line(artifact, &path).map_err(|e| fail(os_error(&e, Some(&path)), 1))?;
             lines.insert(artifact.to_string(), line);
         }
     }
@@ -920,7 +926,7 @@ mod tests {
     #[test]
     fn watch_agent_file_wins() {
         let (home, folder) = home("watch-agent-file", "042-sample-export");
-        fs::write(folder.join("build.md"), "## Run 1\n").unwrap();
+        fs::write(folder.join("build.md"), "## Run 1\n\nRouting: synthetic\n").unwrap();
         let io = Io {
             hold: &no_hold,
             now: &|| 0.0,

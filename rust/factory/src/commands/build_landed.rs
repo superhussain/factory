@@ -105,11 +105,9 @@ pub fn build_landed(call: &Call) -> Res<()> {
     Ok(())
 }
 
-/// ("Run N", a line of the section under the last `## Run N` heading, which may go on after a
-/// space, up to the next `## ` line): its first line that starts `BLOCKED:` or `BLOCKED-ENV:`,
-/// else its first non-empty line. None when that first line is still the scaffold's routing
-/// placeholder.
-pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
+/// ("Run N", the trimmed non-empty lines of the section under the last `## Run N` heading, which
+/// may go on after a space, up to the next `## ` line).
+fn latest_run_section(text: &str) -> Option<(String, Vec<&str>)> {
     let lines: Vec<&str> = text.lines().collect();
     let (at, run) = lines.iter().enumerate().rev().find_map(|(i, line)| {
         let rest = line.strip_prefix("## Run ")?;
@@ -117,18 +115,45 @@ pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
         (!n.is_empty() && after.chars().next().is_none_or(char::is_whitespace))
             .then(|| (i, format!("Run {n}")))
     })?;
-    let section: Vec<&str> = lines[at + 1..]
+    let section = lines[at + 1..]
         .iter()
         .take_while(|l| !l.starts_with("## "))
         .map(|l| l.trim())
         .filter(|l| !l.is_empty())
         .collect();
+    Some((run, section))
+}
+
+fn blocked_line(line: &str) -> bool {
+    line.starts_with("BLOCKED:") || line.starts_with("BLOCKED-ENV:")
+}
+
+/// True while the last `## Run N` section is empty, still has the scaffold's routing placeholder,
+/// or has a `### ` heading with nothing under it. A blocked run counts as finished.
+pub(crate) fn run_unfinished(text: &str) -> bool {
+    let Some((_, section)) = latest_run_section(text) else {
+        return false;
+    };
+    if section.first().is_none_or(|l| *l == SCAFFOLD_ROUTING) {
+        return true;
+    }
+    !section.iter().any(|l| blocked_line(l))
+        && section.iter().enumerate().any(|(i, l)| {
+            l.starts_with("### ") && section.get(i + 1).is_none_or(|n| n.starts_with("### "))
+        })
+}
+
+/// ("Run N", a line of the latest run section): its first line that starts `BLOCKED:` or
+/// `BLOCKED-ENV:`, else its first non-empty line. None when that first line is still the
+/// scaffold's routing placeholder.
+pub(crate) fn latest_run_line(text: &str) -> Option<(String, String)> {
+    let (run, section) = latest_run_section(text)?;
     if section.first() == Some(&SCAFFOLD_ROUTING) {
         return None;
     }
     let line = section
         .iter()
-        .find(|l| l.starts_with("BLOCKED:") || l.starts_with("BLOCKED-ENV:"))
+        .find(|l| blocked_line(l))
         .or(section.first())?;
     Some((run, line.to_string()))
 }
@@ -235,7 +260,7 @@ fn pickup_hosts(home: &Path, slug: &str) -> Result<(Vec<String>, Value), String>
 
 #[cfg(test)]
 mod tests {
-    use super::{env_block, env_route, latest_run_line, moved_blocks, EnvRoute};
+    use super::{env_block, env_route, latest_run_line, moved_blocks, run_unfinished, EnvRoute};
     use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
     use serde_json::{json, Value};
 
@@ -359,6 +384,45 @@ mod tests {
     fn scaffold_only_run_has_no_line() {
         let text = format!("## Run 1\n\nRouting: one.\n\n## Run 2\n\n{SCAFFOLD_ROUTING}\n\n### Tasks and commits\n");
         assert_eq!(latest_run_line(&text), None);
+    }
+
+    #[test]
+    fn run_unfinished_table() {
+        let rows = [
+            ("# Build\n\n### Empty\n".to_string(), false),
+            ("## Run 1\n\n".to_string(), true),
+            (format!("## Run 1\n\n{SCAFFOLD_ROUTING}\n"), true),
+            (
+                "## Run 1\n\nRouting: one.\nBLOCKED: task 2: unclear.\n\n### Verification\n"
+                    .to_string(),
+                false,
+            ),
+            (
+                "## Run 1\n\nRouting: one.\nBLOCKED-ENV: tool: workerd\n\n### Verification\n"
+                    .to_string(),
+                false,
+            ),
+            (
+                "## Run 1\n\nRouting: one.\n\n### Verification\n\n### Left open\n\nNone.\n"
+                    .to_string(),
+                true,
+            ),
+            (
+                "## Run 1\n\nRouting: one.\n\n### Left open\n\n## Screenshots\n".to_string(),
+                true,
+            ),
+            (
+                "## Run 1\n\nRouting: one.\n\n### Left open\n\nNone.\n".to_string(),
+                false,
+            ),
+            (
+                "## Run 1\n\nRouting: one.\n\n## Run 2\n\n".to_string(),
+                true,
+            ),
+        ];
+        for (text, unfinished) in rows {
+            assert_eq!(run_unfinished(&text), unfinished, "{text:?}");
+        }
     }
 
     #[test]
