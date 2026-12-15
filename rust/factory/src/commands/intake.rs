@@ -5531,7 +5531,7 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
         if !matches!(via, ApproveVia::Press) {
             return Ok((None, (file, earlier)));
         }
-        if wrote.is_none() && !person_approved(&earlier) {
+        if lock.is_none() && !person_approved(&earlier) {
             let slug = get_str(find_job(&mut data, job_id).unwrap(), "project")
                 .unwrap()
                 .to_string();
