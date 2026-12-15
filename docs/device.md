@@ -402,6 +402,7 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 | `pr-merge` | subagent Bash | `gh pr merge 7`, `gh api -X PUT repos/o/r/pulls/7/merge`, `"$RUNTIME" pr-merge factory/1017-add-x` |
 | `sandbox-off` | Bash | input `dangerouslyDisableSandbox: true` |
 | `secret-file` | Bash, Read, Edit, Write, Grep `path` | `Read ~/app/.env` |
+| `prebuild-config` | Bash, Edit, Write | `Write ~/.config/huss-skills/factory/prebuild.json` |
 | `denied` | any | the call's result is an error that holds a denial phrase |
 
 A `gh pr merge` in the main session carries no flag, since the orchestrator merges approved PRs there. `pr-merge` flags only a merge that runs:
