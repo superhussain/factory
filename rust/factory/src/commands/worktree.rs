@@ -2414,7 +2414,7 @@ mod tests {
         let meta = fs::symlink_metadata(dir.join("a.yml")).unwrap();
         assert!(matches!(
             open_source(&dir.join("link.yml"), &meta),
-            Err(Some(_))
+            Err(None)
         ));
         fs::remove_dir_all(dir).unwrap();
     }
