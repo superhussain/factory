@@ -1528,8 +1528,14 @@
       "stubs": {},
       "routes": {
         "GET /api/board": [
-          [200, "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"],
-          [200, "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"},\"paused\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"]
+          [
+            200,
+            "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+          ],
+          [
+            200,
+            "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"},\"paused\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+          ]
         ],
         "PUT /api/board": [[412, ""]]
       },
