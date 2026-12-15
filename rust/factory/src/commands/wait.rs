@@ -33,7 +33,7 @@ static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
     "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
-const WATCH_TIMEOUT: u64 = 540;
+const WAIT_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
 const PR_STATE_INTERVAL: f64 = 30.0;
@@ -192,7 +192,7 @@ fn wait_run(
         (io.hold)(target)?;
     }
     let folder = home.join("jobs").join(slug).join(job_id);
-    let deadline = (io.now)() + timeout.unwrap_or(WATCH_TIMEOUT) as f64;
+    let deadline = (io.now)() + timeout.unwrap_or(WAIT_TIMEOUT) as f64;
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let missing: Vec<&str> = artifacts
@@ -351,7 +351,7 @@ fn watch_run(
         None
     };
     let start = (io.now)();
-    let deadline = start + timeout.unwrap_or(WATCH_TIMEOUT) as f64;
+    let deadline = start + timeout.unwrap_or(WATCH_MAX_TIMEOUT) as f64;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
     let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
@@ -479,7 +479,7 @@ fn round_wait_run(
     }
     let n: usize = args[0].parse().unwrap_or(usize::MAX);
     let rest = &args[1..];
-    let mut timeout = WATCH_TIMEOUT;
+    let mut timeout = WATCH_MAX_TIMEOUT;
     if !rest.is_empty() {
         match timeout_arg(rest.get(1), WATCH_MAX_TIMEOUT, 1) {
             Some(t) if rest.len() == 2 && rest[0] == "--timeout" => timeout = t,
@@ -917,7 +917,7 @@ mod tests {
             sleep: &|s| clock.set(clock.get() + s),
         };
         assert_eq!(
-            watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| None).unwrap(),
+            watch_paseo(&home, &["--agent", "a1b2c3", "--timeout", "540"], &io, &|| None).unwrap(),
             "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\n"
         );
         fs::remove_dir_all(home).unwrap();
@@ -1071,7 +1071,7 @@ mod tests {
     }
 
     #[test]
-    fn watch_default_timeout_540() {
+    fn watch_default_timeout_7080() {
         let (home, _) = home("watch-default", "042-sample-export");
         let clock = Cell::new(0.0);
         let io = Io {
@@ -1081,7 +1081,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["decision.md"], &io).unwrap(),
-            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 540}\n"
+            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 7080}\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1338,6 +1338,41 @@ mod tests {
             *holds.borrow(),
             (0..12).map(|k| k as f64 * 600.0).collect::<Vec<_>>()
         );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn round_wait_default_timeout_7080() {
+        use crate::shared::http::tests::{home_for, serve};
+        let board = json!({"updated": "", "jobs": [{
+            "id": "042-sample-export", "project": "sample",
+            "rounds": [{"security": "pending", "ux": "pending", "ui": "pending", "code": "pending"}],
+        }]})
+        .to_string();
+        let board: &'static str = Box::leak(board.into_boxed_str());
+        let (origin, _) = serve(vec![(200, board, vec![("ETag", "\"e1\"")])]);
+        let home = home_for("round-wait-default", &origin);
+        fs::create_dir_all(home.join("jobs/sample/042-sample-export/round-1")).unwrap();
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let out = round_wait_run(
+            &home,
+            "sample",
+            "042-sample-export",
+            "sample/042-sample-export",
+            &strings(&["1"]),
+            &io,
+            &|_| {},
+            None,
+            &|| None,
+        )
+        .unwrap();
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+        assert!(out.contains("\"elapsed\": 7080"), "{out}");
         fs::remove_dir_all(home).unwrap();
     }
 
