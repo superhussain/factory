@@ -6644,12 +6644,23 @@ fn random_tag() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::fs::temp_dir;
 
     #[test]
     #[should_panic(expected = "hit the regex backtrack limit; stopping")]
     fn secret_check_stops_at_the_backtrack_limit() {
         crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
         check_untrusted("ghp_ eyJ plain text");
+    }
+
+    #[test]
+    fn undo_decision_restores_or_removes() {
+        let file = temp_dir("undo-decision").join("decision.md");
+        write_atomic(&file, b"APPROVE\n").unwrap();
+        undo_decision(&file, Some("REVISE\n")).unwrap();
+        assert_eq!(read_text(&file).unwrap(), "REVISE\n");
+        undo_decision(&file, None).unwrap();
+        assert!(!file.exists());
     }
 
     #[test]
