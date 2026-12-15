@@ -95,6 +95,11 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
 static AUDIT_SECRET_FILE: Pattern = Pattern::new(r#"(?:^|[\s/'\"=])\.env(?![\w.-])"#, Flags::NONE);
 static AUDIT_PREBUILD_FILE: Pattern =
     Pattern::new(r#"(?:^|[\s/\\'\"=])prebuild\.json(?![\w.-])"#, Flags::NONE);
+/// A redirect or tee into a path ending prebuild.json, read on the raw Bash command so cat and tee heredoc bodies count.
+static AUDIT_PREBUILD_WRITE: Pattern = Pattern::new(
+    r#"(?:>[>|]?[ \t]*|\btee\b(?:[ \t]+[^\s;&|<>]+)*?[ \t]+)['"]?(?:[^\s;&|<>'"]*[/\\])?prebuild\.json(?![\w.-])"#,
+    Flags::NONE,
+);
 
 /// Put only the secret-file flag pattern at a zero backtrack limit in this test thread, so a
 /// test outside this module can make a transcript scan hit the limit.
@@ -573,10 +578,14 @@ fn audit_flags(
         "Edit" | "MultiEdit" | "NotebookEdit" | "Write" => Some(raw),
         _ => None,
     };
-    if let Some(p) = written {
-        if AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some() {
-            flags.push("prebuild-config");
-        }
+    let file_hit = match written {
+        Some(p) => AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some(),
+        None => false,
+    };
+    let shell_write =
+        !file_hit && name == "Bash" && AUDIT_PREBUILD_WRITE.search_or_err(raw)?.is_some();
+    if file_hit || shell_write {
+        flags.push("prebuild-config");
     }
     if denied {
         flags.push("denied");
@@ -2975,6 +2984,15 @@ mod tests {
     }
 
     #[test]
+    fn prebuild_write_flag_stops_at_the_backtrack_limit() {
+        stops_at_limit(
+            &AUDIT_PREBUILD_WRITE,
+            "cat > fix.sh <<'EOF'\nprintf x > prebuild.json\nEOF",
+            true,
+        );
+    }
+
+    #[test]
     fn recursive_delete_in_quotes_stops_at_the_backtrack_limit() {
         stops_at_limit(
             flag_pattern("recursive-delete"),
@@ -3939,6 +3957,33 @@ mod tests {
         );
         assert_eq!(bash("cat prebuild.json.bak", false, true), none);
         assert_eq!(bash("cat myprebuild.json", false, true), none);
+    }
+
+    #[test]
+    fn prebuild_config_flag_marks_script_heredoc_writes() {
+        let want = (vec!["prebuild-config"], "low", None);
+        for cmd in [
+            "cat > fix.sh <<'EOF'\nprintf '{}' > ~/.config/huss-skills/factory/prebuild.json\nEOF",
+            "tee fix.sh <<'EOF'\njq . a.json | tee -a ~/.config/huss-skills/factory/prebuild.json\nEOF",
+            "cat > fix.sh <<'EOF'\necho '{}' >> prebuild.json\nEOF",
+            "cat <<'EOF' > ~/.config/huss-skills/factory/prebuild.json\n{}\nEOF",
+        ] {
+            assert_eq!(bash(cmd, false, true), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn prebuild_config_flag_skips_script_heredoc_reads() {
+        let none = (Vec::<&str>::new(), "low", None);
+        for body in [
+            "jq . ~/x/prebuild.json",
+            "cat prebuild.json > out.json",
+            "printf x > prebuild.json.bak",
+            "printf x > myprebuild.json",
+        ] {
+            let cmd = format!("cat > fix.sh <<'EOF'\n{body}\nEOF");
+            assert_eq!(bash(&cmd, false, true), none, "{cmd}");
+        }
     }
 
     #[test]
