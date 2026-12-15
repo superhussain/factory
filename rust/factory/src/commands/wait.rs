@@ -98,6 +98,32 @@ fn wait_valid(artifact: &str, line: &str) -> bool {
     line == "VERDICT: PASS" || line == "VERDICT: CHANGES"
 }
 
+/// One word for a job file: pending, malformed, ok, or the verdict it carries.
+fn file_state<'a>(artifact: &str, line: Option<&'a str>) -> &'a str {
+    let Some(line) = line.filter(|l| !strip(l).is_empty()) else {
+        return "pending";
+    };
+    if !wait_valid(artifact, line) {
+        "malformed"
+    } else if artifact == "decision.md" {
+        line.split(':').next().unwrap_or(line)
+    } else {
+        line.strip_prefix("VERDICT: ")
+            .filter(|_| artifact.starts_with("round-") && artifact.ends_with(".md"))
+            .unwrap_or("ok")
+    }
+}
+
+/// The fixed last line of watch and round-wait.
+fn status_line(event: &str, target: &str, pairs: &[(&str, &str)]) -> String {
+    let mut out = format!("status: {event} {target}");
+    for (key, value) in pairs {
+        out.push_str(&format!(" {key}={value}"));
+    }
+    out.push('\n');
+    out
+}
+
 /// `read_text(errors="replace").splitlines()[0]`, or "" for an empty file or a build.md whose
 /// latest run is unfinished.
 fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
@@ -251,8 +277,9 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
     Ok(())
 }
 
-/// Run hold once when a session tag is set, then return one JSON line when every artifact has a
-/// valid first line, --timeout passes, or a file keeps an invalid non-empty first line for two reads.
+/// Run hold once when a session tag is set, then return one JSON line and the `status:` line when
+/// every artifact has a valid first line, --timeout passes, or a file keeps an invalid non-empty
+/// first line for two reads.
 #[allow(clippy::too_many_arguments)]
 fn watch_run(
     home: &Path,
@@ -423,7 +450,21 @@ fn watch_run(
         if let Some(id) = agent {
             out["agent"] = json!({"id": id, "status": agent_status});
         }
-        return Ok(format!("{}\n", dumps(&out, DEFAULT)));
+        let mut pairs: Vec<(&str, &str)> = artifacts
+            .iter()
+            .map(|a| (*a, file_state(a, lines.get(*a).map(String::as_str))))
+            .collect();
+        if watch_pr {
+            pairs.push(("pr", out["pr"]["next"].as_str().unwrap_or("unknown")));
+        }
+        if agent.is_some() {
+            pairs.push((
+                "agent",
+                out["agent"]["status"].as_str().unwrap_or("unknown"),
+            ));
+        }
+        let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
+        return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
     }
 }
 
@@ -455,7 +496,7 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
 }
 
 /// Run hold first and every 600 seconds while waiting until all four review files of round N have a valid first line, writing the
-/// board's rounds entry each time its verdicts change, and return one JSON line. A file that keeps an
+/// board's rounds entry each time its verdicts change, and return one JSON line and the `status:` line. A file that keeps an
 /// invalid non-empty first line for two reads, every pending reviewer's Paseo worker on server
 /// stopping, or --timeout passing, also ends it.
 /// It also calls say with one line each time a reviewer's valid verdict first appears or changes.
@@ -651,7 +692,18 @@ fn round_wait_run(
         } else if event == "timeout" {
             say(&format!("still waiting on {}\n", missing.join(", ")));
         }
-        return Ok(format!("{}\n", dumps(&out, DEFAULT)));
+        let round = n.to_string();
+        let mut pairs = vec![("round", round.as_str())];
+        for (r, a) in REVIEWERS.into_iter().zip(&names) {
+            let state = if event == "gone" && pending.contains(&r) {
+                "gone"
+            } else {
+                file_state(a, lines.get(*a).map(String::as_str))
+            };
+            pairs.push((r, state));
+        }
+        let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
+        return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
     }
 }
 
@@ -887,7 +939,7 @@ mod tests {
         };
         assert_eq!(
             watch_paseo(&home, &["build.md", "--agent", "a1b2c3", "--timeout", "7080"], &io, &paseo).unwrap(),
-            "{\"event\": \"agent\", \"files\": {\"build.md\": null}, \"pr\": null, \"elapsed\": 720, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"idle\"}}\n"
+            "{\"event\": \"agent\", \"files\": {\"build.md\": null}, \"pr\": null, \"elapsed\": 720, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"idle\"}}\nstatus: agent sample/042-sample-export build.md=pending agent=idle\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -902,7 +954,7 @@ mod tests {
         };
         assert_eq!(
             watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| Some(json!([]))).unwrap(),
-            "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\n"
+            "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\nstatus: agent sample/042-sample-export agent=missing\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -918,7 +970,7 @@ mod tests {
         };
         assert_eq!(
             watch_paseo(&home, &["--agent", "a1b2c3", "--timeout", "540"], &io, &|| None).unwrap(),
-            "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\n"
+            "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\nstatus: timeout sample/042-sample-export agent=unknown\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1035,7 +1087,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["spec.md"], &io).unwrap(),
-            "{\"event\": \"files\", \"files\": {\"spec.md\": \"# Spec: sample export\"}, \"pr\": null, \"elapsed\": 212}\n"
+            "{\"event\": \"files\", \"files\": {\"spec.md\": \"# Spec: sample export\"}, \"pr\": null, \"elapsed\": 212}\nstatus: files sample/042-sample-export spec.md=ok\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1065,7 +1117,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["walkthrough.html", "build.walkthrough.html", "spec.html"], &io).unwrap(),
-            "{\"event\": \"files\", \"files\": {\"walkthrough.html\": \"<!doctype html>\", \"build.walkthrough.html\": \"<!doctype html>\", \"spec.html\": \"<!doctype html>\"}, \"pr\": null, \"elapsed\": 0}\n"
+            "{\"event\": \"files\", \"files\": {\"walkthrough.html\": \"<!doctype html>\", \"build.walkthrough.html\": \"<!doctype html>\", \"spec.html\": \"<!doctype html>\"}, \"pr\": null, \"elapsed\": 0}\nstatus: files sample/042-sample-export walkthrough.html=ok build.walkthrough.html=ok spec.html=ok\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1081,7 +1133,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["decision.md"], &io).unwrap(),
-            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 7080}\n"
+            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 7080}\nstatus: timeout sample/042-sample-export decision.md=pending\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1104,7 +1156,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["decision.md"], &io).unwrap(),
-            "{\"event\": \"files\", \"files\": {\"decision.md\": \"APPROVE\"}, \"pr\": null, \"elapsed\": 1}\n"
+            "{\"event\": \"files\", \"files\": {\"decision.md\": \"APPROVE\"}, \"pr\": null, \"elapsed\": 1}\nstatus: files sample/042-sample-export decision.md=APPROVE\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1167,7 +1219,7 @@ mod tests {
         };
         assert_eq!(
             watch(&home, &["decision.md", "--timeout", "7080"], &io).unwrap(),
-            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 7080}\n"
+            "{\"event\": \"timeout\", \"files\": {\"decision.md\": null}, \"pr\": null, \"elapsed\": 7080}\nstatus: timeout sample/042-sample-export decision.md=pending\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1522,7 +1574,7 @@ mod tests {
             });
         assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
         assert!(
-            out.ends_with("\"elapsed\": 240, \"gone\": [\"code\"]}\n"),
+            out.ends_with("\"elapsed\": 240, \"gone\": [\"code\"]}\nstatus: gone sample/042-sample-export round=1 security=PASS ux=SKIPPED ui=SKIPPED code=gone\n"),
             "{out}"
         );
         assert_eq!(
@@ -1545,7 +1597,7 @@ mod tests {
         );
         assert!(out.starts_with("{\"event\": \"gone\""), "{out}");
         assert!(
-            out.ends_with("\"elapsed\": 720, \"gone\": [\"code\"]}\n"),
+            out.ends_with("\"elapsed\": 720, \"gone\": [\"code\"]}\nstatus: gone sample/042-sample-export round=1 security=PASS ux=SKIPPED ui=SKIPPED code=gone\n"),
             "{out}"
         );
     }
@@ -1597,7 +1649,7 @@ mod tests {
             &|_, _| json!([{"id": "agt_code", "status": "running"}]),
         );
         assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
-        assert!(out.ends_with("\"elapsed\": 300}\n"), "{out}");
+        assert!(out.ends_with("\"elapsed\": 300}\nstatus: timeout sample/042-sample-export round=1 security=PASS ux=SKIPPED ui=SKIPPED code=pending\n"), "{out}");
         assert_eq!(said.last().unwrap(), "still waiting on review-code\n");
         assert_eq!(calls, 10);
     }
@@ -1610,6 +1662,113 @@ mod tests {
             });
         assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
         assert_eq!(calls, 0);
+    }
+
+    fn last_line(out: &str) -> &str {
+        out.lines().last().unwrap()
+    }
+
+    #[test]
+    fn status_line_build_finished() {
+        let (home, folder) = home("status-files", "042-sample-export");
+        fs::write(folder.join("build.md"), "## Run 1\n\nRouting: synthetic\n").unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        assert_eq!(
+            last_line(&watch(&home, &["build.md"], &io).unwrap()),
+            "status: files sample/042-sample-export build.md=ok"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn status_line_round_finished() {
+        let (out, _, _) =
+            round_wait_code("status-round", "paseo", "7080", "agt_code", &|_, folder| {
+                fs::write(folder.join("review-code.md"), "VERDICT: CHANGES\n").unwrap();
+                json!([{"id": "agt_code", "status": "running"}])
+            });
+        assert_eq!(
+            last_line(&out),
+            "status: round sample/042-sample-export round=1 security=PASS ux=SKIPPED ui=SKIPPED code=CHANGES"
+        );
+    }
+
+    #[test]
+    fn status_line_reviewer_stopped() {
+        let (out, _, _) = round_wait_code(
+            "status-gone",
+            "paseo",
+            "7080",
+            "agt_code",
+            &|_, _| json!([{"id": "agt_code", "status": "idle"}]),
+        );
+        assert_eq!(
+            last_line(&out),
+            "status: gone sample/042-sample-export round=1 security=PASS ux=SKIPPED ui=SKIPPED code=gone"
+        );
+    }
+
+    #[test]
+    fn status_line_deadline_passed() {
+        let (home, _) = home("status-timeout", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        assert_eq!(
+            last_line(&watch(&home, &["build.md"], &io).unwrap()),
+            "status: timeout sample/042-sample-export build.md=pending"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn status_line_builder_stopped() {
+        let (home, folder) = home("status-agent", "042-sample-export");
+        crate::commands::build_scaffold::scaffold(&folder).unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        let paseo = || Some(json!([{"id": "a1b2c3", "status": "idle"}]));
+        let out = watch_paseo(&home, &["build.md", "--agent", "a1b2c3"], &io, &paseo).unwrap();
+        assert_eq!(
+            last_line(&out),
+            "status: agent sample/042-sample-export build.md=pending agent=idle"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn status_line_pr_ready() {
+        assert_eq!(
+            status_line("pr", "sample/042-sample-export", &[("pr", "merge")]),
+            "status: pr sample/042-sample-export pr=merge\n"
+        );
+    }
+
+    #[test]
+    fn file_state_table() {
+        let rows = [
+            ("build.md", None, "pending"),
+            ("build.md", Some(""), "pending"),
+            ("build.md", Some("VERDICT: PASS"), "ok"),
+            ("decision.md", Some("Looks good"), "malformed"),
+            ("decision.md", Some("ESCALATE"), "ESCALATE"),
+            ("decision.md", Some("CLOSED: superseded"), "CLOSED"),
+            ("round-1/review-ux.md", Some("VERDICT: SKIPPED"), "SKIPPED"),
+            ("round-1/review-ux.html", Some("<!doctype html>"), "ok"),
+        ];
+        for (artifact, line, state) in rows {
+            assert_eq!(file_state(artifact, line), state, "{artifact} {line:?}");
+        }
     }
 
     #[cfg(unix)]
