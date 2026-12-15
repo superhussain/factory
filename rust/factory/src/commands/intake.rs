@@ -6739,6 +6739,46 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn approve_press_rereads_the_decision_after_the_lock_wait() {
+        use crate::shared::http::tests::{home_for, serve_hooked};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let got_board = Arc::new(AtomicBool::new(false));
+        let hook_got = got_board.clone();
+        let (origin, _) = serve_hooked(
+            vec![(
+                200,
+                "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n",
+                vec![("ETag", "\"e\"")],
+            )],
+            move |_| hook_got.store(true, Ordering::SeqCst),
+        );
+        let home = home_for("approve-lock-wait", &origin);
+        let job = home.join("jobs/sample/042-sample-export");
+        std::fs::create_dir_all(&job).unwrap();
+        let held = job_lock(&home, "sample", "042-sample-export")
+            .unwrap()
+            .unwrap();
+        let press_home = home.clone();
+        let press = std::thread::spawn(move || {
+            control_approve(&press_home, "042-sample-export", ApproveVia::Press)
+        });
+        while !got_board.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        write_atomic(&job.join("decision.md"), b"ESCALATE: needs a person\n").unwrap();
+        drop(held);
+        let out = press.join().unwrap().unwrap_err();
+        assert_eq!(out.code, 2);
+        assert_eq!(
+            read_text(&job.join("decision.md")).unwrap(),
+            "ESCALATE: needs a person\n"
+        );
+    }
+
     #[test]
     fn approve_decision_text_reads_as_a_person_decision() {
         let text = approve_decision_text("Approve 042-sample-export, CI gates the merge.", "");
