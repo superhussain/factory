@@ -15,6 +15,8 @@ can't be opened, leave the job at `needs-human` with the reason. A job held at t
 With `--session <tag>`, `factory pickup` started this session for the dashboard's
 Approve as is press. Run `hold` with the tag, then run
 `factory control <job-id> approve` with no flag before any other step. It refuses
-unless `resolve.action` is `approve`; report a refusal and stop. On success it has
-cleared `resolve` and written `decision.md`, so push and ship as above. When there is
+unless `resolve.action` is `approve`; report a refusal and stop. It writes
+`decision.md` before it clears `resolve`. If it fails, resolve stays on the board and
+pickup relaunches the session, so report the error and stop. On success, push and ship
+as above. When there is
 nothing to ship, keep the job at `needs-human` and patch the reason as its `note`.

@@ -1508,6 +1508,54 @@
       "exit": 0
     },
     {
+      "id": "intake/control-approve-press-keeps-the-press-when-decision-fails",
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
+      "home": "intake-approve-unwritable",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 1
+    },
+    {
+      "id": "intake/control-approve-press-undoes-the-decision-on-refusal",
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          [
+            200,
+            "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+          ],
+          [
+            200,
+            "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"},\"paused\":{\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+          ]
+        ],
+        "PUT /api/board": [[412, ""]]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/control-approve-press-keeps-the-decision-when-the-put-fails",
+      "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
+      "home": "intake-approve",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n"
+        ],
+        "PUT /api/board": [500, ""]
+      },
+      "exit": 5
+    },
+    {
       "id": "intake/control-approve-press-refuses-without-a-press",
       "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
       "home": "intake-approve",
