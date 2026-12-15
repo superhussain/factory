@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::pipeline::decision_verdict;
-use crate::commands::sync::{push_target, sync_problems, sync_state};
+use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
     answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
     read_board, snoozed, ANSWERED_NOTE,
@@ -5502,7 +5502,7 @@ fn undo_decision(file: &Path, prior: Option<&str>) -> Res<()> {
     .map_err(|e| fail(os_error(&e, Some(file)), 1))
 }
 
-/// The refusal, plus the undo failure when decision.md could not be put back.
+/// The error, plus the undo failure when decision.md could not be put back.
 fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -> Exit {
     let Some((written, prior)) = wrote else {
         return refusal;
@@ -5511,7 +5511,7 @@ fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -
         Ok(()) => refusal,
         Err(undo) => Exit {
             stderr: format!(
-                "{}decision.md could not be put back after the refusal and may still say APPROVE: {}",
+                "{}decision.md could not be put back after the failure and may still say APPROVE: {}",
                 refusal.stderr, undo.stderr
             ),
             ..refusal
@@ -5521,18 +5521,23 @@ fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -
 
 /// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
 /// A press writes the file before it clears `resolve`, so a failed write keeps the press on the board.
+/// Any later failure puts the file back, under the job's sync lock, so the daemon never uploads it.
 fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
     let mut wrote: Option<(PathBuf, Option<String>)> = None;
+    let mut lock = None;
     let mut result = "unchanged";
-    let (file, earlier) = cas(home, "/api/board", |text| {
-        let (mut data, file, earlier, pressed) = match approve_checks(home, text, job_id, &via) {
-            Ok(checked) => checked,
-            Err(refusal) => {
-                return Err(refuse_after_write(wrote.take(), refusal));
-            }
-        };
+    let checked = cas(home, "/api/board", |text| {
+        let (mut data, mut file, mut earlier, pressed) = approve_checks(home, text, job_id, &via)?;
         if !matches!(via, ApproveVia::Press) {
             return Ok((None, (file, earlier)));
+        }
+        if lock.is_none() && !person_approved(&earlier) {
+            let slug = get_str(find_job(&mut data, job_id).unwrap(), "project")
+                .unwrap()
+                .to_string();
+            lock = job_lock(home, &slug, job_id)?;
+            // A pull may have changed the file while the lock was held elsewhere.
+            (file, earlier) = approve_target(home, &slug, job_id)?;
         }
         if wrote.is_none() && !person_approved(&earlier) {
             let prior = read_text(&file).ok();
@@ -5550,7 +5555,10 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
         find_job(&mut data, job_id).unwrap()["updated"] = Value::from(stamp.clone());
         data["updated"] = Value::from(stamp);
         Ok((Some(dump_board(&data)), (file, earlier)))
-    })?;
+    })
+    .map_err(|e| refuse_after_write(wrote.take(), e));
+    drop(lock);
+    let (file, earlier) = checked?;
     if let ApproveVia::Chat(quote) = &via {
         if !person_approved(&earlier) {
             let text = approve_decision_text(quote.as_deref().unwrap(), &earlier);
@@ -6691,6 +6699,88 @@ mod tests {
         assert!(out.stderr.starts_with(&refusal().stderr));
         assert!(out.stderr.contains("may still say APPROVE: [Errno 2]"));
         assert_eq!(refuse_after_write(None, refusal()).stderr, refusal().stderr);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn approve_press_undoes_the_decision_when_the_put_fails() {
+        use crate::shared::http::tests::{home_for, serve_hooked};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, OnceLock};
+        let folder: Arc<OnceLock<PathBuf>> = Arc::default();
+        let held = Arc::new(AtomicBool::new(false));
+        let (hook_folder, hook_held) = (folder.clone(), held.clone());
+        let (origin, _) = serve_hooked(
+            vec![
+                (
+                    200,
+                    "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n",
+                    vec![("ETag", "\"e\"")],
+                ),
+                (500, "", vec![]),
+            ],
+            move |index| {
+                if index == 1 {
+                    let folder = hook_folder.get().unwrap();
+                    let written = read_text(&folder.join("decision.md"))
+                        .is_ok_and(|t| t.starts_with("APPROVE"));
+                    let locked = std::fs::File::open(folder).unwrap().try_lock().is_err();
+                    hook_held.store(written && locked, Ordering::SeqCst);
+                }
+            },
+        );
+        let home = home_for("approve-put-fails", &origin);
+        let job = home.join("jobs/sample/042-sample-export");
+        std::fs::create_dir_all(&job).unwrap();
+        folder.set(job.clone()).unwrap();
+        write_atomic(&job.join("decision.md"), b"CHANGES\nfix the export\n").unwrap();
+        let out = control_approve(&home, "042-sample-export", ApproveVia::Press).unwrap_err();
+        assert_eq!(out.code, 5);
+        assert!(held.load(Ordering::SeqCst));
+        assert_eq!(
+            read_text(&job.join("decision.md")).unwrap(),
+            "CHANGES\nfix the export\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn approve_press_rereads_the_decision_after_the_lock_wait() {
+        use crate::shared::http::tests::{home_for, serve_hooked};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let got_board = Arc::new(AtomicBool::new(false));
+        let hook_got = got_board.clone();
+        let (origin, _) = serve_hooked(
+            vec![(
+                200,
+                "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n",
+                vec![("ETag", "\"e\"")],
+            )],
+            move |_| hook_got.store(true, Ordering::SeqCst),
+        );
+        let home = home_for("approve-lock-wait", &origin);
+        let job = home.join("jobs/sample/042-sample-export");
+        std::fs::create_dir_all(&job).unwrap();
+        let held = job_lock(&home, "sample", "042-sample-export")
+            .unwrap()
+            .unwrap();
+        let press_home = home.clone();
+        let press = std::thread::spawn(move || {
+            control_approve(&press_home, "042-sample-export", ApproveVia::Press)
+        });
+        while !got_board.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        write_atomic(&job.join("decision.md"), b"ESCALATE: needs a person\n").unwrap();
+        drop(held);
+        let out = press.join().unwrap().unwrap_err();
+        assert_eq!(out.code, 2);
+        assert_eq!(
+            read_text(&job.join("decision.md")).unwrap(),
+            "ESCALATE: needs a person\n"
+        );
     }
 
     #[test]
