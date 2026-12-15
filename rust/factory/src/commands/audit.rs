@@ -131,7 +131,7 @@ static AUDIT_SHELL_INPUT: Pattern =
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
 /// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
 const AUDIT_TEXT_READERS: &[&str] = &["cat", "tee", "python", "python3", "node", "perl", "ruby"];
-const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "Write"];
+const AUDIT_FILE_TOOLS: &[&str] = &["Read", "Edit", "MultiEdit", "Write"];
 const AUDIT_MAX_BYTES: usize = 1 << 20;
 const AUDIT_WRITE_ONLY: &str = "audit rows are written only by the host's bound service token";
 /// The target of the row a push adds when a flag pattern could not finish reading the transcripts.
@@ -400,6 +400,7 @@ fn audit_target_raw(name: &str, inp: &Map<String, Value>) -> String {
     match name {
         "Bash" => text("command").into(),
         _ if AUDIT_FILE_TOOLS.contains(&name) => text("file_path").into(),
+        "NotebookEdit" => text("notebook_path").into(),
         "Grep" | "Glob" => {
             let path = text("path");
             let tail = if path.is_empty() {
@@ -569,7 +570,7 @@ fn audit_flags(
     }
     let written = match name {
         "Bash" => stripped.as_deref(),
-        "Edit" | "Write" => Some(raw),
+        "Edit" | "MultiEdit" | "NotebookEdit" | "Write" => Some(raw),
         _ => None,
     };
     if let Some(p) = written {
@@ -3892,6 +3893,30 @@ mod tests {
         assert_eq!(
             bash(
                 "printf '{}' > ~/.config/huss-skills/factory/prebuild.json",
+                false,
+                true
+            ),
+            want
+        );
+    }
+
+    #[test]
+    fn prebuild_config_flag_marks_multiedit_and_notebookedit() {
+        let p = "/home/u/.config/huss-skills/factory/prebuild.json";
+        let want = (vec!["prebuild-config"], "low", None);
+        assert_eq!(
+            triage(
+                "MultiEdit",
+                json!({"file_path": p, "edits": [{"old_string": "a", "new_string": "b"}]}),
+                false,
+                true
+            ),
+            want
+        );
+        assert_eq!(
+            triage(
+                "NotebookEdit",
+                json!({"notebook_path": p, "new_source": "x"}),
                 false,
                 true
             ),

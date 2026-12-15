@@ -5502,6 +5502,23 @@ fn undo_decision(file: &Path, prior: Option<&str>) -> Res<()> {
     .map_err(|e| fail(os_error(&e, Some(file)), 1))
 }
 
+/// The refusal, plus the undo failure when decision.md could not be put back.
+fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -> Exit {
+    let Some((written, prior)) = wrote else {
+        return refusal;
+    };
+    match undo_decision(&written, prior.as_deref()) {
+        Ok(()) => refusal,
+        Err(undo) => Exit {
+            stderr: format!(
+                "{}decision.md could not be put back after the refusal and may still say APPROVE: {}",
+                refusal.stderr, undo.stderr
+            ),
+            ..refusal
+        },
+    }
+}
+
 /// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
 /// A press writes the file before it clears `resolve`, so a failed write keeps the press on the board.
 fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
@@ -5511,10 +5528,7 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
         let (mut data, file, earlier, pressed) = match approve_checks(home, text, job_id, &via) {
             Ok(checked) => checked,
             Err(refusal) => {
-                if let Some((written, prior)) = wrote.take() {
-                    undo_decision(&written, prior.as_deref())?;
-                }
-                return Err(refusal);
+                return Err(refuse_after_write(wrote.take(), refusal));
             }
         };
         if !matches!(via, ApproveVia::Press) {
@@ -6661,6 +6675,22 @@ mod tests {
         assert_eq!(read_text(&file).unwrap(), "REVISE\n");
         undo_decision(&file, None).unwrap();
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn refuse_after_write_names_both_failures() {
+        let refusal = || {
+            fail(
+                "042-sample-export cannot be approved: it is paused. Nothing was written.",
+                2,
+            )
+        };
+        let missing = temp_dir("refuse-after-write").join("decision.md");
+        let out = refuse_after_write(Some((missing, None)), refusal());
+        assert_eq!(out.code, 2);
+        assert!(out.stderr.starts_with(&refusal().stderr));
+        assert!(out.stderr.contains("may still say APPROVE: [Errno 2]"));
+        assert_eq!(refuse_after_write(None, refusal()).stderr, refusal().stderr);
     }
 
     #[test]

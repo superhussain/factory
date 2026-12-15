@@ -501,6 +501,15 @@ fn copy_local_file(checkout: &Path, wt: &Path, f: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The open error, or None when a final link made the open fail.
+fn link_refused(e: io::Error) -> Option<io::Error> {
+    #[cfg(unix)]
+    if e.raw_os_error() == Some(crate::shared::fs::ELOOP) {
+        return None;
+    }
+    Some(e)
+}
+
 /// src opened for reading without following a final link. Err(None) when it is not the file checked describes.
 fn open_source(src: &Path, checked: &fs::Metadata) -> Result<fs::File, Option<io::Error>> {
     let mut open = OpenOptions::new();
@@ -509,7 +518,7 @@ fn open_source(src: &Path, checked: &fs::Metadata) -> Result<fs::File, Option<io
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, crate::shared::fs::O_NOFOLLOW);
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::custom_flags(&mut open, 0x0020_0000);
-    let file = open.open(src).map_err(Some)?;
+    let file = open.open(src).map_err(link_refused)?;
     let opened = file.metadata().map_err(Some)?;
     #[cfg(unix)]
     let same = {
@@ -2414,7 +2423,7 @@ mod tests {
         let meta = fs::symlink_metadata(dir.join("a.yml")).unwrap();
         assert!(matches!(
             open_source(&dir.join("link.yml"), &meta),
-            Err(Some(_))
+            Err(None)
         ));
         fs::remove_dir_all(dir).unwrap();
     }
