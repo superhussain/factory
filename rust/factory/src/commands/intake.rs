@@ -6693,6 +6693,48 @@ mod tests {
         assert_eq!(refuse_after_write(None, refusal()).stderr, refusal().stderr);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn approve_press_undoes_the_decision_when_the_put_fails() {
+        use crate::shared::http::tests::{home_for, serve_hooked};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, OnceLock};
+        let folder: Arc<OnceLock<PathBuf>> = Arc::default();
+        let held = Arc::new(AtomicBool::new(false));
+        let (hook_folder, hook_held) = (folder.clone(), held.clone());
+        let (origin, _) = serve_hooked(
+            vec![
+                (
+                    200,
+                    "{\"updated\":\"\",\"jobs\":[{\"id\":\"042-sample-export\",\"project\":\"sample\",\"stage\":\"needs-human\",\"note\":\"approval requested on the dashboard\",\"needs\":\"approve it\",\"resolve\":{\"action\":\"approve\",\"at\":\"2026-11-01T00:00:00Z\"}}],\"autonomy\":{\"paused\":false,\"projects\":[\"sample\"],\"self\":[]}}\n",
+                    vec![("ETag", "\"e\"")],
+                ),
+                (500, "", vec![]),
+            ],
+            move |index| {
+                if index == 1 {
+                    let folder = hook_folder.get().unwrap();
+                    let written = read_text(&folder.join("decision.md"))
+                        .is_ok_and(|t| t.starts_with("APPROVE"));
+                    let locked = std::fs::File::open(folder).unwrap().try_lock().is_err();
+                    hook_held.store(written && locked, Ordering::SeqCst);
+                }
+            },
+        );
+        let home = home_for("approve-put-fails", &origin);
+        let job = home.join("jobs/sample/042-sample-export");
+        std::fs::create_dir_all(&job).unwrap();
+        folder.set(job.clone()).unwrap();
+        write_atomic(&job.join("decision.md"), b"CHANGES\nfix the export\n").unwrap();
+        let out = control_approve(&home, "042-sample-export", ApproveVia::Press).unwrap_err();
+        assert_eq!(out.code, 5);
+        assert!(held.load(Ordering::SeqCst));
+        assert_eq!(
+            read_text(&job.join("decision.md")).unwrap(),
+            "CHANGES\nfix the export\n"
+        );
+    }
+
     #[test]
     fn approve_decision_text_reads_as_a_person_decision() {
         let text = approve_decision_text("Approve 042-sample-export, CI gates the merge.", "");
