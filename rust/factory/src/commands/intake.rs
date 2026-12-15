@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
 use crate::commands::pipeline::decision_verdict;
-use crate::commands::sync::{push_target, sync_problems, sync_state};
+use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
     answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
     read_board, snoozed, ANSWERED_NOTE,
@@ -5502,7 +5502,7 @@ fn undo_decision(file: &Path, prior: Option<&str>) -> Res<()> {
     .map_err(|e| fail(os_error(&e, Some(file)), 1))
 }
 
-/// The refusal, plus the undo failure when decision.md could not be put back.
+/// The error, plus the undo failure when decision.md could not be put back.
 fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -> Exit {
     let Some((written, prior)) = wrote else {
         return refusal;
@@ -5511,7 +5511,7 @@ fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -
         Ok(()) => refusal,
         Err(undo) => Exit {
             stderr: format!(
-                "{}decision.md could not be put back after the refusal and may still say APPROVE: {}",
+                "{}decision.md could not be put back after the failure and may still say APPROVE: {}",
                 refusal.stderr, undo.stderr
             ),
             ..refusal
@@ -5521,20 +5521,21 @@ fn refuse_after_write(wrote: Option<(PathBuf, Option<String>)>, refusal: Exit) -
 
 /// Write a job's decision.md as an APPROVE by a person, from their chat message or dashboard press.
 /// A press writes the file before it clears `resolve`, so a failed write keeps the press on the board.
+/// Any later failure puts the file back, under the job's sync lock, so the daemon never uploads it.
 fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
     let mut wrote: Option<(PathBuf, Option<String>)> = None;
+    let mut lock = None;
     let mut result = "unchanged";
-    let (file, earlier) = cas(home, "/api/board", |text| {
-        let (mut data, file, earlier, pressed) = match approve_checks(home, text, job_id, &via) {
-            Ok(checked) => checked,
-            Err(refusal) => {
-                return Err(refuse_after_write(wrote.take(), refusal));
-            }
-        };
+    let checked = cas(home, "/api/board", |text| {
+        let (mut data, file, earlier, pressed) = approve_checks(home, text, job_id, &via)?;
         if !matches!(via, ApproveVia::Press) {
             return Ok((None, (file, earlier)));
         }
         if wrote.is_none() && !person_approved(&earlier) {
+            let slug = get_str(find_job(&mut data, job_id).unwrap(), "project")
+                .unwrap()
+                .to_string();
+            lock = job_lock(home, &slug, job_id)?;
             let prior = read_text(&file).ok();
             let text = approve_press_text(&pressed, &earlier);
             write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
@@ -5550,7 +5551,10 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
         find_job(&mut data, job_id).unwrap()["updated"] = Value::from(stamp.clone());
         data["updated"] = Value::from(stamp);
         Ok((Some(dump_board(&data)), (file, earlier)))
-    })?;
+    })
+    .map_err(|e| refuse_after_write(wrote.take(), e));
+    drop(lock);
+    let (file, earlier) = checked?;
     if let ApproveVia::Chat(quote) = &via {
         if !person_approved(&earlier) {
             let text = approve_decision_text(quote.as_deref().unwrap(), &earlier);
