@@ -227,12 +227,12 @@ patch exits non-zero, or when you need a field's meaning.
 | A test run or other command | the Bash tool's `run_in_background` |
 
 Run each once in the background, with the Bash tool timeout at 7200000 ms, and act on
-its completion notification. `watch` and `round-wait` end with one `status:` line when
-the stage settles or 7080 seconds pass. Then run `tail -n 3 <output file>` once, in the
-same Bash call that reads the next file you need. Never read the whole file or use
-`tail -n 1`. A failed run shows its error there. Both hold the
-claim first and every 600 seconds; with no session tag, `watch` only reads. In pickup
-sessions, `poll-nudge` adds a reminder on a reread or a `TaskOutput` call.
+its completion. `watch` and `round-wait` end with one `status:` line when the stage
+settles or 7080 seconds pass. Then run `tail -n 3 <output file>` once, in the same Bash
+call that reads the next file you need. Never read the whole file or use `tail -n 1`. A
+failed run shows its error there. Both hold the claim first and every 600 seconds, but
+`watch` only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a
+reread.
 
 ## Rules
 
@@ -284,15 +284,15 @@ sessions, `poll-nudge` adds a reminder on a reread or a `TaskOutput` call.
   second while one runs. For a Paseo worker, add `--agent <agent-id>`, the id
   `agent record` took, so the watch also ends with `status: agent` once that worker
   stops. Then read its file, and resume or redispatch it when the file is missing. Never
-  loop on `paseo ls`. `status: files` means every file has a valid first line and
-  `build.md`'s latest run section is filled in. On `status: timeout`, start it again. On
-  `status: malformed`, resume the agent whose file kept an invalid first line for two
-  checks. With no background commands, run the watch in the foreground with
-  `--timeout 540` and the Bash tool timeout at 600000 ms. Only when a notification
-  arrived without a valid file, run `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once,
-  with the Bash tool timeout at 600000 ms. Pass `--hold` to refresh this session's claim
-  first. Never poll for job files with `until` or `while` loops, `sleep`, file mtimes,
-  quiet windows, Monitor or a task's output file.
+  loop on `paseo ls`. `status: files` means every first line is valid and `build.md`'s
+  latest run section is filled in. On `status: timeout`, start it again. On
+  `status: malformed`, resume the agent whose file kept an invalid first line. With no
+  background commands, run the watch in the foreground with `--timeout 540` and the Bash
+  tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
+  `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
+  600000 ms. Pass `--hold` to refresh this session's claim first, so a re-run during a
+  long build needs no separate `hold`. Never poll for job files with `until` or `while`
+  loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
   report, not the end of the run. While any agent or background command still
   runs, wait for it. The run ends only at a real
@@ -314,9 +314,10 @@ sessions, `poll-nudge` adds a reminder on a reread or a `TaskOutput` call.
   `wait` print those first lines. Never copy a review file or write a reviewer verdict
   with `board`. `carry` keeps an unchanged PASS. Start
   `"$RUNTIME" round-wait "$SLUG/<id>" <N>` once per round, with the Bash tool's
-  `run_in_background`, as loop step 4 says. Never start a second `round-wait` for a round while one runs. On
-  `gone`, a Paseo reviewer stopped without a verdict. Redispatch each reviewer marked
-  `gone` with a fresh `prompt` and `agent record`, then rerun `round-wait`.
+  `run_in_background`, as loop step 4 says. Never start a second `round-wait` for a
+  round while one runs. On `gone`, a Paseo reviewer stopped without a verdict.
+  Redispatch each `gone` reviewer with a fresh `prompt` and `agent record`, then rerun
+  `round-wait`.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
