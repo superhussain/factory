@@ -5527,7 +5527,7 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
     let mut lock = None;
     let mut result = "unchanged";
     let checked = cas(home, "/api/board", |text| {
-        let (mut data, file, earlier, pressed) = approve_checks(home, text, job_id, &via)?;
+        let (mut data, mut file, mut earlier, pressed) = approve_checks(home, text, job_id, &via)?;
         if !matches!(via, ApproveVia::Press) {
             return Ok((None, (file, earlier)));
         }
@@ -5536,6 +5536,10 @@ fn control_approve(home: &Path, job_id: &str, via: ApproveVia) -> Res<()> {
                 .unwrap()
                 .to_string();
             lock = job_lock(home, &slug, job_id)?;
+            // A pull may have changed the file while the lock was held elsewhere.
+            (file, earlier) = approve_target(home, &slug, job_id)?;
+        }
+        if wrote.is_none() && !person_approved(&earlier) {
             let prior = read_text(&file).ok();
             let text = approve_press_text(&pressed, &earlier);
             write_atomic(&file, text.as_bytes()).map_err(|e| fail(os_error(&e, Some(&file)), 1))?;
