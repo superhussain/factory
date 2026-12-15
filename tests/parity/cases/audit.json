@@ -195,6 +195,14 @@
       "home": "audit-bad-device",
       "stubs": {},
       "exit": 2
+    },
+    {
+      "id": "audit/prebuild-config",
+      "from": "rust/factory/src/commands/audit.rs::tests::prebuild_config_flag_marks_writes",
+      "argv": ["--home", "{home}", "audit", "1023-edit-config"],
+      "home": "audit-prebuild",
+      "stubs": {},
+      "exit": 0
     }
   ]
 }
