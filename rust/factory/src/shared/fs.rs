@@ -372,6 +372,12 @@ pub const O_NOFOLLOW: i32 = 0o400000;
 #[cfg(target_os = "macos")]
 pub const O_NOFOLLOW: i32 = 0x100;
 
+/// errno for a symlink met under O_NOFOLLOW.
+#[cfg(target_os = "linux")]
+pub const ELOOP: i32 = 40;
+#[cfg(target_os = "macos")]
+pub const ELOOP: i32 = 62;
+
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
 const O_DIRECTORY_NOFOLLOW: i32 = 0o40000 | O_NOFOLLOW;
 #[cfg(all(

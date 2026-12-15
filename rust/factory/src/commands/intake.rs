@@ -6689,9 +6689,7 @@ mod tests {
         let out = refuse_after_write(Some((missing, None)), refusal());
         assert_eq!(out.code, 2);
         assert!(out.stderr.starts_with(&refusal().stderr));
-        assert!(out
-            .stderr
-            .contains("may still say APPROVE: [Errno 2]"));
+        assert!(out.stderr.contains("may still say APPROVE: [Errno 2]"));
         assert_eq!(refuse_after_write(None, refusal()).stderr, refusal().stderr);
     }
 
