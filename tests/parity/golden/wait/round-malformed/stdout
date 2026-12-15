@@ -3,3 +3,4 @@ elapsed 0s
 pulled 0 files
 review-code: PASS at 0s
 {"event": "malformed", "round": 1, "verdicts": {"security": "pending", "ux": "pending", "ui": "pending", "code": "PASS"}, "files": {"round-1/review-security.md": null, "round-1/review-ux.md": "Working on it", "round-1/review-ui.md": null, "round-1/review-code.md": "VERDICT: PASS"}, "elapsed": {n}}
+status: malformed sample/051-partial round=1 security=pending ux=malformed ui=pending code=PASS

@@ -221,14 +221,18 @@ patch exits non-zero, or when you need a field's meaning.
 | Waiting on | Command |
 | --- | --- |
 | A job file | `watch "$SLUG/<id>" <artifact>...` |
-| A Paseo worker | `watch "$SLUG/<id>" <artifact>... --agent <agent-id>` |
+| A Paseo worker | the same, plus `--agent <agent-id>` |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
-| A test run or other command | the Bash tool's `run_in_background`, then its completion notification |
+| A test run or other command | the Bash tool's `run_in_background` |
 
-Run each once in the background, with the Bash tool timeout at 7200000 ms, and act
-on its completion. In pickup sessions, `poll-nudge` adds a reminder when a session
-rereads a task's output or calls TaskOutput.
+Run each once in the background, with the Bash tool timeout at 7200000 ms, and act on
+its completion. `watch` and `round-wait` end with one `status:` line when the stage
+settles or 7080 seconds pass. Then run `tail -n 3 <output file>` once, in the same Bash
+call that reads the next file you need. Never read the whole file or use `tail -n 1`. A
+failed run shows its error there. Both hold the claim first and every 600 seconds, but
+`watch` only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a
+reread.
 
 ## Rules
 
@@ -273,26 +277,22 @@ rereads a task's output or calls TaskOutput.
   (spec 800, build run section 300, review 400, decision 200) with short bullets or
   headings, not long paragraphs, and link overflow detail to a
   `<file>-evidence.md` beside it instead of dropping it.
-- Run the agents in the background and act on each completion notification. Then
-  read the agent's file. While an agent runs and nothing else can move, start
-  `"$RUNTIME" watch "$SLUG/<id>" <artifact>... --timeout 7080` once, with the Bash
-  tool's `run_in_background` and its timeout at 7200000 ms. Run one watch per
-  stage, never a second while one runs. For a Paseo worker, add `--agent <agent-id>`,
-  the id `agent record` took, so the watch also ends with `"event": "agent"` once
-  that worker stops. Then read its file, and resume or redispatch it when the file
-  is missing. Never loop on `paseo ls`. With a session tag it holds the claim first and every 600 seconds;
-  without one it only reads. It prints one JSON line when every file has a
-  valid first line, after its `--timeout` with `"event": "timeout"`, or with
-  `"event": "malformed"` once a file keeps an invalid first line for two checks;
-  then resume that file's agent to fix it. On a timeout, start it
-  again. With no background commands, run the watch in the foreground with no
-  `--timeout` and the Bash tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
+- Run the agents in the background and act on each completion notification. Then read the
+  agent's file. While an agent runs and nothing else can move, start
+  `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash tool's
+  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage, never a
+  second while one runs. For a Paseo worker, add `--agent <agent-id>`, the id
+  `agent record` took, so the watch also ends with `status: agent` once that worker
+  stops. Then read its file, and resume or redispatch it when the file is missing. Never
+  loop on `paseo ls`. `status: files` means every first line is valid and `build.md`'s
+  latest run section is filled in. On `status: timeout`, start it again. On
+  `status: malformed`, resume the agent whose file kept an invalid first line. With no
+  background commands, run the watch in the foreground with `--timeout 540` and the Bash
+  tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
-  600000 ms. Pass `--hold` to refresh
-  this session's claim first, so a re-run during a long build needs no separate
-  `hold`. Never poll for job files
-  with `until` or `while` loops, `sleep`, file mtimes, quiet windows, Monitor or a
-  task's output file.
+  600000 ms. Pass `--hold` to refresh this session's claim first, so a re-run during a
+  long build needs no separate `hold`. Never poll for job files with `until` or `while`
+  loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
   report, not the end of the run. While any agent or background command still
   runs, wait for it. The run ends only at a real
@@ -300,28 +300,24 @@ rereads a task's output or calls TaskOutput.
   `pr-open` for a person, nothing can move without the user, or the session
   rotated at a batch boundary as
   [session rotation](references/execution.md#session-rotation) says.
-- Never start a command with `sleep`. The harness denies it.
-  Wait for a PR with `watch "$SLUG/<id>" --pr`, never a
-  loop over `gh` or `pr-state`. Read a background task's output once, after its
-  completion notification. Never call `TaskOutput`, tail its output file or loop on
-  `date` while it runs.
-- Run any command that loops over several jobs, or blocks on CI or a merge, with the
-  Bash tool's `run_in_background`. Set its timeout to a deadline you state in the same
-  message, at most 7200000 ms, and act on its completion notification, so the person
-  can still message you.
-- WAIT FOR ALL: a round is done only when its four `review-*.md` files exist.
-  Never resume the builder mid-round. Verdicts sit on each file's first line:
-  reviewers write `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes
-  `VERDICT: SKIPPED` for ux and ui, and the approver writes `APPROVE`,
-  `ESCALATE`, or `CHANGES`. `watch` and `wait` print those first lines.
-  Never copy a review file or write a reviewer verdict with `board`. `carry`
-  keeps an unchanged PASS. Start
-  `"$RUNTIME" round-wait "$SLUG/<id>" <N> --timeout 7080` once per round, with the
-  Bash tool's `run_in_background`, as loop step 4 says. It holds the claim first and
-  every 600 seconds. Never start a second `round-wait` for a round while
-  one runs. On `gone`, a Paseo reviewer stopped
-  without a verdict. Redispatch each reviewer `gone` names with a fresh `prompt`
-  and `agent record`, then rerun `round-wait`.
+- Never start a command with `sleep`. The harness denies it. Wait for a PR with
+  `watch "$SLUG/<id>" --pr`, never a loop over `gh` or `pr-state`. Read a background
+  task's output once, after it ends. Never call `TaskOutput`, tail its output file or
+  loop on `date` while it runs.
+- Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash
+  tool's `run_in_background`. Set its timeout to a deadline you state in the same
+  message, at most 7200000 ms, so the person can still message you.
+- WAIT FOR ALL: a round is done only when its four `review-*.md` files exist. Never resume
+  the builder mid-round. Verdicts sit on each file's first line: reviewers write
+  `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes `VERDICT: SKIPPED` for ux
+  and ui, and the approver writes `APPROVE`, `ESCALATE`, or `CHANGES`. `watch` and
+  `wait` print those first lines. Never copy a review file or write a reviewer verdict
+  with `board`. `carry` keeps an unchanged PASS. Start
+  `"$RUNTIME" round-wait "$SLUG/<id>" <N>` once per round, with the Bash tool's
+  `run_in_background`, as loop step 4 says. Never start a second `round-wait` for a
+  round while one runs. On `gone`, a Paseo reviewer stopped without a verdict.
+  Redispatch each `gone` reviewer with a fresh `prompt` and `agent record`, then rerun
+  `round-wait`.
 - Max `$PIPELINE.review_rounds` review rounds per build cycle (default 2, at most 5). If
   the last allowed round of a cycle still has a CHANGES verdict, the job goes to
   `needs-human` with a note naming the reviewers that still want changes. A `/factory rework` starts a new cycle, so count
