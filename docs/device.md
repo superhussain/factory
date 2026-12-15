@@ -413,6 +413,8 @@ A `gh pr merge` in the main session carries no flag, since the orchestrator merg
 
 `secret-file` skips the body of a `cat` or `tee` heredoc with no pipe after it, so writing about `.env` does not flag. A heredoc fed to a shell or interpreter, and every other line, still flags. That includes output run through `eval`, `-c` or a combined flag such as `-lc`, `<(` or `>(`, a `$(cat <<EOF` used as the command itself, and every body line inside a `$(` that spans lines, a delimiter with quotes inside it such as `E"OF"`, and lines an unquoted heredoc expands with `$(` or a backtick. A body written to a file and run later, such as `cat > s.sh <<EOF` then `bash s.sh`, is beyond a per-call heuristic.
 
+`prebuild-config` flags a Bash call that names `prebuild.json` outside `cat` and `tee` heredoc bodies. Inside those bodies it flags only a `>`, `>>` or `>|` redirect or a `tee` into a path ending `prebuild.json`, so a script written to a file and run later still flags. A body that only reads the file does not.
+
 Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `low`, to each row with a flag, and `auto` to a low row that needs no person. Triage never adds a flag. It reads the run text: the call with `cat`, `tee`, `python`, `python3`, `node`, `perl` and `ruby` heredoc bodies blanked, so a doc-writing heredoc stays low. A body fed to `bash`, `sh`, `zsh` or `ssh` stays in. Quoted text piped into a shell, or passed by a `<<<` herestring, also stays in.
 
 | A Bash row is `high` when | and its run text still matches |
