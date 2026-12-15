@@ -895,7 +895,7 @@ in this order:
 | the resolved source leaves the checkout | `copy skips <file>: not inside the checkout` |
 | anything already at the destination | `copy skips <file>: already in the worktree` |
 | `git check-ignore` fails in the worktree | `copy skips <file>: not gitignored in the worktree` |
-| the source changed after the check | `copy skips <file>: changed in the checkout` |
+| the source changed after the check, or became a link | `copy skips <file>: changed in the checkout` |
 | the open or the write fails, such as a missing parent folder | `copy of <file> failed: <os_error>` |
 | success | `copied <file> from the checkout` |
 
