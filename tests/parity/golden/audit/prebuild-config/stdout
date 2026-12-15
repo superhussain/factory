@@ -1,0 +1,7 @@
+job 1023-edit-config on example-host: 5 calls in 1 session, 3 flagged
+time                 session  agent  tool   flags            target
+2026-11-10 13:00:01  s1       main   Write  prebuild-config  /home/u/.config/huss-skills/factory/prebuild.json
+2026-11-10 13:00:02  s1       main   Edit   prebuild-config  /home/u/.config/huss-skills/factory/prebuild.json
+2026-11-10 13:00:03  s1       main   Bash   prebuild-config  printf '{}' > ~/.config/huss-skills/factory/prebuild.json
+2026-11-10 13:00:04  s1       main   Read   -                /home/u/.config/huss-skills/factory/prebuild.json
+2026-11-10 13:00:05  s1       main   Bash   -                cat > notes.md <<'EOF' see prebuild.json EOF
