@@ -1542,7 +1542,7 @@
       "exit": 2
     },
     {
-      "id": "intake/control-approve-press-keeps-the-decision-when-the-put-fails",
+      "id": "intake/control-approve-press-undoes-the-decision-when-the-put-fails",
       "argv": ["--home", "{home}", "control", "042-sample-export", "approve"],
       "home": "intake-approve",
       "stubs": {},
