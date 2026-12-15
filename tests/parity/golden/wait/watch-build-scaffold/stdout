@@ -1,1 +1,2 @@
-{"event": "files", "files": {"build.md": "## Run 1"}, "pr": null, "elapsed": {n}}
+{"event": "timeout", "files": {"build.md": ""}, "pr": null, "elapsed": {n}}
+status: timeout sample/042-sample-export build.md=pending

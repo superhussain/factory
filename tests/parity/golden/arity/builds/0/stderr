@@ -74,7 +74,7 @@ usage:
                                             dev_ports port and scaffolds build.md's next run section
   factory wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]
                                             print each finished job file's first line, checking once a
-                                            second for up to S seconds (default 60); exit 3 while one is
+                                            second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim
   factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]
@@ -82,12 +82,17 @@ usage:
                                             line, one keeps an invalid first line, --pr's next leaves
                                             wait, --agent's Paseo agent on this host goes idle, errors
                                             or closes with no background work left, or leaves paseo ls,
-                                            or S seconds pass (default 540, max 7080); runs hold first
-                                            and every 600 seconds when a session tag is set
+                                            or S seconds pass (default 7080, max 7080); build.md counts
+                                            once its latest run section is filled in; the last line is
+                                            "status: <event> <project-slug>/<job-id>" with one key=value
+                                            per file, then pr= and agent=; runs hold first and every 600
+                                            seconds when a session tag is set
   factory round-wait <project-slug>/<job-id> <round> [--timeout S]
                                             block until all four review files of round N have a verdict
                                             line, write each verdict to the board's rounds entry as it
-                                            lands, print one JSON line (default 540, max 7080 seconds); runs
+                                            lands, print one JSON line, then
+                                            "status: <event> <project-slug>/<job-id> round=N" with one
+                                            key=value per reviewer (default 7080, max 7080 seconds); runs
                                             hold first and every 600 seconds
   factory verdict <project-slug>/<job-id> <round> <reviewer> <verdict>
                                             set one reviewer's verdict in the board's rounds entry, print it

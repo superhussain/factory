@@ -1,1 +1,2 @@
 {"event": "malformed", "files": {"decision.md": "Looks good"}, "pr": null, "elapsed": {n}}
+status: malformed sample/044-malformed decision.md=malformed
