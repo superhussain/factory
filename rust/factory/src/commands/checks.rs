@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::ghpoll::Cached;
+use crate::commands::wait;
 use crate::shared::board::{dump_board, escalated, load_board, patch_job, read_board};
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{PROJECT_SLUG, SLUG};
@@ -27,7 +28,8 @@ use crate::shared::time::{parse_stamp, unix_now};
 
 const CHECKS_USAGE: &str = "usage: checks <project-slug>/<job-id> [--timeout S]";
 const CHECKS_INTERVAL: f64 = 10.0;
-const CHECKS_REGISTER: u64 = 120;
+pub(crate) const CHECKS_REGISTER: u64 = 120;
+pub(crate) const TARGET_INTERVAL: f64 = 30.0;
 pub(crate) const HEAD_CHECKS_QUERY: &str = "query=query($o:String!,$r:String!,$sha:GitObjectID!){repository(owner:$o,name:$r){object(oid:$sha){...on Commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename ...on CheckRun{name status conclusion startedAt} ...on StatusContext{context state createdAt}}}}}}}}";
 const PR_STATE_USAGE: &str = "usage: pr-state <project-slug>/<job-id> [--wait S]";
 const PR_STATE_FIELDS: &str =
@@ -62,6 +64,10 @@ static GH_PR: Pattern = Pattern::new(
 );
 static GH_PR_PARTS: Pattern = Pattern::new(
     r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d{1,9})",
+    Flags::ASCII,
+);
+static GH_COMMIT: Pattern = Pattern::new(
+    r"https://github\.com/([\w.-]+)/([\w.-]+)/commit/([0-9a-f]{40})",
     Flags::ASCII,
 );
 static BRANCH: Pattern = Pattern::new(r"(?!-)[A-Za-z0-9._/-]{1,255}", Flags::NONE);
@@ -531,8 +537,7 @@ fn rollup_checks(rollup: &Value) -> Option<Vec<Check>> {
 }
 
 /// (checks, problem) for commit sha's checks from one gh api graphql call.
-fn head_checks(h: &mut dyn Host, pr: &str, sha: &str) -> (Vec<Check>, Option<String>) {
-    let repo = GH_PR.fullmatch(pr).unwrap()[1].to_string();
+fn head_checks(h: &mut dyn Host, repo: &str, sha: &str) -> (Vec<Check>, Option<String>) {
     let (owner, name) = repo.split_once('/').unwrap();
     let (o, r, s) = (
         format!("o={owner}"),
@@ -582,6 +587,138 @@ fn head_checks(h: &mut dyn Host, pr: &str, sha: &str) -> (Vec<Check>, Option<Str
     match rollup_checks(rollup) {
         Some(checks) => (checks, None),
         None => unusable(),
+    }
+}
+
+/// What `wait --pr` or `wait --commit` reads. `sha` is None for a PR, whose head is read each time.
+#[derive(Debug)]
+pub(crate) struct ChecksTarget {
+    label: String,
+    repo: String,
+    url: String,
+    sha: Option<String>,
+}
+
+pub(crate) fn pr_target(url: &str) -> Option<ChecksTarget> {
+    let m = GH_PR_PARTS.fullmatch(url)?;
+    Some(ChecksTarget {
+        label: format!("{}/{}#{}", &m[1], &m[2], &m[3]),
+        repo: format!("{}/{}", &m[1], &m[2]),
+        url: url.to_string(),
+        sha: None,
+    })
+}
+
+pub(crate) fn commit_target(url: &str) -> Option<ChecksTarget> {
+    let m = GH_COMMIT.fullmatch(url)?;
+    Some(ChecksTarget {
+        label: format!("{}/{}@{}", &m[1], &m[2], &m[3][..12]),
+        repo: format!("{}/{}", &m[1], &m[2]),
+        url: url.to_string(),
+        sha: Some(m[3].to_string()),
+    })
+}
+
+/// The sha and every check of one read of the target, or why the read failed.
+fn target_read(h: &mut dyn Host, t: &ChecksTarget) -> Result<(String, Vec<Check>), String> {
+    let sha = match &t.sha {
+        Some(sha) => sha.clone(),
+        None => {
+            let view = gh_pr_view(h, &t.url, &["--json", "headRefOid"])
+                .map_err(|e| e.stderr.trim().to_string())?;
+            loads(&view)
+                .ok()
+                .and_then(|v| {
+                    v.get("headRefOid")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                })
+                .filter(|s| COMMIT.is_full(s))
+                .ok_or("gh pr view printed an unusable headRefOid")?
+        }
+    };
+    match head_checks(h, &t.repo, &sha) {
+        (checks, None) => Ok((sha, checks)),
+        (_, Some(problem)) => Err(problem),
+    }
+}
+
+/// Block until no check of the PR head or commit is pending, or the named one has finished. The
+/// text to print and the exit code.
+pub(crate) fn wait_checks(
+    h: &mut dyn Host,
+    target: &ChecksTarget,
+    name: Option<&str>,
+    timeout: u64,
+) -> Res<(String, i32)> {
+    let start = h.monotonic();
+    let mut since = start;
+    let mut prev_sha: Option<String> = None;
+    let mut last: Option<Vec<Check>> = None;
+    let mut problem = String::new();
+    let counts = |picked: &[Check]| {
+        let n = |f: &dyn Fn(&str) -> bool| picked.iter().filter(|c| f(&c.bucket)).count();
+        [
+            n(&|b| b == "pass" || b == "skipping"),
+            n(&|b| !matches!(b, "pass" | "skipping" | "pending")),
+            n(&|b| b == "pending"),
+        ]
+    };
+    let report = |event: &str, picked: &[Check], code: i32| {
+        let mut out = String::new();
+        for c in picked
+            .iter()
+            .filter(|c| !matches!(c.bucket.as_str(), "pass" | "skipping"))
+        {
+            out.push_str(&format!("{} {}\n", c.bucket, printable_line(&c.name, 200)));
+        }
+        let [passed, failed, pending] = counts(picked).map(|n| n.to_string());
+        out.push_str(&wait::status_line(
+            event,
+            &target.label,
+            &[
+                ("passed", &passed),
+                ("failed", &failed),
+                ("pending", &pending),
+            ],
+        ));
+        Ok((out, code))
+    };
+    loop {
+        match target_read(h, target) {
+            Ok((sha, all)) => {
+                let now = h.monotonic();
+                if prev_sha.as_deref() != Some(sha.as_str()) && prev_sha.is_some() {
+                    since = now;
+                }
+                prev_sha = Some(sha);
+                let any_pending = all.iter().any(|c| c.bucket == "pending");
+                let picked: Vec<Check> = all
+                    .into_iter()
+                    .filter(|c| name.is_none_or(|n| c.name == n))
+                    .collect();
+                if !picked.is_empty() && !picked.iter().any(|c| c.bucket == "pending") {
+                    let failed = counts(&picked)[1] > 0;
+                    return report("checks", &picked, i32::from(failed));
+                }
+                if picked.is_empty() && !any_pending && now - since >= CHECKS_REGISTER as f64 {
+                    return report("missing", &picked, 4);
+                }
+                last = Some(picked);
+            }
+            Err(p) => problem = p,
+        }
+        let elapsed = h.monotonic() - start;
+        if last.is_none() && elapsed >= CHECKS_REGISTER.min(timeout) as f64 {
+            return Err(fail(
+                format!("no usable check list for {} ({problem})", target.label),
+                5,
+            ));
+        }
+        if elapsed >= timeout as f64 {
+            return report("timeout", last.as_deref().unwrap_or_default(), 3);
+        }
+        h.sleep(TARGET_INTERVAL.min(timeout as f64 - elapsed));
     }
 }
 
@@ -646,7 +783,7 @@ fn checks_loop(
     let timeout_f = timeout as f64;
     loop {
         let (behind, sha, base) = pr_behind(h, pr)?;
-        let (checks, problem) = head_checks(h, pr, &sha);
+        let (checks, problem) = head_checks(h, &GH_PR.fullmatch(pr).unwrap()[1], &sha);
         match &problem {
             Some(p) => {
                 writeln!(
@@ -3036,7 +3173,7 @@ mod tests {
 
     fn head(reply: Option<GhOut>) -> ((Vec<(String, String)>, Option<String>), Fake) {
         let mut fake = Fake::default().on(&["api", "graphql"], vec![reply]);
-        let (checks, problem) = head_checks(&mut fake, PR, &new());
+        let (checks, problem) = head_checks(&mut fake, "example/sample", &new());
         (
             (
                 checks.into_iter().map(|c| (c.name, c.bucket)).collect(),
@@ -4275,6 +4412,181 @@ mod tests {
                 .on(&["api", "graphql"], vec![read])
                 .on(&["pr", "merge"], vec![merge]);
             assert_eq!(run_merge(&mut fake), got(5, "", &format!("{why}\n")));
+        }
+    }
+
+    fn view_head(shas: &[String]) -> Fake {
+        let views = shas
+            .iter()
+            .map(|sha| ok(&json!({"headRefOid": sha}).to_string()))
+            .collect();
+        Fake::default().on(&["pr", "view", PR, "--json", "headRefOid"], views)
+    }
+
+    fn pr_wait(fake: &mut Fake, name: Option<&str>, timeout: u64) -> (i32, String) {
+        let target = pr_target(PR).unwrap();
+        match wait_checks(fake, &target, name, timeout) {
+            Ok((text, code)) => (code, text),
+            Err(e) => (e.code, e.stderr),
+        }
+    }
+
+    fn pending_list() -> Option<GhOut> {
+        listed(&[
+            ("pass", "lint"),
+            ("pending", "unit"),
+            ("pending", "buildkite/sample"),
+        ])
+    }
+
+    #[test]
+    fn wait_checks_reports_failures() {
+        let polls = vec![
+            pending_list(),
+            listed(&[
+                ("pass", "lint"),
+                ("fail", "unit"),
+                ("pass", "buildkite/sample"),
+            ]),
+        ];
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], polls);
+        assert_eq!(
+            pr_wait(&mut fake, None, 7080),
+            (
+                1,
+                "fail unit\nstatus: checks example/sample#42 passed=2 failed=1 pending=0\n"
+                    .to_string()
+            )
+        );
+        assert_eq!(fake.now, 30.0);
+    }
+
+    #[test]
+    fn wait_checks_all_pass() {
+        let list = listed(&[("pass", "lint"), ("skipping", "unit")]);
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], vec![list.clone()]);
+        assert_eq!(
+            pr_wait(&mut fake, None, 7080),
+            (
+                0,
+                "status: checks example/sample#42 passed=2 failed=0 pending=0\n".to_string()
+            )
+        );
+        let url = format!("https://github.com/example/sample/commit/{}", old());
+        let target = commit_target(&url).unwrap();
+        let mut fake = Fake::default().on(&["api", "graphql"], vec![list]);
+        let (text, code) = wait_checks(&mut fake, &target, None, 7080).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(
+            text,
+            format!(
+                "status: checks example/sample@{} passed=2 failed=0 pending=0\n",
+                &old()[..12]
+            )
+        );
+        assert_eq!(fake.count("view"), 0);
+    }
+
+    #[test]
+    fn wait_checks_cancelled_is_failed() {
+        let mut fake =
+            view_head(&[old()]).on(&["api", "graphql"], vec![listed(&[("cancel", "unit")])]);
+        assert_eq!(
+            pr_wait(&mut fake, None, 7080),
+            (
+                1,
+                "cancel unit\nstatus: checks example/sample#42 passed=0 failed=1 pending=0\n"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn wait_checks_named_ignores_others() {
+        let mut fake = view_head(&[old()]).on(
+            &["api", "graphql"],
+            vec![listed(&[
+                ("pass", "lint"),
+                ("pending", "unit"),
+                ("pass", "buildkite/sample"),
+            ])],
+        );
+        assert_eq!(
+            pr_wait(&mut fake, Some("buildkite/sample"), 7080),
+            (
+                0,
+                "status: checks example/sample#42 passed=1 failed=0 pending=0\n".to_string()
+            )
+        );
+        let mut fake = view_head(&[old()]).on(
+            &["api", "graphql"],
+            vec![listed(&[("fail", "lint"), ("pass", "buildkite/sample")])],
+        );
+        assert_eq!(pr_wait(&mut fake, Some("buildkite/sample"), 7080).0, 0);
+    }
+
+    #[test]
+    fn wait_checks_ends_missing() {
+        let mut fake =
+            view_head(&[old()]).on(&["api", "graphql"], vec![listed(&[("pass", "lint")])]);
+        assert_eq!(
+            pr_wait(&mut fake, Some("nope"), 7080),
+            (
+                4,
+                "status: missing example/sample#42 passed=0 failed=0 pending=0\n".to_string()
+            )
+        );
+        assert_eq!(fake.now, 120.0);
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], vec![pending_list()]);
+        assert_eq!(pr_wait(&mut fake, Some("nope"), 150).0, 3);
+    }
+
+    #[test]
+    fn wait_checks_ends_at_timeout() {
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], vec![pending_list()]);
+        assert_eq!(
+            pr_wait(&mut fake, None, 45),
+            (
+                3,
+                "pending unit\npending buildkite/sample\nstatus: timeout example/sample#42 passed=1 failed=0 pending=2\n"
+                    .to_string()
+            )
+        );
+        assert_eq!(fake.now, 45.0);
+    }
+
+    #[test]
+    fn wait_checks_ends_without_a_usable_reply() {
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], vec![miss()]);
+        let (code, text) = pr_wait(&mut fake, None, 7080);
+        assert_eq!(code, 5);
+        assert_eq!(
+            text,
+            "no usable check list for example/sample#42 (exited 1 with no check list)\n"
+        );
+        assert_eq!(fake.now, 120.0);
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], vec![pending_list(), miss()]);
+        assert_eq!(pr_wait(&mut fake, None, 300).0, 3);
+    }
+
+    #[test]
+    fn wait_checks_follows_a_new_head() {
+        let polls = vec![pending_list(), listed(&[("pass", "lint")])];
+        let mut fake = view_head(&[old(), new()]).on(&["api", "graphql"], polls);
+        assert_eq!(pr_wait(&mut fake, None, 7080).0, 0);
+        let last = fake.calls.last().unwrap();
+        assert!(last.contains(&format!("sha={}", new())), "{last:?}");
+    }
+
+    #[test]
+    fn wait_checks_reads_only() {
+        let polls = vec![pending_list(), listed(&[("pass", "lint")])];
+        let mut fake = view_head(&[old()]).on(&["api", "graphql"], polls);
+        pr_wait(&mut fake, None, 7080);
+        assert!(fake.calls.len() >= 4);
+        for call in &fake.calls {
+            let args: Vec<&str> = call.iter().map(String::as_str).collect();
+            assert!(crate::commands::ghpoll::cacheable(&args), "{args:?}");
         }
     }
 }

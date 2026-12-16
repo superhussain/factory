@@ -115,7 +115,7 @@ fn file_state<'a>(artifact: &str, line: Option<&'a str>) -> &'a str {
 }
 
 /// The fixed last line of watch and round-wait.
-fn status_line(event: &str, target: &str, pairs: &[(&str, &str)]) -> String {
+pub(crate) fn status_line(event: &str, target: &str, pairs: &[(&str, &str)]) -> String {
     let mut out = format!("status: {event} {target}");
     for (key, value) in pairs {
         out.push_str(&format!(" {key}={value}"));
