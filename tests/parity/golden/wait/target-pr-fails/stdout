@@ -1,0 +1,2 @@
+fail unit
+status: checks example/sample#42 passed=2 failed=1 pending=0

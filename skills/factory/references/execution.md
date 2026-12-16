@@ -243,3 +243,14 @@ cap. Exit 1: move the job to `needs-human` with `detail` as the note. Exits 4, 5
 7 and 8 act as they do for `checks`. A failing check or a merge conflict goes back
 to the builder as a rework with the log. A second failure moves the job to
 `needs-human`.
+
+## Waiting without a job
+
+Wait on a PR, a commit or a Paseo agent that no job owns with `"$RUNTIME" wait --pr <url>`,
+`wait --commit <url>` or `wait --agent <agent-id>`, with the Bash tool's
+`run_in_background` and its timeout at 7200000 ms. Add `--check <name>` for one check,
+such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses or
+`paseo ls`. The last line is `status: <event> <target>`. Exit 1 means a check or the
+agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
+The `tail -n 3` rule in `SKILL.md` does not apply to `wait --pr` and `wait --commit`. Read
+their whole output, which has one line per check that did not pass.

@@ -77,6 +77,16 @@ usage:
                                             second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim
+  factory wait --pr <url> | --commit <url> [--check <name>] [--timeout S]
+  factory wait --agent <id> [--timeout S]
+                                            without a job: block until no check on the GitHub PR's head
+                                            or commit is pending, or only the named check has finished,
+                                            or this host's Paseo agent is stopped on two reads; print
+                                            each check that did not pass, then
+                                            "status: <event> <target>" with key=value counts (default
+                                            7080, max 7080 seconds); a failed check or agent exits 1,
+                                            a timeout 3, a missing check or agent 4, no usable gh or
+                                            paseo reply 5
   factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]
                                             print one JSON line when every job file has a valid first
                                             line, one keeps an invalid first line, --pr's next leaves

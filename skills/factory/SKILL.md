@@ -224,15 +224,15 @@ patch exits non-zero, or when you need a field's meaning.
 | A Paseo worker | the same, plus `--agent <agent-id>` |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
+| [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
 | A test run or other command | the Bash tool's `run_in_background` |
 
-Run each once in the background, with the Bash tool timeout at 7200000 ms, and act on
-its completion. `watch` and `round-wait` end with one `status:` line when the stage
-settles or 7080 seconds pass. Then run `tail -n 3 <output file>` once, in the same Bash
-call that reads the next file you need. Never read the whole file or use `tail -n 1`. A
-failed run shows its error there. Both hold the claim first and every 600 seconds, but
-`watch` only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a
-reread.
+Run each once in the background with the Bash timeout at 7200000 ms, and act on
+completion. `watch` and `round-wait` end with one `status:` line when the stage
+settles or 7080 s pass. Then run `tail -n 3 <output file>` once, in the call
+that reads your next file. Never read the whole file or use `tail -n 1`. A
+failed run shows its error there. Both hold the claim first and every 600 seconds; `watch`
+only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a reread.
 
 ## Rules
 

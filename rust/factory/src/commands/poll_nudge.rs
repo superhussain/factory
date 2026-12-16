@@ -12,8 +12,8 @@ use crate::shared::exit::Res;
 use crate::shared::fs::{read_text, write_atomic};
 use crate::shared::home::factory_home;
 
-const POLL_NUDGE: &str = "factory: you read this background task's output again. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr.";
-const TASK_OUTPUT_NUDGE: &str = "factory: you called TaskOutput on a background task. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr.";
+const POLL_NUDGE: &str = "factory: you read this background task's output again. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr. With no job, use factory wait --pr, wait --commit or wait --agent.";
+const TASK_OUTPUT_NUDGE: &str = "factory: you called TaskOutput on a background task. Do not poll it. Wait for its completion notification, then read the output once. Wait for a job file with watch, a Paseo worker with watch --agent, a review round with round-wait, and a PR with watch --pr. With no job, use factory wait --pr, wait --commit or wait --agent.";
 
 /// Reads one hook event from stdin and prints the nudge JSON when the call polls task output. Never fails.
 pub fn poll_nudge(_call: &Call) -> Res<()> {
