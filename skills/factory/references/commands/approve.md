@@ -22,5 +22,5 @@ on the board. If the board write fails and `resolve` is gone, a person presses
 Approve as is again, so patch the job's `note` to
 `approval did not finish, press Approve as is again`. Leave `note` alone while
 `resolve` is still set. After a board write failure, report the error and stop.
-On success, push and ship as above. When there is nothing to ship, keep the job at `needs-human` and
-patch the reason as its `note`.
+On success, push and ship as above. When there is nothing to ship, keep the job
+at `needs-human` and patch the reason as its `note`.
