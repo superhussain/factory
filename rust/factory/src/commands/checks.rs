@@ -4548,7 +4548,7 @@ mod tests {
             pr_wait(&mut fake, None, 45),
             (
                 3,
-                "pending unit\npending buildkite/sample\nstatus: timeout example/sample#42 passed=1 failed=0 pending=2\n"
+                "pending buildkite/sample\npending unit\nstatus: timeout example/sample#42 passed=1 failed=0 pending=2\n"
                     .to_string()
             )
         );
