@@ -304,6 +304,12 @@ reread.
   `watch "$SLUG/<id>" --pr`, never a loop over `gh` or `pr-state`. Read a background
   task's output once, after it ends. Never call `TaskOutput`, tail its output file or
   loop on `date` while it runs.
+- Wait on a PR, a commit or a Paseo agent that no job owns with `"$RUNTIME" wait --pr <url>`,
+  `wait --commit <url>` or `wait --agent <agent-id>`, with the Bash tool's
+  `run_in_background` and its timeout at 7200000 ms. Add `--check <name>` for one check,
+  such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses or
+  `paseo ls`. The last line is `status: <event> <target>`. Exit 1 means a check or the
+  agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
 - Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash
   tool's `run_in_background`. Set its timeout to a deadline you state in the same
   message, at most 7200000 ms, so the person can still message you.

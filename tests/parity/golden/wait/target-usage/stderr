@@ -1,0 +1,1 @@
+--pr takes one URL like https://github.com/<owner>/<repo>/pull/<number>. usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--timeout S]
