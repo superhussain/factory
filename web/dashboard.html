@@ -6591,6 +6591,8 @@ function answersMarkdown(parsed, answers, sha, now) {
 
 let needsStorageFailed = false;
 let needsSaving = false;
+// The last saved submit as { job, sha, boardError, cleared }, so a later redraw of the same form keeps its message.
+let needsResult = null;
 const needsMemory = new Map();
 const needsKey = (j, f) => 'factory-needs-draft:' + j.project + '/' + j.id + '/' + f.sha;
 
@@ -6645,8 +6647,19 @@ function updateNeedsBar() {
   const done = all.filter((a) => a.picked.length || a.other.trim()).length;
   const disabled = !!form.querySelector('input:disabled');
   $('ask-submit').disabled = needsSaving || disabled || done < all.length;
-  $('ask-status').textContent = needsSaving ? 'Saving answers.' : disabled ? '' :
-    done < all.length ? 'Answer every question to submit. ' + done + ' of ' + all.length + ' answered.' : savedNote(needsFile()[1]);
+  $('ask-status').textContent = needsSaving ? 'Saving answers.' : resultNote(disabled) || (disabled ? '' :
+    done < all.length ? 'Answer every question to submit. ' + done + ' of ' + all.length + ' answered.' : savedNote(needsFile()[1]));
+}
+
+// The message for needsResult, read from the job's current row, or '' when it does not apply to the open form.
+function resultNote(disabled) {
+  const r = needsResult;
+  const [row = r?.job, f] = needsFile();
+  if (r?.job.id !== openId || r.sha !== f.sha) return '';
+  if (disabled) return answeredStatus(row);
+  if (String(row.needs ?? '').includes('#' + row.id + '/needs'))
+    return r.boardError ? 'Saved to answers.md, but the board still shows this job waiting on you (' + r.boardError.message + '). Submit again to retry.' : '';
+  return r.cleared && row.stage === 'needs-human' ? answeredStatus(row) : '';
 }
 
 function savedNote(f) {
@@ -6760,6 +6773,7 @@ async function submitNeeds() {
   const id = j.id;
   const answers = collectNeeds($('needs-form'));
   needsSaving = true;
+  needsResult = null;
   updateNeedsBar();
   let message;
   try {
@@ -6768,16 +6782,12 @@ async function submitNeeds() {
       await poll();
       needsSaving = false;
       await openJob(id);
+      needsResult = { job: j, sha: f.sha, boardError: result.boardError, cleared: result.cleared };
       const submit = $('ask-submit');
       if (!submit) return;
-      if (submit.disabled) {
-        $('d-tabs').querySelector('.tab.active')?.focus();
-        $('ask-status').textContent = answeredStatus(needsFile()[0] ?? j);
-        return;
-      }
-      submit.focus();
-      if (result.boardError) $('ask-status').textContent = 'Saved to answers.md, but the board still shows this job waiting on you (' + result.boardError.message + '). Submit again to retry.';
-      else if (result.cleared && j.stage === 'needs-human') $('ask-status').textContent = answeredStatus(j);
+      updateNeedsBar();
+      if (submit.disabled) $('d-tabs').querySelector('.tab.active')?.focus();
+      else submit.focus();
       return;
     }
     message = result.message;
@@ -6790,8 +6800,8 @@ async function submitNeeds() {
   $('ask-status').textContent = message;
 }
 
-$('d-doc').addEventListener('input', (e) => { if (e.target.closest('#needs-form')) { writeNeedsDraft(); updateNeedsBar(); } });
-$('d-doc').addEventListener('change', (e) => { if (e.target.closest('#needs-form')) { writeNeedsDraft(); updateNeedsBar(); } });
+$('d-doc').addEventListener('input', (e) => { if (e.target.closest('#needs-form')) { needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
+$('d-doc').addEventListener('change', (e) => { if (e.target.closest('#needs-form')) { needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
 $('d-doc').addEventListener('submit', (e) => { if (e.target.id === 'needs-form') { e.preventDefault(); submitNeeds(); } });
 // A same-tab job link swaps #d-doc, so focus moves to the close button once the hash changes, as in the job picker.
 // A plain click on a page image opens the viewer over every image on the page. A modified
@@ -6980,6 +6990,7 @@ async function openJob(id) {
   if (archived) for (const b of $('d-actions-menu').querySelectorAll('button')) b.hidden = b.id !== 'd-copy-link';
   $('d-assignment').hidden = j.stage !== 'idea' || !!j.project;
   if (first) {
+    needsResult = null;
     drawerVersion++;
     closeJobActions(false);
     clearCopyStatus();
