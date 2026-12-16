@@ -252,3 +252,5 @@ Wait on a PR, a commit or a Paseo agent that no job owns with `"$RUNTIME" wait -
 such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses or
 `paseo ls`. The last line is `status: <event> <target>`. Exit 1 means a check or the
 agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
+The `tail -n 3` rule in `SKILL.md` does not apply to `wait --pr` and `wait --commit`. Read
+their whole output, which has one line per check that did not pass.

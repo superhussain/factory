@@ -224,7 +224,7 @@ patch exits non-zero, or when you need a field's meaning.
 | A Paseo worker | the same, plus `--agent <agent-id>` |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
-| A PR, commit or agent, no job | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
+| [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
 | A test run or other command | the Bash tool's `run_in_background` |
 
 Run each once in the background with the Bash timeout at 7200000 ms, and act on

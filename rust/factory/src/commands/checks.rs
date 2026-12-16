@@ -4579,6 +4579,16 @@ mod tests {
     }
 
     #[test]
+    fn wait_checks_restarts_the_missing_clock_on_a_new_head() {
+        let polls = vec![pending_list(), rollup(vec![], false)];
+        let mut fake = view_head(&[old(), new()]).on(&["api", "graphql"], polls);
+        let (code, text) = pr_wait(&mut fake, None, 7080);
+        assert_eq!(code, 4);
+        assert!(text.starts_with("status: missing"), "{text}");
+        assert_eq!(fake.now, 150.0);
+    }
+
+    #[test]
     fn wait_checks_reads_only() {
         let polls = vec![pending_list(), listed(&[("pass", "lint")])];
         let mut fake = view_head(&[old()]).on(&["api", "graphql"], polls);
