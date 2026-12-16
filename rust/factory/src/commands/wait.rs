@@ -136,6 +136,18 @@ fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
         .map_or(String::new(), |l| l.to_string()))
 }
 
+/// True when `build.md` reads empty because its latest run section is unfinished, not because the
+/// file is empty.
+fn unfinished_build(folder: &Path, artifact: &str, line: &str) -> bool {
+    artifact == "build.md"
+        && line.is_empty()
+        && fs::read(folder.join(artifact)).is_ok_and(|b| {
+            run_unfinished(&universal_newlines(
+                String::from_utf8_lossy(&b).into_owned(),
+            ))
+        })
+}
+
 /// Each present artifact's first line, refusing any linked file, parent or job folder.
 fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, String>> {
     let mut lines = BTreeMap::new();
@@ -243,7 +255,13 @@ fn wait_run(
             }
             let read: Vec<String> = malformed
                 .iter()
-                .map(|a| format!("{a} reads \"{}\"", printable_line(&lines[*a], 60)))
+                .map(|a| {
+                    if unfinished_build(&folder, a, &lines[*a]) {
+                        format!("{a} latest run section is not filled in yet")
+                    } else {
+                        format!("{a} reads \"{}\"", printable_line(&lines[*a], 60))
+                    }
+                })
                 .collect();
             return Err(fail(format!("no valid first line: {}", read.join(", ")), 5));
         }
@@ -886,6 +904,32 @@ mod tests {
         let e = wait(&home, &["decision.md", "--timeout", "0"], &io).unwrap_err();
         assert_eq!(e.code, 6);
         assert!(e.stderr.contains("symlink or junction"));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_unfinished_build_says_so() {
+        let (home, folder) = home("wait-unfinished", "001-sample-job");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        fs::write(folder.join("build.md"), "## Run 1\n\n### Routing\n").unwrap();
+        let e = wait(&home, &["build.md", "--timeout", "0"], &io).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (
+                5,
+                "no valid first line: build.md latest run section is not filled in yet\n"
+            )
+        );
+        fs::write(folder.join("build.md"), "").unwrap();
+        let e = wait(&home, &["build.md", "--timeout", "0"], &io).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (5, "no valid first line: build.md reads \"\"\n")
+        );
         fs::remove_dir_all(home).unwrap();
     }
 
