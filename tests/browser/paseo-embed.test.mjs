@@ -664,6 +664,10 @@ test("scrollbar press keeps the draft field", { timeout: 120000 }, async () => {
       await typeDraft(frame);
       const dlg = await frame.evaluate(() => {
         const d = document.querySelector("#idea-dlg");
+        // A styled scrollbar takes layout width on hosts with overlay scrollbars.
+        const st = document.createElement("style");
+        st.textContent = "#idea-dlg::-webkit-scrollbar{width:15px}";
+        document.head.append(st);
         d.style.maxHeight = "200px";
         d.style.overflowY = "scroll";
         const r = d.getBoundingClientRect();
