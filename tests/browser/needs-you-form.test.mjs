@@ -56,6 +56,11 @@ const JOBS = [
     note: "gate: spec-approval",
     needs: "answer the questions at #010-gate/needs",
   }),
+  job("011-late", "needs-human", { needs: "answer the questions at #011-late/needs" }),
+  job("012-late-gate", "needs-human", {
+    note: "gate: spec-approval",
+    needs: "answer the questions at #012-late-gate/needs",
+  }),
 ];
 const wait = { polling: 50 };
 
@@ -115,7 +120,15 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await putFile(origin, "003-steps", "needs.md", STEPS);
     await putFile(origin, "004-done", "needs.md", NEEDS);
     await putFile(origin, "005-conflict", "needs.md", NEEDS);
-    for (const id of ["006-build", "007-other", "008-fail", "009-human", "010-gate"])
+    for (const id of [
+      "006-build",
+      "007-other",
+      "008-fail",
+      "009-human",
+      "010-gate",
+      "011-late",
+      "012-late-gate",
+    ])
       await putFile(origin, id, "needs.md", NEEDS);
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
@@ -241,6 +254,43 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       );
     });
 
+    for (const [id, saved] of [
+      ["011-late", "Saved to answers.md. This job is no longer waiting on you."],
+      ["012-late-gate", "Saved to answers.md. This job still waits at gate: spec-approval."],
+    ])
+      await t.test(`late redraw keeps the saved message: ${id}`, async () => {
+        await open(id + "/needs");
+        await page.click("fieldset.ask:nth-of-type(1) input");
+        await page.type("fieldset.ask:nth-of-type(2) textarea", "None");
+        let held;
+        const hold = (request) => {
+          const { pathname } = new URL(request.url());
+          if (!held && request.method() === "GET" && pathname === `/api/jobs/sample/${id}/`)
+            held = request;
+          else request.continue();
+        };
+        await page.setRequestInterception(true);
+        page.on("request", hold);
+        try {
+          await page.click("#ask-submit");
+          await page.waitForFunction(
+            (text) => document.getElementById("ask-status").textContent === text,
+            wait,
+            saved,
+          );
+          assert.ok(held, "the board redraw is still reading the job");
+          await page.$eval("#needs-form", (el) => {
+            el.dataset.before = "late";
+          });
+          await held.continue();
+          await page.waitForSelector("#needs-form:not([data-before])", wait);
+          assert.equal(await status(), saved);
+        } finally {
+          page.off("request", hold);
+          await page.setRequestInterception(false);
+        }
+      });
+
     await t.test("gate note kept", async () => {
       await fillAndSubmit("010-gate/needs");
       await page.waitForFunction(
@@ -320,6 +370,12 @@ test("needs you form", { timeout: 180000 }, async (t) => {
         await status(),
         "Saved to answers.md, but the board still shows this job waiting on you (saving the board failed: 500 fixture failure). Submit again to retry.",
       );
+      const kept = await status();
+      await page.click('.tab[data-name="spec.md"]');
+      await page.click('.tab[data-name="needs.md"]');
+      assert.equal(await status(), kept);
+      await page.type("fieldset.ask:nth-of-type(2) textarea", "!");
+      assert.match(await status(), /^Saved to answers\.md at /);
       assert.match(await answersText(origin, "008-fail"), /^# Answers\n\nFor needs\.md sha256 /);
       assert.equal(
         (await boardJob(origin, "008-fail")).needs,
