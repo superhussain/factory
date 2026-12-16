@@ -81,7 +81,7 @@ test(
         await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
         await waitForBoard(page);
         // Terminal columns start collapsed; expand the closed column like a user would.
-        await page.click('.column-toggle[data-stage="closed"]');
+        await clickNow(page, '.column-toggle[data-stage="closed"]');
         await page.waitForSelector('.card[data-id="030-reassigned"]', { visible: true });
 
         // The card renders the PR link to the old repo.
@@ -164,7 +164,7 @@ test(
           await seedProject(origin, "new", "---\n" + frontmatter + "title: Synthetic new\n---\n");
           await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
           await waitForBoard(page);
-          await page.click('.column-toggle[data-stage="merged"]');
+          await clickNow(page, '.column-toggle[data-stage="merged"]');
           await page.waitForSelector(shown, { visible: true });
           if (captureDir) await (await page.$(shown)).screenshot({ path: join(captureDir, shot) });
           return page.evaluate((sel) => {
@@ -210,7 +210,7 @@ test(
 
         await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
         await waitForBoard(page);
-        await page.click('.column-toggle[data-stage="merged"]');
+        await clickNow(page, '.column-toggle[data-stage="merged"]');
         await page.waitForSelector('.card[data-id="033-current"]', { visible: true });
         assert.equal(await docHref("033-current", null), "https://github.com/example/new/pull/5");
         assert.deepEqual(errors, [], "no page errors");
