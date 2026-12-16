@@ -223,7 +223,9 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await t.test("needs-human clears needs", async () => {
       await fillAndSubmit("009-human/needs");
       await page.waitForFunction(
-        () => !document.getElementById("ask-status").textContent.startsWith("Saving"),
+        () =>
+          document.getElementById("ask-status").textContent ===
+          "Saved to answers.md. This job is no longer waiting on you.",
         wait,
       );
       assert.equal(await status(), "Saved to answers.md. This job is no longer waiting on you.");
@@ -242,7 +244,9 @@ test("needs you form", { timeout: 180000 }, async (t) => {
     await t.test("gate note kept", async () => {
       await fillAndSubmit("010-gate/needs");
       await page.waitForFunction(
-        () => !document.getElementById("ask-status").textContent.startsWith("Saving"),
+        () =>
+          document.getElementById("ask-status").textContent ===
+          "Saved to answers.md. This job still waits at gate: spec-approval.",
         wait,
       );
       assert.equal(
