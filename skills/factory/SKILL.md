@@ -224,15 +224,15 @@ patch exits non-zero, or when you need a field's meaning.
 | A Paseo worker | the same, plus `--agent <agent-id>` |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
+| A PR, commit or agent, no job | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
 | A test run or other command | the Bash tool's `run_in_background` |
 
-Run each once in the background, with the Bash tool timeout at 7200000 ms, and act on
-its completion. `watch` and `round-wait` end with one `status:` line when the stage
-settles or 7080 seconds pass. Then run `tail -n 3 <output file>` once, in the same Bash
-call that reads the next file you need. Never read the whole file or use `tail -n 1`. A
-failed run shows its error there. Both hold the claim first and every 600 seconds, but
-`watch` only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a
-reread.
+Run each once in the background with the Bash timeout at 7200000 ms, and act on
+completion. `watch` and `round-wait` end with one `status:` line when the stage
+settles or 7080 s pass. Then run `tail -n 3 <output file>` once, in the call
+that reads your next file. Never read the whole file or use `tail -n 1`. A
+failed run shows its error there. Both hold the claim first and every 600 seconds; `watch`
+only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a reread.
 
 ## Rules
 
@@ -304,12 +304,6 @@ reread.
   `watch "$SLUG/<id>" --pr`, never a loop over `gh` or `pr-state`. Read a background
   task's output once, after it ends. Never call `TaskOutput`, tail its output file or
   loop on `date` while it runs.
-- Wait on a PR, a commit or a Paseo agent that no job owns with `"$RUNTIME" wait --pr <url>`,
-  `wait --commit <url>` or `wait --agent <agent-id>`, with the Bash tool's
-  `run_in_background` and its timeout at 7200000 ms. Add `--check <name>` for one check,
-  such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses or
-  `paseo ls`. The last line is `status: <event> <target>`. Exit 1 means a check or the
-  agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
 - Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash
   tool's `run_in_background`. Set its timeout to a deadline you state in the same
   message, at most 7200000 ms, so the person can still message you.
