@@ -18,7 +18,9 @@ Approve as is press. Run `hold` with the tag, then run
 unless `resolve.action` is `approve`; report a refusal and stop. It writes
 `decision.md` before it clears `resolve`. If the board write fails, it puts
 `decision.md` back as it was. Report the error and stop. Pickup relaunches the
-session while `resolve` is on the board. If `resolve` is gone, a person presses
-Approve as is again; patch the job's `note` to `approval did not finish, press
-Approve as is again`. Leave `note` alone while `resolve` is still set. On success, push and ship as above. When there is
-nothing to ship, keep the job at `needs-human` and patch the reason as its `note`.
+session while `resolve` is on the board. If the control command fails and
+`resolve` is gone, a person presses Approve as is again, so patch the job's
+`note` to `approval did not finish, press Approve as is again`. Leave `note`
+alone while `resolve` is still set. On success, push and ship as above. When
+there is nothing to ship, keep the job at `needs-human` and patch the reason as
+its `note`.
