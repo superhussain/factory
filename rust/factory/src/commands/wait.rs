@@ -1,4 +1,5 @@
-//! wait, watch and round-wait: block until job artifacts carry a valid first line.
+//! wait, watch and round-wait: block until job artifacts carry a valid first line. `wait` also blocks on
+//! a PR, a commit or an agent with no job.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -16,8 +17,9 @@ use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
-use crate::shared::exit::{fail, Res};
+use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::is_link;
+use crate::shared::home::factory_home;
 use crate::shared::paseo::{paseo_ls, paseo_server};
 use crate::shared::project::{project_files, r2_target};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
@@ -33,6 +35,8 @@ static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
     "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
+const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--timeout S]";
+const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
@@ -278,7 +282,156 @@ fn session_set(value: Option<OsString>) -> bool {
     value.is_some_and(|s| !s.is_empty())
 }
 
+#[derive(Debug)]
+enum WaitTarget {
+    Checks(checks::ChecksTarget, Option<String>),
+    Agent(String),
+}
+
+/// The target and `--timeout` of `wait --pr`, `--commit` or `--agent`, in any order.
+fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
+    let usage = || fail(TARGET_WAIT_USAGE, 2);
+    let (mut target, mut check, mut timeout) = (None, None, None);
+    let mut i = 0;
+    while i < args.len() {
+        let value = args.get(i + 1);
+        match args[i].as_str() {
+            flag @ ("--pr" | "--commit") => {
+                let found = value.and_then(|v| {
+                    if flag == "--pr" {
+                        checks::pr_target(v)
+                    } else {
+                        checks::commit_target(v)
+                    }
+                });
+                let Some(found) = found else {
+                    let url = if flag == "--pr" {
+                        "--pr takes one URL like https://github.com/<owner>/<repo>/pull/<number>"
+                    } else {
+                        "--commit takes one URL like https://github.com/<owner>/<repo>/commit/<40-character sha>"
+                    };
+                    return Err(fail(format!("{url}. {TARGET_WAIT_USAGE}"), 2));
+                };
+                if target.is_some() {
+                    return Err(usage());
+                }
+                target = Some(WaitTarget::Checks(found, None));
+            }
+            "--agent" => match value {
+                Some(v) if PASEO_ID.is_full(v) && !v.starts_with('-') => {
+                    if target.is_some() {
+                        return Err(usage());
+                    }
+                    target = Some(WaitTarget::Agent(v.clone()));
+                }
+                _ => {
+                    return Err(fail(
+                        format!("--agent takes one Paseo agent id. {TARGET_WAIT_USAGE}"),
+                        2,
+                    ))
+                }
+            },
+            "--check" => match value {
+                Some(v) if check.is_none() && !v.is_empty() => check = Some(v.clone()),
+                _ => return Err(usage()),
+            },
+            "--timeout" => match (timeout, timeout_arg(value, WATCH_MAX_TIMEOUT, 1)) {
+                (None, Some(t)) => timeout = Some(t),
+                _ => {
+                    return Err(fail(
+                        format!(
+                            "--timeout takes one value from 1 to 7080 seconds. {TARGET_WAIT_USAGE}"
+                        ),
+                        2,
+                    ))
+                }
+            },
+            _ => return Err(usage()),
+        }
+        i += 2;
+    }
+    let timeout = timeout.unwrap_or(WATCH_MAX_TIMEOUT);
+    match target {
+        Some(WaitTarget::Checks(t, _)) => Ok((WaitTarget::Checks(t, check), timeout)),
+        Some(agent) if check.is_none() => Ok((agent, timeout)),
+        _ => Err(usage()),
+    }
+}
+
+/// Block until the agent is stopped on two reads in a row. The text to print and the exit code.
+fn agent_wait_run(
+    id: &str,
+    timeout: u64,
+    io: &Io,
+    paseo: &dyn Fn() -> Option<Value>,
+) -> Res<(String, i32)> {
+    let start = (io.now)();
+    let (mut usable, mut was_stopped) = (false, false);
+    let mut status = "unknown".to_string();
+    loop {
+        if let Some(list) = paseo() {
+            let row = paseo_row(id, &list);
+            status = row
+                .map_or("missing", |a| a["status"].as_str().unwrap_or("unknown"))
+                .to_string();
+            let now_stopped = stopped(row);
+            if now_stopped && was_stopped {
+                let (event, code) = match (row, status.as_str()) {
+                    (None, _) => ("missing", 4),
+                    (_, "error") => ("agent", 1),
+                    _ => ("agent", 0),
+                };
+                return Ok((status_line(event, id, &[("agent", &status)]), code));
+            }
+            (usable, was_stopped) = (true, now_stopped);
+        }
+        let elapsed = (io.now)() - start;
+        if !usable && elapsed >= checks::CHECKS_REGISTER.min(timeout) as f64 {
+            return Err(fail("paseo ls gave no agent list", 5));
+        }
+        if elapsed >= timeout as f64 {
+            return Ok((status_line("timeout", id, &[("agent", &status)]), 3));
+        }
+        let wait = if was_stopped {
+            AGENT_CONFIRM_SECONDS
+        } else {
+            ALIVE_SECONDS
+        };
+        (io.sleep)(wait.min(timeout as f64 - elapsed));
+    }
+}
+
+fn target_wait_cmd(call: &Call) -> Res<()> {
+    let (target, timeout) = target_args(&call.args)?;
+    let (text, code) = match target {
+        WaitTarget::Checks(t, name) => {
+            let mut host = ghpoll::Cached::new(&factory_home()?, checks::TARGET_INTERVAL);
+            checks::wait_checks(&mut host, &t, name.as_deref(), timeout)?
+        }
+        WaitTarget::Agent(id) => {
+            let origin = Instant::now();
+            let now = || origin.elapsed().as_secs_f64();
+            let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
+            let io = Io {
+                hold: &real_hold,
+                now: &now,
+                sleep: &sleep,
+            };
+            agent_wait_run(&id, timeout, &io, &|| paseo_ls(&[]))?
+        }
+    };
+    print!("{text}");
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(exit(code))
+    }
+}
+
 pub fn wait_cmd(call: &Call) -> Res<()> {
+    if call.args[0].starts_with("--") {
+        return target_wait_cmd(call);
+    }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
@@ -1859,5 +2012,148 @@ mod tests {
         for (artifact, line, valid) in rows {
             assert_eq!(wait_valid(artifact, line), *valid, "{artifact} {line:?}");
         }
+    }
+
+    fn target(args: &[&str]) -> Res<(WaitTarget, u64)> {
+        target_args(&strings(args))
+    }
+
+    const PR_URL: &str = "https://github.com/example/sample/pull/42";
+
+    #[test]
+    fn target_args_accepts_each_form() {
+        let (t, timeout) = target(&["--pr", PR_URL]).unwrap();
+        assert_eq!(timeout, 7080);
+        assert!(matches!(t, WaitTarget::Checks(_, None)));
+        let sha = "a".repeat(40);
+        let url = format!("https://github.com/example/sample/commit/{sha}");
+        let (t, timeout) = target(&[
+            "--timeout",
+            "9",
+            "--check",
+            "buildkite/sample",
+            "--commit",
+            &url,
+        ])
+        .unwrap();
+        assert_eq!(timeout, 9);
+        assert!(matches!(t, WaitTarget::Checks(_, Some(c)) if c == "buildkite/sample"));
+        let (t, timeout) = target(&["--agent", "a1b2c3", "--timeout", "7080"]).unwrap();
+        assert_eq!(timeout, 7080);
+        assert!(matches!(t, WaitTarget::Agent(id) if id == "a1b2c3"));
+    }
+
+    #[test]
+    fn target_args_rejects_bad_usage() {
+        let pr = format!("--pr takes one URL like https://github.com/<owner>/<repo>/pull/<number>. {TARGET_WAIT_USAGE}");
+        let commit = format!("--commit takes one URL like https://github.com/<owner>/<repo>/commit/<40-character sha>. {TARGET_WAIT_USAGE}");
+        let agent = format!("--agent takes one Paseo agent id. {TARGET_WAIT_USAGE}");
+        let timeout =
+            format!("--timeout takes one value from 1 to 7080 seconds. {TARGET_WAIT_USAGE}");
+        for (args, want) in [
+            (vec!["--pr"], &pr),
+            (vec!["--pr", "42"], &pr),
+            (vec!["--commit", PR_URL], &commit),
+            (vec!["--agent"], &agent),
+            (vec!["--agent", "-x"], &agent),
+            (vec!["--pr", PR_URL, "--timeout", "0"], &timeout),
+            (vec!["--pr", PR_URL, "--timeout", "7081"], &timeout),
+            (vec!["--pr", PR_URL, "--timeout"], &timeout),
+            (
+                vec!["--pr", PR_URL, "--timeout", "5", "--timeout", "5"],
+                &timeout,
+            ),
+        ] {
+            let e = target(&args).unwrap_err();
+            assert_eq!((e.code, e.stderr), (2, format!("{want}\n")), "{args:?}");
+        }
+        for args in [
+            vec![],
+            vec!["--timeout", "5"],
+            vec!["--pr", PR_URL, "--pr", PR_URL],
+            vec!["--pr", PR_URL, "--agent", "a1b2c3"],
+            vec!["--pr", PR_URL, "--check", "a", "--check", "b"],
+            vec!["--pr", PR_URL, "--check", ""],
+            vec!["--pr", PR_URL, "--check"],
+            vec!["--agent", "a1b2c3", "--check", "a"],
+            vec!["--pr", PR_URL, "extra"],
+        ] {
+            let e = target(&args).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (2, format!("{TARGET_WAIT_USAGE}\n")),
+                "{args:?}"
+            );
+        }
+    }
+
+    fn agent_wait(timeout: u64, paseo: &dyn Fn(f64) -> Option<Value>) -> (Res<(String, i32)>, f64) {
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let out = agent_wait_run("a1b2c3", timeout, &io, &|| paseo(clock.get()));
+        (out, clock.get())
+    }
+
+    fn row(status: &str, background: u64) -> Option<Value> {
+        Some(json!([{"id": "a1b2c3", "status": status, "backgroundWork": {"count": background}}]))
+    }
+
+    #[test]
+    fn agent_wait_needs_two_stopped_reads() {
+        let (out, at) = agent_wait(7080, &|t| {
+            row(
+                if t == 0.0 || t >= 310.0 {
+                    "idle"
+                } else {
+                    "running"
+                },
+                0,
+            )
+        });
+        assert_eq!(
+            out.unwrap(),
+            ("status: agent a1b2c3 agent=idle\n".to_string(), 0)
+        );
+        assert_eq!(at, 320.0);
+    }
+
+    #[test]
+    fn agent_wait_background_work_keeps_waiting() {
+        let (out, _) = agent_wait(100, &|_| row("idle", 1));
+        assert_eq!(
+            out.unwrap(),
+            ("status: timeout a1b2c3 agent=idle\n".to_string(), 3)
+        );
+    }
+
+    #[test]
+    fn agent_wait_exit_codes() {
+        let (out, _) = agent_wait(7080, &|_| row("error", 0));
+        assert_eq!(
+            out.unwrap(),
+            ("status: agent a1b2c3 agent=error\n".to_string(), 1)
+        );
+        let (out, _) = agent_wait(7080, &|_| Some(json!([])));
+        assert_eq!(
+            out.unwrap(),
+            ("status: missing a1b2c3 agent=missing\n".to_string(), 4)
+        );
+        let (out, at) = agent_wait(7080, &|_| row("running", 0));
+        assert_eq!(
+            out.unwrap(),
+            ("status: timeout a1b2c3 agent=running\n".to_string(), 3)
+        );
+        assert_eq!(at, 7080.0);
+        let (out, at) = agent_wait(7080, &|_| None);
+        let e = out.unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (5, "paseo ls gave no agent list\n")
+        );
+        assert_eq!(at, 120.0);
     }
 }
