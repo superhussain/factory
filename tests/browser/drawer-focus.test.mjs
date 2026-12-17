@@ -192,10 +192,9 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
     const next = { ...row("2026-01-01T00:00:00Z"), id: "002-next", title: "Synthetic next job" };
     // Opens 001-focus on its last tab, then holds the next jobs' file requests until release().
     let held = [];
-    let intercepting = false;
     let holding = false;
     page.on("request", (request) => {
-      if (!intercepting) return;
+      if (request.interceptResolutionState().action === "disabled") return;
       if (holding && /^\/api\/jobs\/sample\/(?!001-focus\/)/.test(new URL(request.url()).pathname))
         return held.push(request);
       request.continue();
@@ -204,7 +203,6 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       await open("needs");
       held = [];
       holding = true;
-      intercepting = true;
       // The dashboard service worker hides its fetches from interception, so the page skips it.
       await page.setBypassServiceWorker(true);
       await page.setRequestInterception(true);
@@ -218,7 +216,6 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       holding = false;
       held.forEach((request) => request.continue());
       await page.waitForFunction(() => !filesLoading, wait);
-      intercepting = false;
       await page.setRequestInterception(false);
     };
 
