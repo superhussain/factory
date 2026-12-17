@@ -59,12 +59,15 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       await page.waitForSelector(`.tab.active[data-name="${tab}.md"]`, wait);
     };
     let minute = 0;
-    const liveRedraw = async (extra) => {
+    const liveRedraw = async (extra, more = []) => {
       await page.$eval("#d-tabs .tab", (el) => {
         el.dataset.before = "redraw";
       });
       minute += 1;
-      await seedBoard(origin, [row(`2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`, extra)]);
+      await seedBoard(origin, [
+        row(`2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`, extra),
+        ...more,
+      ]);
       await page.evaluate(() => poll());
       await page.waitForFunction(() => !document.querySelector("#d-tabs [data-before]"), wait);
     };
@@ -143,6 +146,23 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       await liveRedraw({ stage: "build", needs: undefined });
       assert.equal(await page.$eval("#ask-submit", (el) => el.disabled), true);
       assert.equal(await focused(), "needs.md");
+    });
+
+    await t.test("live redraw when a job joins and its links appear", async () => {
+      await putFile(
+        origin,
+        "needs.md",
+        NEEDS.replace("# Pick a release path", "# 900-other 900-other 900-other"),
+      );
+      await seedBoard(origin, [row("2026-01-01T00:00:00Z")]);
+      await open("needs");
+      await page.type("fieldset.ask:nth-of-type(2) textarea", "Hold");
+      await liveRedraw(undefined, [{ ...row("2026-01-01T00:00:00Z"), id: "900-other" }]);
+      await page.keyboard.type("x");
+      assert.equal(
+        await page.$eval("fieldset.ask:nth-of-type(2) textarea", (el) => el.value),
+        "Holdx",
+      );
     });
 
     assert.deepEqual(errors, []);
