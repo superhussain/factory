@@ -95,6 +95,32 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       assert.equal(await focused(), await active());
     });
 
+    await t.test("tab focus ring", async () => {
+      await open("spec");
+      const ring = () =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          const probe = document.createElement("i");
+          probe.style.color = "var(--accent)";
+          document.body.append(probe);
+          const accent = getComputedStyle(probe).color;
+          probe.remove();
+          const s = getComputedStyle(el);
+          return [
+            el.matches(":focus-visible"),
+            s.outlineStyle,
+            s.outlineWidth,
+            s.outlineColor === accent,
+          ];
+        });
+      await page.focus(".tab.active");
+      await page.keyboard.press("Shift");
+      assert.deepEqual(await ring(), [true, "solid", "2px", true]);
+      await page.focus(".tab:not(.active)");
+      await page.keyboard.press("Shift");
+      assert.deepEqual(await ring(), [true, "solid", "2px", true]);
+    });
+
     await t.test("live redraw on a tab", async () => {
       await open("build");
       await page.focus('.tab[data-name="spec.md"]');

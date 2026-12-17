@@ -2501,6 +2501,22 @@ async function capture(outdir, referencePath) {
     };
     await view("html-page-spec-1280", 1280, 900, "light", openHtmlPage);
     await view("html-page-spec-390", 390, 844, "dark", openHtmlPage, true);
+    // Keyboard focus on the spec tab (active) or the build tab (inactive).
+    const focusTab = (active) => async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#130-ground-export/spec";
+      });
+      await page.waitForSelector(".tab.active", { timeout: 30000 });
+      await page.focus(active ? ".tab.active" : ".tab:not(.active)");
+      await page.keyboard.press("Shift");
+      await page.waitForFunction(() => document.activeElement.matches(":focus-visible"), {
+        timeout: 30000,
+      });
+    };
+    await view("job-tab-focus-active-1280", 1280, 900, "light", focusTab(true));
+    await view("job-tab-focus-inactive-1280", 1280, 900, "light", focusTab(false));
+    await view("job-tab-focus-active-dark-1280", 1280, 900, "dark", focusTab(true));
+    await view("job-tab-focus-inactive-dark-1280", 1280, 900, "dark", focusTab(false));
     // The before side serves main's frame CSP, so its page shows the images broken.
     const openPageImages = async (page) => {
       await page.evaluate(() => {
@@ -3051,7 +3067,7 @@ async function capture(outdir, referencePath) {
     needsHumanBoard = true;
     try {
       // Reset before a fresh load, so the board the page reads holds no row from the other side.
-      const answerNeedsHuman = (row) => async (page) => {
+      const answerNeedsHuman = (row, lateEdit) => async (page, side) => {
         needsHumanAnswers = null;
         needsHumanRow = row;
         await page.reload({ waitUntil: "networkidle0" });
@@ -3069,6 +3085,21 @@ async function capture(outdir, referencePath) {
               ?.textContent.startsWith("Saved to answers.md. This job"),
           { timeout: 30000 },
         );
+        if (lateEdit) {
+          // Forces the read-only state with a late edit: the capture server cannot hold the reload open.
+          await page.evaluate(() => {
+            needsResult.edited = true;
+            updateNeedsBar();
+          });
+          if (side === "after")
+            await page.waitForFunction(
+              () =>
+                document
+                  .getElementById("ask-status")
+                  ?.textContent.endsWith("later edit was not saved."),
+              { timeout: 30000 },
+            );
+        }
         return clipOf(page, "#needs-form");
       };
       await view("needs-human-answered-390", 390, 844, "light", answerNeedsHuman(null));
@@ -3093,6 +3124,8 @@ async function capture(outdir, referencePath) {
           note: "gate: spec-approval",
         }),
       );
+      await view("needs-late-edit-1280", 1280, 900, "light", answerNeedsHuman(null, true));
+      await view("needs-late-edit-390", 390, 844, "light", answerNeedsHuman(null, true));
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>

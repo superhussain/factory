@@ -784,6 +784,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     position: relative; z-index: 1;
   }
   .tab.active { border-color: transparent; color: var(--accent); }
+  .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tab .chip { margin-left: 4px; padding: 2px 5px; vertical-align: 1px; }
   .tab-pill { position: absolute; z-index: 0; border-radius: 6px; background: var(--accent-soft); pointer-events: none; }
   .pager { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -6658,7 +6659,7 @@ function resultNote(disabled) {
   const r = needsResult;
   const [row = r?.job, f] = needsFile();
   if (r?.job.id !== openId || r.sha !== f.sha) return '';
-  if (disabled) return answeredStatus(row);
+  if (disabled) return answeredStatus(row) + (r.edited ? ' Your later edit was not saved.' : '');
   if (r.edited) return '';
   if (String(row.needs ?? '').includes('#' + row.id + '/needs'))
     return r.boardError ? 'Saved to answers.md, but the board still shows this job waiting on you (' + r.boardError.message + '). Submit again to retry.' : '';
