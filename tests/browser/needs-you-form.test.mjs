@@ -390,7 +390,11 @@ test("needs you form", { timeout: 180000 }, async (t) => {
 
     for (const [id, boardFails, expected] of [
       ["013-edit", true, /^Saved to answers\.md at /],
-      ["014-edit-done", false, /^Saved to answers\.md\. This job is no longer waiting on you\.$/],
+      [
+        "014-edit-done",
+        false,
+        /^Saved to answers\.md\. This job is no longer waiting on you\. Your later edit was not saved\.$/,
+      ],
     ])
       await t.test(`edit during the reload after a save: ${id}`, async () => {
         await open(id + "/needs");
