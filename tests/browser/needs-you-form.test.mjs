@@ -61,6 +61,8 @@ const JOBS = [
     note: "gate: spec-approval",
     needs: "answer the questions at #012-late-gate/needs",
   }),
+  job("013-edit", "build", { needs: "answer the questions at #013-edit/needs" }),
+  job("014-edit-done", "build", { needs: "answer the questions at #014-edit-done/needs" }),
 ];
 const wait = { polling: 50 };
 
@@ -128,6 +130,8 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       "010-gate",
       "011-late",
       "012-late-gate",
+      "013-edit",
+      "014-edit-done",
     ])
       await putFile(origin, id, "needs.md", NEEDS);
     const context = await browser.createBrowserContext();
@@ -383,6 +387,55 @@ test("needs you form", { timeout: 180000 }, async (t) => {
       );
       assert.equal(await page.$eval("#ask-submit", (el) => el.disabled), false);
     });
+
+    for (const [id, boardFails, expected] of [
+      ["013-edit", true, /^Saved to answers\.md at /],
+      ["014-edit-done", false, /^Saved to answers\.md\. This job is no longer waiting on you\.$/],
+    ])
+      await t.test(`edit during the reload after a save: ${id}`, async () => {
+        await open(id + "/needs");
+        await page.click("fieldset.ask:nth-of-type(1) input");
+        await page.type("fieldset.ask:nth-of-type(2) textarea", "None");
+        const held = [];
+        let release = false;
+        const hold = (request) => {
+          const { pathname } = new URL(request.url());
+          if (boardFails && request.method() === "PATCH" && pathname === "/api/board")
+            request.respond({ status: 500, body: "fixture failure" });
+          else if (!release && request.method() === "GET" && pathname === `/api/jobs/sample/${id}/`)
+            held.push(request);
+          else request.continue();
+        };
+        await page.setRequestInterception(true);
+        page.on("request", hold);
+        try {
+          await page.click("#ask-submit");
+          await page.waitForFunction(() => needsSaving === false, wait);
+          while (!held.length) await new Promise((resolve) => setTimeout(resolve, 20));
+          await page.type("fieldset.ask:nth-of-type(2) textarea", "!");
+          await page.$eval("#needs-form", (el) => {
+            el.dataset.before = "edit";
+          });
+          release = true;
+          for (const request of held) await request.continue();
+          await page.waitForFunction(
+            () => needsResult && document.querySelector("#needs-form:not([data-before])"),
+            wait,
+          );
+          assert.match(await status(), expected);
+          assert.equal(
+            await page.$eval("fieldset.ask:nth-of-type(2) textarea", (el) => el.value),
+            "None!",
+          );
+          assert.equal(
+            await page.evaluate(() => document.activeElement.tagName),
+            boardFails ? "TEXTAREA" : "BUTTON",
+          );
+        } finally {
+          page.off("request", hold);
+          await page.setRequestInterception(false);
+        }
+      });
 
     await t.test("conflict", async () => {
       await open("005-conflict/needs");
