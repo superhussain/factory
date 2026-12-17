@@ -1024,7 +1024,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     <button class="btn" id="d-assign" disabled>Assign project</button>
   </div>
   <p class="err" id="d-assign-err" role="alert" hidden></p>
-  <nav class="tabs" id="d-tabs"></nav>
+  <nav class="tabs" id="d-tabs" aria-label="Job files" tabindex="-1"></nav>
   <div class="pager" id="d-pager">
     <div class="gallery" id="d-gallery" aria-label="Pasted images" hidden></div>
     <ul class="file-list" id="d-files" aria-label="Attached files" hidden></ul>
@@ -6732,19 +6732,21 @@ function panelFocus() {
 const needsControls = (pick) => [...$('needs-form').querySelectorAll(pick)];
 
 // Focuses the same tab, or the same control of the same needs.md with its selection and its place
-// on screen. The active tab takes focus when that one is gone, disabled or a different link.
+// on screen. The active tab takes focus when that one is gone, disabled or a different link, or
+// when the tab row itself held focus while another job loaded. Close takes it when there are no tabs.
 function restorePanelFocus(held) {
   if (!held) return;
   const tabs = [...$('d-tabs').querySelectorAll('.tab')];
   let el;
-  if (held.tab) el = tabs.find((t) => t.dataset.name === held.tab);
+  if ('tab' in held) el = tabs.find((t) => t.dataset.name === held.tab);
   else if ($('needs-form')?.dataset.sha === held.sha) {
     el = needsControls(held.pick)[held.at];
     if (el?.getAttribute('href') !== held.href) el = null;
   }
-  if (!el || el.disabled) el = tabs.find((t) => t.classList.contains('active'));
-  el?.focus({ preventScroll: true });
-  if (!el?.closest('#needs-form')) return;
+  if (!el || el.disabled) el = tabs.find((t) => t.classList.contains('active')) ?? $('d-close');
+  el.focus({ preventScroll: true });
+  if (!held.tab && el.matches('.tab')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!el.closest('#needs-form')) return;
   $('d-doc').scrollTop += el.getBoundingClientRect().top - held.top;
   if (el.tagName === 'TEXTAREA') el.setSelectionRange(held.start, held.end);
 }
@@ -7067,7 +7069,10 @@ async function openJob(id) {
     filesLoading = true;
     pageView = 'html';
     pageRounds = new Map();
+    const inTabs = $('d-tabs').contains(document.activeElement);
     $('d-tabs').innerHTML = '';
+    // The row holds focus until renderDetail() draws the new job's tabs.
+    if (inTabs) $('d-tabs').focus({ preventScroll: true });
     setDocHtml('<p class="muted">loading files</p>');
     refreshPicker();
   }
