@@ -208,6 +208,7 @@
   "tests/browser/inbox-red-flags.test.mjs",
   "tests/browser/notifications.test.mjs",
   "tests/browser/needs-you-form.test.mjs",
+  "tests/browser/drawer-focus.test.mjs",
   "tests/browser/drawer-swipe.test.mjs",
   "tests/browser/stepper-swipe.test.mjs",
   "tests/browser/lightbox.test.mjs",

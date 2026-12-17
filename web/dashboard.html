@@ -6591,7 +6591,9 @@ function answersMarkdown(parsed, answers, sha, now) {
 
 let needsStorageFailed = false;
 let needsSaving = false;
-// The last saved submit as { job, sha, boardError, cleared }, so a later redraw of the same form keeps its message.
+// Counts edits to the needs form, so a submit can tell that one happened while it was saving.
+let needsEdits = 0;
+// The last saved submit as { job, sha, edited, boardError, cleared }, so a later redraw of the same form keeps its message.
 let needsResult = null;
 const needsMemory = new Map();
 const needsKey = (j, f) => 'factory-needs-draft:' + j.project + '/' + j.id + '/' + f.sha;
@@ -6657,6 +6659,7 @@ function resultNote(disabled) {
   const [row = r?.job, f] = needsFile();
   if (r?.job.id !== openId || r.sha !== f.sha) return '';
   if (disabled) return answeredStatus(row);
+  if (r.edited) return '';
   if (String(row.needs ?? '').includes('#' + row.id + '/needs'))
     return r.boardError ? 'Saved to answers.md, but the board still shows this job waiting on you (' + r.boardError.message + '). Submit again to retry.' : '';
   return r.cleared && row.stage === 'needs-human' ? answeredStatus(row) : '';
@@ -6679,7 +6682,7 @@ function renderNeeds(j, f) {
   if (!waiting) notes.push('This job is no longer waiting on you. The form is read-only.');
   if (savedNote(f)) notes.push(savedNote(f));
   return notes.map((n) => '<p class="muted">' + esc(n) + '</p>').join('') +
-    '<form id="needs-form" novalidate>' + needsFieldsets(parsed, draft, off, f.triage) +
+    '<form id="needs-form" data-sha="' + f.sha + '" novalidate>' + needsFieldsets(parsed, draft, off, f.triage) +
     '<p class="muted" id="ask-storage"' + (needsStorageFailed ? '' : ' hidden') + '>Browser storage is unavailable, so these answers last only while this tab stays open.</p>' +
     '<div class="ask-bar"><button class="btn primary" id="ask-submit" type="submit"' + off + '>Submit answers</button>' +
     '<span id="ask-status" role="status"></span></div></form>';
@@ -6715,19 +6718,35 @@ async function loadNeedsTriage(j, sha) {
   } catch { return null; }
 }
 
-// Redraws the open needs form with its record, keeping the focused control, its selection
-// and its place on screen.
-function redrawNeeds() {
-  const controls = () => [...($('needs-form')?.querySelectorAll('input, textarea, button') ?? [])];
-  const at = controls().indexOf(document.activeElement);
-  const { selectionStart, selectionEnd } = document.activeElement;
-  const top = at >= 0 ? document.activeElement.getBoundingClientRect().top : 0;
-  renderDetail();
-  const el = controls()[at];
-  if (at < 0 || !el) return;
-  el.focus({ preventScroll: true });
-  $('d-doc').scrollTop += el.getBoundingClientRect().top - top;
-  if (el.tagName === 'TEXTAREA') el.setSelectionRange(selectionStart, selectionEnd);
+// The tab or needs form control that has focus, so renderDetail() can give it back, or null.
+function panelFocus() {
+  const el = document.activeElement;
+  if ($('d-tabs').contains(el)) return { tab: el.dataset.name };
+  const form = el?.closest('#needs-form');
+  if (!form) return null;
+  const pick = el.matches('a') ? 'a[href]' : 'input, textarea, button';
+  return { sha: form.dataset.sha, pick, href: el.getAttribute('href'), at: needsControls(pick).indexOf(el), top: el.getBoundingClientRect().top, start: el.selectionStart, end: el.selectionEnd };
+}
+
+// Links and form controls are indexed apart, since autolink() adds links as jobs join the board.
+const needsControls = (pick) => [...$('needs-form').querySelectorAll(pick)];
+
+// Focuses the same tab, or the same control of the same needs.md with its selection and its place
+// on screen. The active tab takes focus when that one is gone, disabled or a different link.
+function restorePanelFocus(held) {
+  if (!held) return;
+  const tabs = [...$('d-tabs').querySelectorAll('.tab')];
+  let el;
+  if (held.tab) el = tabs.find((t) => t.dataset.name === held.tab);
+  else if ($('needs-form')?.dataset.sha === held.sha) {
+    el = needsControls(held.pick)[held.at];
+    if (el?.getAttribute('href') !== held.href) el = null;
+  }
+  if (!el || el.disabled) el = tabs.find((t) => t.classList.contains('active'));
+  el?.focus({ preventScroll: true });
+  if (!el?.closest('#needs-form')) return;
+  $('d-doc').scrollTop += el.getBoundingClientRect().top - held.top;
+  if (el.tagName === 'TEXTAREA') el.setSelectionRange(held.start, held.end);
 }
 
 // The stored choice for question p, or null unless its header and every label match.
@@ -6772,6 +6791,7 @@ async function submitNeeds() {
   const [j, f] = needsFile();
   const id = j.id;
   const answers = collectNeeds($('needs-form'));
+  const edits = needsEdits;
   needsSaving = true;
   needsResult = null;
   updateNeedsBar();
@@ -6782,10 +6802,11 @@ async function submitNeeds() {
       await poll();
       needsSaving = false;
       await openJob(id);
-      needsResult = { job: j, sha: f.sha, boardError: result.boardError, cleared: result.cleared };
+      needsResult = { job: j, sha: f.sha, edited: needsEdits !== edits, boardError: result.boardError, cleared: result.cleared };
       const submit = $('ask-submit');
       if (!submit) return;
       updateNeedsBar();
+      if (document.activeElement !== document.body) return;
       if (submit.disabled) $('d-tabs').querySelector('.tab.active')?.focus();
       else submit.focus();
       return;
@@ -6800,8 +6821,8 @@ async function submitNeeds() {
   $('ask-status').textContent = message;
 }
 
-$('d-doc').addEventListener('input', (e) => { if (e.target.closest('#needs-form')) { needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
-$('d-doc').addEventListener('change', (e) => { if (e.target.closest('#needs-form')) { needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
+$('d-doc').addEventListener('input', (e) => { if (e.target.closest('#needs-form')) { needsEdits++; needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
+$('d-doc').addEventListener('change', (e) => { if (e.target.closest('#needs-form')) { needsEdits++; needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
 $('d-doc').addEventListener('submit', (e) => { if (e.target.id === 'needs-form') { e.preventDefault(); submitNeeds(); } });
 // A same-tab job link swaps #d-doc, so focus moves to the close button once the hash changes, as in the job picker.
 // A plain click on a page image opens the viewer over every image on the page. A modified
@@ -7079,7 +7100,7 @@ async function openJob(id) {
   if (needsFile && !needsFile.triage) loadNeedsTriage(j, needsFile.sha).then((triage) => {
     if (!triage || openId !== id || !files.includes(needsFile)) return;
     needsFile.triage = triage;
-    if (activeFile === 'needs.md') redrawNeeds();
+    if (activeFile === 'needs.md') renderDetail();
   });
   // A hash tab that isn't written yet stays in the URL, so the poll can open it once it lands.
   if (activeFile && !pendingTab()) writeHash();
@@ -7423,6 +7444,7 @@ function pageHtml(j, f) {
 }
 
 function renderDetail() {
+  const held = panelFocus();
   const prev = pillBox();
   $('d-tabs').innerHTML = files.map((f) =>
     '<button class="tab' + (f.name === activeFile ? ' active' : '') + '" data-name="' + esc(f.name) + '" title="' + esc(f.name) + '">' + esc(label(f.name)) + tabStatus(f) + '</button>'
@@ -7450,6 +7472,7 @@ function renderDetail() {
   renderMermaid();
   if ($('needs-form')) updateNeedsBar();
   measureHead();
+  restorePanelFocus(held);
 }
 
 const IDEA_IMAGE = /^[0-9a-f]{64}\.png$/;
@@ -7670,8 +7693,10 @@ async function renderMermaid() {
 }
 
 function selectTab(name) {
+  const inTabs = $('d-tabs').contains(document.activeElement);
   activeFile = name;
   renderDetail();
+  if (inTabs) $('d-tabs').querySelector('.tab.active').focus({ preventScroll: true });
   writeHash();
   $('d-tabs').querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('d-doc').scrollTop = 0;

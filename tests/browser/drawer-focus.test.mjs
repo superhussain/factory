@@ -1,0 +1,194 @@
+// The job panel rebuilds its tabs and needs form on a tab press and on a live board change.
+// Keyboard focus stays on the same control, or moves to the active tab when that control is gone.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { prepareAssets } from "../../tools/assets.mjs";
+import { withBrowserFixture, seedProject, seedBoard } from "../support/browser-server.mjs";
+
+const SEED = "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n";
+const NEEDS = `# Pick a release path
+
+## Question: Release path
+Which path should the sample take?
+Pick: one
+- Fast: ship now.
+- Careful: wait a day.
+
+## Question: Extras
+Which extras should ship with it?
+Pick: many
+- Docs: write the docs.
+- Tests: add more tests.
+`;
+const wait = { polling: 50 };
+const row = (updated, extra = {}) => ({
+  id: "001-focus",
+  project: "sample",
+  title: "Synthetic focus job",
+  stage: "needs-human",
+  needs: "answer the questions at #001-focus/needs",
+  updated,
+  ...extra,
+});
+
+async function putFile(origin, name, body) {
+  const path = `/api/jobs/sample/001-focus/${name}`;
+  const current = await fetch(origin + path);
+  const headers = current.ok
+    ? { "If-Match": current.headers.get("ETag") }
+    : { "If-None-Match": "*" };
+  const r = await fetch(origin + path, { method: "PUT", headers, body });
+  assert.equal(r.status, 200, path);
+}
+
+test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(origin, "sample", SEED);
+    await seedBoard(origin, [row("2026-01-01T00:00:00Z")]);
+    await putFile(origin, "spec.md", "# Spec\n\nSynthetic spec.\n");
+    await putFile(origin, "build.md", "# Build\n\nSynthetic build.\n");
+    await putFile(origin, "needs.md", NEEDS);
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    const open = async (tab) => {
+      await page.goto("about:blank");
+      await page.goto(`${origin}/#001-focus/${tab}`, { waitUntil: "load" });
+      await page.waitForSelector(`.tab.active[data-name="${tab}.md"]`, wait);
+    };
+    let minute = 0;
+    const liveRedraw = async (extra, more = []) => {
+      await page.$eval("#d-tabs .tab", (el) => {
+        el.dataset.before = "redraw";
+      });
+      minute += 1;
+      await seedBoard(origin, [
+        row(`2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`, extra),
+        ...more,
+      ]);
+      await page.evaluate(() => poll());
+      await page.waitForFunction(() => !document.querySelector("#d-tabs [data-before]"), wait);
+    };
+    const focused = () =>
+      page.evaluate(() => document.activeElement.dataset.name ?? document.activeElement.tagName);
+    const active = () => page.$eval(".tab.active", (el) => el.dataset.name);
+
+    await t.test("Enter on a tab", async () => {
+      await open("build");
+      await page.focus('.tab[data-name="spec.md"]');
+      await page.keyboard.press("Enter");
+      assert.equal(await active(), "spec.md");
+      assert.equal(await focused(), "spec.md");
+      assert.equal(
+        await page.evaluate(() => document.activeElement.matches(":focus-visible")),
+        true,
+      );
+    });
+
+    await t.test("arrow key from a tab", async () => {
+      await open("spec");
+      await page.focus('.tab[data-name="spec.md"]');
+      await page.keyboard.press("ArrowRight");
+      assert.notEqual(await active(), "spec.md");
+      assert.equal(await focused(), await active());
+    });
+
+    await t.test("live redraw on a tab", async () => {
+      await open("build");
+      await page.focus('.tab[data-name="spec.md"]');
+      await liveRedraw();
+      assert.equal(await active(), "build.md");
+      assert.equal(await focused(), "spec.md");
+    });
+
+    await t.test("live redraw with focus elsewhere", async () => {
+      await open("build");
+      await page.focus("#d-close");
+      await liveRedraw();
+      assert.equal(await page.evaluate(() => document.activeElement.id), "d-close");
+    });
+
+    await t.test("live redraw while typing an answer", async () => {
+      await open("needs");
+      await page.type("fieldset.ask:nth-of-type(2) textarea", "Hold");
+      await page.keyboard.press("ArrowLeft");
+      await liveRedraw();
+      await page.keyboard.type("-");
+      assert.equal(
+        await page.$eval("fieldset.ask:nth-of-type(2) textarea", (el) => el.value),
+        "Hol-d",
+      );
+    });
+
+    await t.test("live redraw on an answer option", async () => {
+      await open("needs");
+      await page.focus("fieldset.ask:nth-of-type(2) input[value='1']");
+      await liveRedraw();
+      assert.deepEqual(
+        await page.evaluate(() => [document.activeElement.name, document.activeElement.value]),
+        ["q1", "1"],
+      );
+    });
+
+    await t.test("live redraw with new questions", async () => {
+      await open("needs");
+      await page.focus("fieldset.ask:nth-of-type(2) textarea");
+      await putFile(origin, "needs.md", NEEDS.replace("Extras", "Owner"));
+      await liveRedraw();
+      assert.equal(await focused(), "needs.md");
+    });
+
+    await t.test("live redraw to a read-only form", async () => {
+      await open("needs");
+      await page.focus("fieldset.ask:nth-of-type(2) textarea");
+      await liveRedraw({ stage: "build", needs: undefined });
+      assert.equal(await page.$eval("#ask-submit", (el) => el.disabled), true);
+      assert.equal(await focused(), "needs.md");
+    });
+
+    await t.test("live redraw when a job joins and its links appear", async () => {
+      await putFile(
+        origin,
+        "needs.md",
+        NEEDS.replace("# Pick a release path", "# 900-other 900-other 900-other"),
+      );
+      await seedBoard(origin, [row("2026-01-01T00:00:00Z")]);
+      await open("needs");
+      await page.type("fieldset.ask:nth-of-type(2) textarea", "Hold");
+      await liveRedraw(undefined, [{ ...row("2026-01-01T00:00:00Z"), id: "900-other" }]);
+      await page.keyboard.type("x");
+      assert.equal(
+        await page.$eval("fieldset.ask:nth-of-type(2) textarea", (el) => el.value),
+        "Holdx",
+      );
+    });
+
+    await t.test(
+      "live redraw when an earlier job link appears before the focused link",
+      async () => {
+        await putFile(
+          origin,
+          "needs.md",
+          NEEDS.replace("# Pick a release path", "# 800-early 900-other"),
+        );
+        await seedBoard(origin, [
+          row("2026-01-01T00:00:00Z"),
+          { ...row("2026-01-01T00:00:00Z"), id: "900-other" },
+        ]);
+        await open("needs");
+        await page.focus("#needs-form a[href]");
+        const href = await page.evaluate(() => document.activeElement.getAttribute("href"));
+        assert.equal(href, "#900-other");
+        await liveRedraw(undefined, [
+          { ...row("2026-01-01T00:00:00Z"), id: "800-early" },
+          { ...row("2026-01-01T00:00:00Z"), id: "900-other" },
+        ]);
+        assert.equal(await focused(), "needs.md");
+      },
+    );
+
+    assert.deepEqual(errors, []);
+  });
+});
