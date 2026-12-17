@@ -31,8 +31,8 @@ const row = (updated, extra = {}) => ({
   ...extra,
 });
 
-async function putFile(origin, name, body) {
-  const path = `/api/jobs/sample/001-focus/${name}`;
+async function putFile(origin, name, body, id = "001-focus") {
+  const path = `/api/jobs/sample/${id}/${name}`;
   const current = await fetch(origin + path);
   const headers = current.ok
     ? { "If-Match": current.headers.get("ETag") }
@@ -188,6 +188,118 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
         assert.equal(await focused(), "needs.md");
       },
     );
+
+    const next = { ...row("2026-01-01T00:00:00Z"), id: "002-next", title: "Synthetic next job" };
+    // Opens 001-focus on its last tab, then holds the next job's files until release().
+    const openLastTab = async () => {
+      await open("needs");
+      await page.evaluate(() => {
+        const load = loadFiles;
+        window.held = [];
+        loadFiles = async (j) => {
+          await new Promise((resolve) => window.held.push(resolve));
+          return load(j);
+        };
+      });
+      await page.focus('.tab[data-name="needs.md"]');
+    };
+    const pressToOpen = async (key, id) => {
+      await page.keyboard.press(key);
+      await page.waitForFunction((id) => openId === id && filesLoading, wait, id);
+    };
+    const release = async () => {
+      await page.evaluate(() => window.held.forEach((resolve) => resolve()));
+      await page.waitForFunction(() => !filesLoading, wait);
+    };
+
+    await t.test("Right on the last tab opens the next job", async () => {
+      await putFile(origin, "needs.md", NEEDS);
+      await putFile(origin, "spec.md", "# Spec\n\nSynthetic next spec.\n", next.id);
+      await putFile(origin, "build.md", "# Build\n\nSynthetic next build.\n", next.id);
+      await seedBoard(origin, [row("2026-01-01T00:00:00Z"), next]);
+      await openLastTab();
+      await pressToOpen("ArrowRight", next.id);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "d-tabs");
+      await release();
+      assert.equal(await active(), "spec.md");
+      assert.equal(await focused(), "spec.md");
+      assert.equal(
+        await page.evaluate(() => document.activeElement.matches(":focus-visible")),
+        true,
+      );
+      await page.keyboard.press("Tab");
+      assert.equal(await focused(), "build.md");
+    });
+
+    await t.test("Left on the first tab opens the previous job", async () => {
+      await open("spec");
+      await page.goto(`${origin}/#002-next/spec`);
+      await page.waitForFunction(() => openId === "002-next" && activeFile === "spec.md", wait);
+      await page.focus('.tab[data-name="spec.md"]');
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => openId === "001-focus" && !filesLoading, wait);
+      assert.equal(await focused(), await active());
+    });
+
+    await t.test("focus moved during the load stays put", async () => {
+      await openLastTab();
+      await pressToOpen("ArrowRight", next.id);
+      await page.focus("#d-close");
+      await release();
+      assert.equal(await active(), "spec.md");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "d-close");
+    });
+
+    await t.test("focus outside the tabs is not pulled into them", async () => {
+      await openLastTab();
+      await page.focus("#d-close");
+      await pressToOpen("ArrowRight", next.id);
+      await release();
+      assert.equal(await page.evaluate(() => document.activeElement.id), "d-close");
+    });
+
+    await t.test("Right twice before the files load", async () => {
+      const third = { ...next, id: "003-third", title: "Synthetic third job" };
+      await putFile(origin, "spec.md", "# Spec\n\nSynthetic third spec.\n", third.id);
+      await seedBoard(origin, [row("2026-01-01T00:00:00Z"), next, third]);
+      await openLastTab();
+      await pressToOpen("ArrowRight", next.id);
+      await pressToOpen("ArrowRight", third.id);
+      await release();
+      assert.equal(await active(), "spec.md");
+      assert.equal(await focused(), "spec.md");
+    });
+
+    await t.test("the next job has no files", async () => {
+      await seedBoard(origin, [
+        row("2026-01-01T00:00:00Z"),
+        { ...next, id: "004-empty", title: "Synthetic empty job" },
+      ]);
+      await openLastTab();
+      await pressToOpen("ArrowRight", "004-empty");
+      await release();
+      assert.equal(await page.$eval("#d-tabs", (el) => el.hidden), true);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "d-close");
+    });
+
+    await t.test("Left to a tab past the edge of a phone screen", async () => {
+      await putFile(origin, "pre-review.md", "# Pre-review\n\nSynthetic checks.\n");
+      await putFile(origin, "decision.md", "# Decision\n\nSynthetic decision.\n");
+      await seedBoard(origin, [row("2026-01-01T00:00:00Z"), next]);
+      await page.setViewport({ width: 320, height: 844 });
+      await page.goto("about:blank");
+      await page.goto(`${origin}/#002-next/spec`, { waitUntil: "load" });
+      await page.waitForSelector('.tab.active[data-name="spec.md"]', wait);
+      await page.focus('.tab[data-name="spec.md"]');
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => openId === "001-focus" && !filesLoading, wait);
+      assert.equal(await focused(), "needs.md");
+      const box = await page.$eval(".tab.active", (el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right };
+      });
+      assert.ok(box.left >= 0 && box.right < 321, JSON.stringify(box));
+    });
 
     assert.deepEqual(errors, []);
   });
