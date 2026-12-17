@@ -190,17 +190,24 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
     );
 
     const next = { ...row("2026-01-01T00:00:00Z"), id: "002-next", title: "Synthetic next job" };
-    // Opens 001-focus on its last tab, then holds the next job's files until release().
+    // Opens 001-focus on its last tab, then holds the next jobs' file requests until release().
+    let held = [];
+    let intercepting = false;
+    let holding = false;
+    page.on("request", (request) => {
+      if (!intercepting) return;
+      if (holding && /^\/api\/jobs\/sample\/(?!001-focus\/)/.test(new URL(request.url()).pathname))
+        return held.push(request);
+      request.continue();
+    });
     const openLastTab = async () => {
       await open("needs");
-      await page.evaluate(() => {
-        const load = loadFiles;
-        window.held = [];
-        loadFiles = async (j) => {
-          await new Promise((resolve) => window.held.push(resolve));
-          return load(j);
-        };
-      });
+      held = [];
+      holding = true;
+      intercepting = true;
+      // The dashboard service worker hides its fetches from interception, so the page skips it.
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
       await page.focus('.tab[data-name="needs.md"]');
     };
     const pressToOpen = async (key, id) => {
@@ -208,8 +215,11 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       await page.waitForFunction((id) => openId === id && filesLoading, wait, id);
     };
     const release = async () => {
-      await page.evaluate(() => window.held.forEach((resolve) => resolve()));
+      holding = false;
+      held.forEach((request) => request.continue());
       await page.waitForFunction(() => !filesLoading, wait);
+      intercepting = false;
+      await page.setRequestInterception(false);
     };
 
     await t.test("Right on the last tab opens the next job", async () => {

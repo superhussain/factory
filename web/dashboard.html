@@ -6745,7 +6745,7 @@ function restorePanelFocus(held) {
   }
   if (!el || el.disabled) el = tabs.find((t) => t.classList.contains('active')) ?? $('d-close');
   el.focus({ preventScroll: true });
-  if (!held.tab && el.matches('.tab')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (el.matches('.tab') && el.dataset.name !== held.tab) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (!el.closest('#needs-form')) return;
   $('d-doc').scrollTop += el.getBoundingClientRect().top - held.top;
   if (el.tagName === 'TEXTAREA') el.setSelectionRange(held.start, held.end);
