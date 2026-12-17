@@ -165,6 +165,30 @@ test("job panel keeps keyboard focus", { timeout: 180000 }, async (t) => {
       );
     });
 
+    await t.test(
+      "live redraw when an earlier job link appears before the focused link",
+      async () => {
+        await putFile(
+          origin,
+          "needs.md",
+          NEEDS.replace("# Pick a release path", "# 800-early 900-other"),
+        );
+        await seedBoard(origin, [
+          row("2026-01-01T00:00:00Z"),
+          { ...row("2026-01-01T00:00:00Z"), id: "900-other" },
+        ]);
+        await open("needs");
+        await page.focus("#needs-form a[href]");
+        const href = await page.evaluate(() => document.activeElement.getAttribute("href"));
+        assert.equal(href, "#900-other");
+        await liveRedraw(undefined, [
+          { ...row("2026-01-01T00:00:00Z"), id: "800-early" },
+          { ...row("2026-01-01T00:00:00Z"), id: "900-other" },
+        ]);
+        assert.equal(await focused(), "needs.md");
+      },
+    );
+
     assert.deepEqual(errors, []);
   });
 });

@@ -6725,20 +6725,23 @@ function panelFocus() {
   const form = el?.closest('#needs-form');
   if (!form) return null;
   const pick = el.matches('a') ? 'a[href]' : 'input, textarea, button';
-  return { sha: form.dataset.sha, pick, at: needsControls(pick).indexOf(el), top: el.getBoundingClientRect().top, start: el.selectionStart, end: el.selectionEnd };
+  return { sha: form.dataset.sha, pick, href: el.getAttribute('href'), at: needsControls(pick).indexOf(el), top: el.getBoundingClientRect().top, start: el.selectionStart, end: el.selectionEnd };
 }
 
 // Links and form controls are indexed apart, since autolink() adds links as jobs join the board.
 const needsControls = (pick) => [...$('needs-form').querySelectorAll(pick)];
 
 // Focuses the same tab, or the same control of the same needs.md with its selection and its place
-// on screen. The active tab takes focus when that one is gone or disabled.
+// on screen. The active tab takes focus when that one is gone, disabled or a different link.
 function restorePanelFocus(held) {
   if (!held) return;
   const tabs = [...$('d-tabs').querySelectorAll('.tab')];
   let el;
   if (held.tab) el = tabs.find((t) => t.dataset.name === held.tab);
-  else if ($('needs-form')?.dataset.sha === held.sha) el = needsControls(held.pick)[held.at];
+  else if ($('needs-form')?.dataset.sha === held.sha) {
+    el = needsControls(held.pick)[held.at];
+    if (el?.getAttribute('href') !== held.href) el = null;
+  }
   if (!el || el.disabled) el = tabs.find((t) => t.classList.contains('active'));
   el?.focus({ preventScroll: true });
   if (!el?.closest('#needs-form')) return;
