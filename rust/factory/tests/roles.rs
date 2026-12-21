@@ -834,6 +834,19 @@ fn assertion_ledger() {
 }
 
 #[test]
+fn builder_binds_device_server_to_one_address() {
+    let builder = flat("agents/factory-builder.md");
+    all(
+        &builder,
+        &[
+            "the one address the device reaches",
+            "Never bind `0.0.0.0`, `::` or every interface.",
+            "`Bind: <address>:<port>`",
+        ],
+    );
+}
+
+#[test]
 fn review_code_new_tests_and_spec_checks() {
     let review = flat("agents/factory-review-code.md");
     all(
