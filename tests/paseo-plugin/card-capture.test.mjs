@@ -26,6 +26,7 @@ test("the card capture bundles the real screen with owned stubs", async () => {
     "Your sign-in has expired",
     "Factory did not load",
     "Sign in to your factory",
+    "Open your factory board",
   ])
     assert.ok(code.includes(title), `the bundle holds "${title}"`);
 });

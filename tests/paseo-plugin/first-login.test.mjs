@@ -5,9 +5,7 @@ import test from "node:test";
 import {
   firstLoginSteps,
   hasLoadedBefore,
-  isBrowserOrigin,
   markLoaded,
-  openLabel,
   paseoOrigin,
 } from "../../paseo-plugin/shared/first-login.ts";
 
@@ -74,27 +72,8 @@ test("the web origin comes from the page", () => {
   assert.equal(calls.origin, 1);
 });
 
-test("in a browser, step 1 sends Safari users to a browser tab", () => {
-  const steps = firstLoginSteps(true);
+test("step 1 sends Safari users to a browser tab", () => {
+  const steps = firstLoginSteps();
   assert.equal(steps.length, 4);
   assert.match(steps[0], /Open in a browser tab/);
-});
-
-test("desktop keeps the three Sign in steps", () => {
-  assert.deepEqual(firstLoginSteps(false), [
-    "Select Sign in. A small Paseo window opens on the Cloudflare Access page.",
-    "Enter your email, then the code Cloudflare sends you.",
-    "That window closes once your board shows, and this page reloads. If it stays open, close it.",
-  ]);
-});
-
-test("the open button names a tab in a browser and the browser on desktop", () => {
-  assert.equal(openLabel(true), "Open in a browser tab");
-  assert.equal(openLabel(false), "Open in your browser");
-});
-
-test("only http and https Paseo origins count as a browser", () => {
-  assert.equal(isBrowserOrigin("https://app.paseo.sh"), true);
-  assert.equal(isBrowserOrigin("paseo://app"), false);
-  assert.equal(isBrowserOrigin(null), false);
 });
