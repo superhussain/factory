@@ -3,7 +3,7 @@ import { execCommand } from "@getpaseo/plugin/server";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { factoryInbox, type InboxEvent } from "../shared/inbox";
+import { factoryInbox, INBOX_MAX_BUFFER, type InboxEvent } from "../shared/inbox";
 import { runtimeCommand, type SkillFiles } from "../shared/runtime";
 
 const SKILL_PATHS = [".claude/skills/factory", ".agents/skills/factory"];
@@ -39,7 +39,7 @@ export async function readInbox(skill: string): Promise<InboxEvent | null> {
   try {
     ({ stdout } = await execCommand(command, [...args, "inbox"], {
       timeout: 30_000,
-      maxBuffer: 1_048_576,
+      maxBuffer: INBOX_MAX_BUFFER,
     }));
   } catch {
     return null;

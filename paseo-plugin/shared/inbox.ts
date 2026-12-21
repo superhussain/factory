@@ -2,6 +2,9 @@ import { defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { EMBED_ID, JOB_ID } from "./embed.ts";
 
+// `factory inbox` stdout holds three lists of up to 500 rows, escaped when non-ASCII.
+export const INBOX_MAX_BUFFER = 8 * 1024 * 1024;
+
 export const factoryInbox = defineSubscription({
   name: "factory.inbox",
   input: z.object({}),
