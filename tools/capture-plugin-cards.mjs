@@ -1,7 +1,7 @@
 // Paseo plugin card capture: bundles the real paseo-plugin/client/dashboard-screen.tsx
 // with the owned stubs in tools/paseo-capture/ and screenshots its five cards (first
-// login, stall, sign-in expired, desktop, desktop with no sessions) at two widths in headless Chrome, with synthetic
-// settings and every network request aborted. Never part of CI: run by hand with
+// login, stall, sign-in expired, desktop, desktop with no sessions) at two widths in
+// headless Chrome, with synthetic settings and every network request aborted. Never part of CI: run by hand with
 // `node tools/capture-plugin-cards.mjs --capture <outdir> [--plugin <paseo-plugin dir>]`.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
