@@ -1,10 +1,11 @@
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
-import { openExternalUrl, useSettings, useWorkspaces } from "@getpaseo/plugin/client";
+import { openExternalUrl, useHosts, useSettings, useWorkspaces } from "@getpaseo/plugin/client";
 import { ExternalLink, Icon, Loading, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { dashboardHost, parseDashboardOrigin, type EmbedMessage } from "../shared/embed";
 import { frameUrl, jumpUrl, startUrl } from "../shared/location";
+import type { Inbox } from "../shared/arrivals";
 import type { Reload } from "../shared/reload";
 import { firstLoginSteps } from "../shared/first-login";
 import {
@@ -17,6 +18,14 @@ import {
   recentFirst,
 } from "../shared/desktop";
 import { createOpenLimiter } from "../shared/open-limit";
+import {
+  NO_SESSIONS,
+  OPEN_SESSION,
+  openableSessions,
+  sessionDetail,
+  sessionLabel,
+  SESSIONS_TITLE,
+} from "../shared/sessions";
 import { factorySettings } from "../shared/settings";
 import { CARD_ID } from "../shared/warm-frame";
 import {
@@ -34,11 +43,17 @@ import {
 
 const READY_TIMEOUT_MS = 4000;
 
-export function dashboardScreen(client: PluginClientContext, reload: Reload) {
+export function dashboardScreen(
+  client: PluginClientContext,
+  reload: Reload,
+  inbox: Pick<Inbox, "listen" | "sessions">,
+) {
   return function DashboardScreen({ theme, layout, params, navigation }: PluginScreenProps) {
     const settings = useSettings(factorySettings);
     const openBrowser = navigation?.openBrowser;
     const [latest] = useWorkspaces({ orderBy: recentFirst });
+    const hosts = useHosts();
+    const rows = openableSessions(useSyncExternalStore(inbox.listen, inbox.sessions), hosts);
     const toast = useToast();
     const [load, setLoad] = useState(0);
     const [ready, setReady] = useState(false);
@@ -134,6 +149,14 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
         justifyContent: "center" as const,
         backgroundColor: theme.colors.surface2,
       },
+      sessionRow: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 12,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderColor: theme.colors.border,
+      },
       actions: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 12 },
       button: {
         flexDirection: "row" as const,
@@ -154,9 +177,16 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
       buttonText: { color: theme.colors.accentForeground, fontWeight: "600" as const },
       secondaryText: { color: theme.colors.foreground, fontWeight: "600" as const },
     };
-    const button = (label: string, onPress: () => void, icon?: string, secondary?: boolean) => (
+    const button = (
+      label: string,
+      onPress: () => void,
+      icon?: string,
+      secondary?: boolean,
+      a11y?: string,
+    ) => (
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={a11y}
         style={[styles.button, secondary ? styles.secondary : null]}
         onPress={onPress}
       >
@@ -221,6 +251,25 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
                   )
                 : null}
               {button(DESKTOP_EXTERNAL, () => void openExternalUrl(src), undefined, true)}
+            </View>
+            <View style={{ gap: 12 }}>
+              <Text style={styles.stepLabel}>{SESSIONS_TITLE}</Text>
+              {rows.length === 0 ? <Text style={styles.footnote}>{NO_SESSIONS}</Text> : null}
+              {rows.map((row) => (
+                <View key={row.id} style={styles.sessionRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.text}>{row.id}</Text>
+                    <Text style={styles.footnote}>{sessionDetail(row)}</Text>
+                  </View>
+                  {button(
+                    OPEN_SESSION,
+                    () => navigation?.openAgent({ agentId: row.agent, serverId: row.server }),
+                    undefined,
+                    true,
+                    sessionLabel(row.id),
+                  )}
+                </View>
+              ))}
             </View>
           </View>
         </ScrollView>

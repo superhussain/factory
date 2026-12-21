@@ -32,7 +32,35 @@ const THEMES = {
 };
 const THEME = THEMES[globalThis.FACTORY_CAPTURE_SCHEME] ?? THEMES.dark;
 
-const Screen = dashboardScreen({ openSettings() {} }, { fire() {}, listen: () => () => {} });
+const SESSIONS = [
+  {
+    id: "412-sample-job",
+    project: "sample",
+    title: "Sample job",
+    server: "host-1",
+    agent: "agt-412",
+  },
+  {
+    id: "413-sample-docs",
+    project: "sample",
+    title: "Sample docs",
+    server: "host-1",
+    agent: "agt-413",
+  },
+  {
+    id: "414-sample-away",
+    project: "sample",
+    title: "Sample away",
+    server: "host-9",
+    agent: "agt-414",
+  },
+];
+
+const Screen = dashboardScreen(
+  { openSettings() {} },
+  { fire() {}, listen: () => () => {} },
+  { sessions: () => SESSIONS, listen: () => () => {} },
+);
 
 createRoot(document.getElementById("root")).render(
   <Screen
