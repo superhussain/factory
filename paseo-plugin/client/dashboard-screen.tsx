@@ -261,19 +261,21 @@ export function dashboardScreen(
                     <Text style={styles.text}>{row.id}</Text>
                     <Text style={styles.footnote}>{sessionDetail(row)}</Text>
                   </View>
-                  {button(
-                    OPEN_SESSION,
-                    () => {
-                      try {
-                        navigation?.openAgent({ agentId: row.agent, serverId: row.server });
-                      } catch {
-                        toast.error(OPEN_FAILED);
-                      }
-                    },
-                    undefined,
-                    true,
-                    sessionLabel(row.id),
-                  )}
+                  {row.online
+                    ? button(
+                        OPEN_SESSION,
+                        () => {
+                          try {
+                            navigation?.openAgent({ agentId: row.agent, serverId: row.server });
+                          } catch {
+                            toast.error(OPEN_FAILED);
+                          }
+                        },
+                        undefined,
+                        true,
+                        sessionLabel(row.id),
+                      )
+                    : null}
                 </View>
               ))}
             </View>
