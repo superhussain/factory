@@ -6,7 +6,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
-use crate::commands::build_scaffold::scaffold;
+use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::dev_port::{claim_port, port_range};
 use crate::shared::board::{lead_of, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
@@ -682,6 +682,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 }
             }
         }
+        lines.extend(existing_spec_line(&folder));
         lines.extend(["".into(), "Feature text:".into(), py_str(&feature)]);
         if !riders.is_empty() {
             lines.extend(["".into(), "Batched ideas (spec each one):".into()]);
@@ -706,10 +707,9 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 worktrees.join(stacked).display()
             ));
         }
-        let run = scaffold(&folder)?;
-        lines.push(format!(
-            "Run section: ## Run {run} in {}, scaffolded; fill in each heading",
-            folder.join("build.md").display()
+        lines.push(run_section_line(
+            &folder.join("build.md"),
+            scaffold(&folder)?,
         ));
         if let Some(block) = steer {
             lines.extend(["".into(), block]);
@@ -744,13 +744,37 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
     Ok(())
 }
 
+/// A pointer to a spec.md already on disk, so the spec writer Reads it before it Writes.
+fn existing_spec_line(folder: &Path) -> Option<String> {
+    let spec = folder.join("spec.md");
+    spec.is_file().then(|| {
+        format!(
+            "Existing spec: {}; Read it before you Write spec.md",
+            spec.display()
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::shared::fs::temp_dir;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn existing_spec_line_only_when_spec_exists() {
+        let dir = temp_dir("existing-spec");
+        assert_eq!(existing_spec_line(&dir), None);
+        fs::write(dir.join("spec.md"), "x").unwrap();
+        assert_eq!(
+            existing_spec_line(&dir),
+            Some(format!(
+                "Existing spec: {}; Read it before you Write spec.md",
+                dir.join("spec.md").display()
+            ))
+        );
+    }
 
     #[test]
     #[should_panic(expected = "hit the regex backtrack limit; stopping")]
