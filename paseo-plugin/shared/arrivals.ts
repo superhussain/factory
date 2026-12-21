@@ -1,5 +1,7 @@
 // Which waiting jobs are new since the last snapshot, and the copy that announces them.
 
+import type { JobSession } from "./sessions.ts";
+
 export type WaitingJob = { id: string; project: string; title: string };
 
 export const MAX_ALERTS = 3;
@@ -24,16 +26,19 @@ export function needsBody(job: WaitingJob): string {
 export function createInbox(onArrive: (job: WaitingJob) => void) {
   let count = 0;
   let seen: Set<string> | null = null;
+  let sessions: JobSession[] = [];
   const listeners = new Set<() => void>();
   return {
-    apply(event: { count: number; jobs: WaitingJob[] }) {
+    apply(event: { count: number; jobs: WaitingJob[]; sessions: JobSession[] }) {
       const fresh = arrivals(seen, event.jobs);
       seen = new Set(event.jobs.map((job) => job.id));
       count = event.count;
+      sessions = event.sessions;
       fresh.slice(0, MAX_ALERTS).forEach(onArrive);
       listeners.forEach((listener) => listener());
     },
     get: () => count,
+    sessions: () => sessions,
     listen(listener: () => void) {
       listeners.add(listener);
       return () => {
