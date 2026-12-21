@@ -158,8 +158,11 @@ unique log name in the worktree or private evidence location the project names.
 After failure two, end the run for orchestrator reassessment. Identify expected
 test-authoring red checks separately; never relabel a candidate failure afterward.
 
-**build.md.** Write it on the first run and add a section per builder run, including
-respawns within a round. Fill the scaffolded run section (SCAFFOLD_ROUTING marks it). Never add another ## Run heading. Start each section with a routing record: your actual
+**build.md.** Add one section per builder run, including respawns within a round. On run 1,
+build.md does not exist yet: Write it new with the `## Run 1` section your prompt's
+`Run section:` line names, with no Read first. On a later run, `prompt build` has scaffolded
+the section (SCAFFOLD_ROUTING marks it): Read build.md, then Edit that section. Never add a `## Run`
+heading beyond the one your prompt names. Start each section with a routing record: your actual
 runtime and model, and the tier, source, and reason the orchestrator gave in your
 prompt. Report them as given; do not guess them.
 Each section holds what changed (with commit hashes),

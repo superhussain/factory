@@ -121,21 +121,14 @@ test("a frame load clears the count, then says hello", () => {
   const calls = [];
   const target = { postMessage: (message, origin) => calls.push(["hello", message, origin]) };
   const clear = (count) => calls.push(["clear", count]);
-  frameLoaded(target, ORIGIN, clear, false);
+  frameLoaded(target, ORIGIN, clear);
   assert.deepEqual(calls, [
     ["clear", null],
     ["hello", { type: "factory-embed-hello", v: 1 }, ORIGIN],
   ]);
   calls.length = 0;
-  frameLoaded(null, ORIGIN, clear, false);
+  frameLoaded(null, ORIGIN, clear);
   assert.deepEqual(calls, [["clear", null]]);
-});
-
-test("desktop hello opts in to external links", () => {
-  const calls = [];
-  const target = { postMessage: (message, origin) => calls.push([message, origin]) };
-  frameLoaded(target, ORIGIN, () => {}, true);
-  assert.deepEqual(calls, [[{ type: "factory-embed-hello", v: 1, links: "external" }, ORIGIN]]);
 });
 
 test("open url", () => {

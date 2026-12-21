@@ -1193,7 +1193,6 @@ mod tests {
     #[test]
     fn watch_build_waits_for_filled_run() {
         let (home, folder) = home("watch-build-filled", "042-sample-export");
-        crate::commands::build_scaffold::scaffold(&folder).unwrap();
         let half = "## Run 1\n\nRouting: synthetic\n\n### Tasks and commits\n\n- Task 1\n\n### Verification\n\n### Left open\n\nNone.\n";
         let clock = Cell::new(0.0);
         let sleep = |s: f64| {
@@ -1927,8 +1926,7 @@ mod tests {
 
     #[test]
     fn status_line_builder_stopped() {
-        let (home, folder) = home("status-agent", "042-sample-export");
-        crate::commands::build_scaffold::scaffold(&folder).unwrap();
+        let (home, _) = home("status-agent", "042-sample-export");
         let io = Io {
             hold: &no_hold,
             now: &|| 0.0,

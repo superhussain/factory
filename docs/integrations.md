@@ -168,13 +168,12 @@ The `factory` Paseo plugin in `paseo-plugin/` adds a Factory row to the Paseo si
    Check it with `paseo plugin ls`, which shows `factory running`.
 2. In Paseo, open Settings, Plugins, Factory and enter your dashboard origin, such as
    `https://factory.example.com`.
-3. Add each Paseo origin that frames the board to `embed_origins` in
-   `deploy/profile.json`, for example `"embed_origins": ["https://app.paseo.sh", "paseo://app"]`, then render
+3. For Paseo web, add each Paseo origin that frames the board to `embed_origins` in
+   `deploy/profile.json`, for example `"embed_origins": ["https://app.paseo.sh"]`, then render
    and deploy as [config-changes.md](config-changes.md) describes. The dashboard sends
    `frame-ancestors 'self'` plus these origins, so no other site can frame it.
    Job walkthroughs send the same list, because a browser checks every frame above a walkthrough, Paseo included.
-   The Paseo desktop app frames from `paseo://app`; list it to show the board there. It is the
-   only non-https entry accepted.
+   The Paseo desktop app needs no `embed_origins` entry, because it opens the board in a browser tab.
 
    Listing an origin trusts that host's operator. Code served from `https://app.paseo.sh` could
    frame your signed-in board and click its buttons, so list only origins whose operator you
@@ -186,20 +185,22 @@ The `factory` Paseo plugin in `paseo-plugin/` adds a Factory row to the Paseo si
    If bootstrap did not create your Access application, set the attribute to `None` by hand in its
    cookie settings.
 
-The board appears inside Paseo on web and desktop only. On iOS and Android the screen links to
-the dashboard in the browser instead. A browser that blocks third-party cookies cannot show the
-frame; the screen then offers **Sign in**, **Reload** and a button that opens the board outside Paseo. The first time, the screen shows a card with sign-in steps. In a browser, the first step points Safari users to **Open in a browser tab**. On desktop the card keeps three steps and the button reads **Open in your browser**. Once the board has loaded on that device, it shows a short card instead. Sign in opens the dashboard in a small popup inside Paseo, so the desktop app signs in with its own cookies. When the board loads there, the popup closes and the frame reloads. In Safari, or another browser that blocks third-party cookies, the frame cannot load even after sign-in. Use **Open in a browser tab** there. It opens the board, or the linked job, in a normal tab outside Paseo. In the desktop app, links that open a new tab open in your system browser. Sign in still uses a Paseo popup.
+On Paseo desktop, the Factory screen shows a card. **Open board** opens the board as a browser tab in your latest workspace, and you sign in there once. Each press adds a tab, a workspace must exist first, and the desktop app needs no `embed_origins` entry. The desktop screen shows no frame, so the badge uses the daemon's inbox count.
 
-Leave the Factory screen and come back within 4 hours, and the board is as you left it, with the same page, scroll and unsent text. Come back with a click on the Factory row, and the cursor goes back to where you were typing. Come back with the keyboard or a notification, and focus stays where it is. Until then the hidden board keeps running and uses memory. After 4 hours away, or in an older browser that cannot move the hidden board back without reloading it (it needs `Element.moveBefore`), the screen loads the dashboard page you were on. A notification opens its job instead. Press the Factory row while the screen shows to reload it. With the plugin on several hosts, the Factory screen and row appear on one host per dashboard URL, so hosts that share a URL show one Factory entry. If that host goes offline, another host with the same URL takes over within a minute. A new dashboard URL applies as soon as you save it. Hosts with different URLs each keep an entry in the screen header's host picker, and the Factory screen's title names its dashboard host, such as `factory.example.test`.
+On Paseo web the board appears in a frame. On iOS and Android the screen links to
+the dashboard in the browser instead. On Paseo web, a browser that blocks third-party cookies cannot show the
+frame; the screen then offers **Sign in**, **Reload** and a button that opens the board outside Paseo. The first time, the screen shows a card with sign-in steps. The first step points Safari users to **Open in a browser tab**. Once the board has loaded on that device, it shows a short card instead. Sign in opens the dashboard in a small popup inside Paseo. When the board loads there, the popup closes and the frame reloads. In Safari, or another browser that blocks third-party cookies, the frame cannot load even after sign-in. Use **Open in a browser tab** there. It opens the board, or the linked job, in a normal tab outside Paseo.
 
-If your Access sign-in expires while the board is open or waiting hidden, the screen shows Your sign-in has expired with a Sign in button. Signing in reloads the board. If the board recovers without a reload, for example after you sign in from another Paseo window, the card clears on its own. If keyboard focus was on the card, it moves to the board.
+On Paseo web, leave the Factory screen and come back within 4 hours, and the board is as you left it, with the same page, scroll and unsent text. Come back with a click on the Factory row, and the cursor goes back to where you were typing. Come back with the keyboard or a notification, and focus stays where it is. Until then the hidden board keeps running and uses memory. After 4 hours away, or in an older browser that cannot move the hidden board back without reloading it (it needs `Element.moveBefore`), the screen loads the dashboard page you were on. A notification opens its job instead. Press the Factory row while the screen shows to reload it. With the plugin on several hosts, the Factory screen and row appear on one host per dashboard URL, so hosts that share a URL show one Factory entry. If that host goes offline, another host with the same URL takes over within a minute. A new dashboard URL applies as soon as you save it. Hosts with different URLs each keep an entry in the screen header's host picker, and the Factory screen's title names its dashboard host, such as `factory.example.test`.
+
+On Paseo web, if your Access sign-in expires while the board is open or waiting hidden, the screen shows Your sign-in has expired with a Sign in button. Signing in reloads the board. If the board recovers without a reload, for example after you sign in from another Paseo window, the card clears on its own. If keyboard focus was on the card, it moves to the board.
 
 Turn on Open in Factory buttons under Agent replies in these settings. When an agent's reply links to your dashboard URL, an Open in Factory button under the reply opens that page on the Factory screen.
 
 ### Inbox badge
 
 The Factory row shows the same number as the dashboard's Inbox badge: jobs waiting on you plus
-unchecked backlog lines. While the Factory screen shows your board, the framed dashboard sends its
+unchecked backlog lines. On Paseo web, while the Factory screen shows your board, the framed dashboard sends its
 own Inbox count to the Paseo origin that framed it, so the badge matches what you see, including
 the per-browser project filter. Otherwise the plugin runs `factory inbox` from the installed
 factory skill (`~/.claude/skills/factory` or `~/.agents/skills/factory`) once a minute. That count

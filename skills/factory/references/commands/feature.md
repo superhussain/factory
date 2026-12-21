@@ -31,7 +31,7 @@ feature.
    Set stage `build`, then
    spawn `factory-builder` as `builder-<id>` at the
    tier Rules selects from the spec, with its assigned dev-server port if the job
-   needs one. With `dev_ports` in the project file, `prompt build` claims that port and
+   needs one. With `dev_ports` in the project file, `prompt build` claims that port and, from run 2 on,
    scaffolds the run section; exit 4 from a full range goes in the board `note`. It commits on
    the branch and writes `build.md`.
    After every builder run, run `"$RUNTIME" build-landed "$SLUG/<id>"` and read the
