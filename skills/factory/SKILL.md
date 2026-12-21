@@ -199,7 +199,7 @@ See [pickup](references/pickup.md#prebuilt-dependencies).
 
 Every job carries a `claim` naming the session running it. The first `claim`, `hold`
 or `next` without a session prints `new session <tag>` on stderr.
-With that tag or a launch prompt's `--session <tag>`, start each shell call that
+With that tag or a launch prompt's `--session <tag>`, start every shell call that
 runs the runtime with `export FACTORY_SESSION=<tag>`, since shells start fresh.
 Without it, a write exits 6. Run `hold` before spawning each agent and after each finishes. Read [claims](references/claims.md) when `hold` prints
 `babysit requested`, a runtime call exits 5 or 6, or before a takeover.
@@ -241,7 +241,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   and handle its non-zero exits as theirs. It names the job folder, worktree, base
   branch, `$PROJECT`, the absolute path in `$DOCUMENTS` and the role's own lines.
   Roles are `spec`, `build`, `review-security`, `review-ux`, `review-ui`, `review-code` and `approve`.
-  Only `build` and the four reviews take `--round`; reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`. Without `--port`, `build` claims a `dev_ports` port and exits 4 when none is free. `build` also writes the empty `## Run N` section into `build.md`.
+  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`. Without `--port`, `build` claims a `dev_ports` port and exits 4 when none is free. `build` also writes the empty `## Run N` section into `build.md`.
   Dispatch the agent with `Your full prompt is in <printed path>. Read it first and follow it exactly.`
   Never edit the file or paste its contents. Only the builder's tier, source, reason,
   round or rework file, and the approver's `Rounds left` follow on short lines. Each agent writes only its own file.
@@ -249,7 +249,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   merges its PR, run `<this skill's dir>/runtime/factory pipeline "$SLUG"`
   and keep its JSON as `$PIPELINE`. Patch the versions onto the job with
   `set -o pipefail; <this skill's dir>/runtime/factory pipeline "$SLUG" --board | "$RUNTIME" board "$FACTORY" <id>`.
-  Read `$PIPELINE` fields from the printed JSON, never through the shell into another parser. Any non-zero exit moves the job to `needs-human` with the stderr line as
+  Read `$PIPELINE` fields from the printed JSON, and never echo it through the shell into another parser. Any non-zero exit moves the job to `needs-human` with the stderr line as
   the note and `needs` set to `fix the pipeline configuration, then resume the job`,
   and dispatches nothing. Then run `<this skill's dir>/runtime/factory documents "$SLUG"` and keep its stdout line as `$DOCUMENTS`. A non-zero exit is handled the same way, with the stderr line as the note and `needs` set to `fix the project document, then resume the job`. `prompt` ends each prompt with `$PIPELINE.prompts.<stage>` verbatim. Never
   paraphrase, split or summarize it, and never copy note text into the board, a PR,
@@ -402,7 +402,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   person. Write each follow-up standalone with file:line, the risk and a proposed
   fix, as pickup queues it verbatim. Absorbing never widens the spec (F10) or raises the round cap (F3). The builder lists absorbed items under `### Absorbed`
   and the rest under `### Left open`. Reviewers split nits into `### Fix now` and
-  `### Follow-up`. Cosmetic nits are never follow-ups. The approver runs a fix
+  `### Follow-up`. Cosmetic nits never become follow-ups. The approver runs a fix
   round for a follow-up on a line the diff added while rounds remain, and weighs
   what is open before APPROVE.
 - Device-check feedback goes to a builder round, never inline: see [device-check feedback](references/commands/rework.md#device-check-feedback).
@@ -438,7 +438,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - Never put secrets, tokens, or user data in screenshots, logs, or job files.
 - If an agent fails or writes a malformed file, re-run it once, then set the job
   `needs-human` with the reason.
-- Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` never adds it.
+- Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
 - Commands run the factory binary directly, with no interpreter, or `git`, or `gh`.
   `$RUNTIME` (`runtime` from `where`) is that binary.
 - Orchestrators run `suggest approve`, `backlog decide`, `control` (`approve-spec`, `approve` included) and `needs answer` only
