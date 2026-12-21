@@ -114,6 +114,14 @@ columns `At`, `Note`, `Applied` and `Why`. Cut each note to 80 characters in the
 `Applied` is `yes` when you acted on the note inside the spec's scope, or `no` with the
 reason in `Why`, such as a note that would add scope.
 
+**Device-check feedback.** A rework file whose first line is `# Device-check feedback`
+holds a person's notes from trying this job on a device. Apply each note inside the
+spec's scope, then verify and commit as below. Add a `### Device-check notes` table to
+this run's build.md section, one row per note, with the columns `Note`, `Applied` and
+`Why`, as for steering notes. When the job has a dev server, start it last on the port
+your prompt gives you and leave it running. Write the URL a person opens on the device
+under `### Device check` in this run's section, or `None.` when you started no server.
+
 **Recovery.** A rework file may say an earlier builder died mid-run. Then there are
 no findings to fix. Check `git status` and `git log main..HEAD` in the worktree,
 judge any uncommitted edits against the spec (keep and commit what's right, revert

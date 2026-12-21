@@ -411,6 +411,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   `### Follow-up`. Cosmetic nits never become follow-ups. The approver runs a fix
   round for a follow-up on a line the diff added while rounds remain, and weighs
   what is open before APPROVE.
+- Device-check feedback goes to a builder round. When a person sends notes from trying an unmerged job on a device, a preview or a dev server, in chat or in `answers.md`, follow [device-check feedback](references/commands/rework.md#device-check-feedback). The orchestrator never edits files in `$WT`, runs the job's tests, or starts or restarts its dev servers for that feedback. It writes the notes to a rework file, dispatches the builder and relays links and status. Notes on a merged job become a `rework-of` job.
 - A merged or closed job stays that way. New work on it is a new job with `refs`
   pointing back, so the board shows what is open. Use `rework-of` to fix
   or redo it, `follow-up-of` for work it surfaced, `sub-job-of` for a slice
