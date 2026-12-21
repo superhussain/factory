@@ -9,35 +9,34 @@ compatibility: Requires git and gh, plus a Rust toolchain (rustup) to build the 
 This session is the orchestrator. It runs the loop below, spawns every agent, and
 writes the board. The only other writer is the dashboard, which adds, assigns, and
 discards ideas through the same compare-and-swap. Agents do the work. The orchestrator moves
-files, branches, and board state between them.
+files, branches, and board state.
 
 The board, backlog, and project files live in R2 behind the configured factory Worker,
-which also serves the dashboard. Job folders and worktrees stay
-on this device under `<factory-home>/`, and R2 carries the job files
-and origin the `factory/<id>` branch to other devices. The project repo gets nothing
-but that branch and its worktree. The skill is project agnostic.
+which also serves the dashboard. Job folders and worktrees stay on this device under `<factory-home>/`, and R2 carries the job files
+and origin the `factory/<id>` branch to other devices. The project repo gets only
+that branch and its worktree. The skill is project agnostic.
 
 Read the project file once per command and follow its Orchestrator and PRs sections.
 
 ## Network access
 
 The device runtime sends board, project and job data only to the configured api_url,
-using Access credentials from the device .env in request headers. No endpoint is
+with Access credentials from the device .env in request headers. No endpoint is
 selected by default. Git and gh contact each project's configured remotes.
 
 ## Agent runtimes
 
 The board, claims, branches, and job files are shared across runtimes. Read
 [execution and handoff](references/execution.md) before dispatching roles from
-OpenCode, another non-Claude runtime, or Paseo, and before handing a job off.
+OpenCode, another non-Claude runtime or Paseo, or handing a job off.
 Source roles have no model pins. Native metadata is user-owned. Use only the
-runtime's configured role routing, and follow the builder selection rule and
+runtime's configured role routing and follow the builder selection rule and
 routing precedence in the execution reference. Never rewrite model pins or
 settings, copy model IDs into this skill, or invent provider IDs.
 
 Every new factory task claims a job and writes its first board patch before work
 starts. Every runtime pushes each artifact and records each stage and verdict.
-Never keep a separate OpenCode backlog or treat a chat-only task as dashboard work.
+Never keep a separate OpenCode backlog or treat chat-only work as dashboard work.
 
 ## The loop
 
@@ -202,19 +201,18 @@ Every job carries a `claim` naming the session running it. The first `claim`, `h
 or `next` without a session prints `new session <tag>` on stderr.
 With that tag or a launch prompt's `--session <tag>`, start every shell call that
 runs the runtime with `export FACTORY_SESSION=<tag>`, since shells start fresh.
-Without it, a write exits 6. Run `hold` before spawning each agent and after each
-one finishes. Read [claims](references/claims.md) when `hold` prints
-`babysit requested`, a runtime call exits 5 or 6, or before you take over a job.
+Without it, a write exits 6. Run `hold` before spawning each agent and after each finishes. Read [claims](references/claims.md) when `hold` prints
+`babysit requested`, a runtime call exits 5 or 6, or before a takeover.
 
 ## Board
 
 Every board write goes through `"$RUNTIME" board "$FACTORY" <id>` with a JSON merge
-patch for one job on stdin, at every stage change and as each verdict lands. The
+patch for one job on stdin, at each stage change and verdict. The
 job's first patch sets `"project": "<slug>"`. `null` clears a key, and `rounds` is
 always sent whole. Record one reviewer's verdict with
 `"$RUNTIME" verdict "$SLUG/<id>" <N> <reviewer> <verdict>`. Read
 [board](references/board.md) before a patch that adds a job or a round, when a
-patch exits non-zero, or when you need a field's meaning.
+patch exits non-zero, or for a field's meaning.
 
 ## Waiting
 
@@ -227,10 +225,9 @@ patch exits non-zero, or when you need a field's meaning.
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
 | A test run or other command | the Bash tool's `run_in_background` |
 
-Run each once in the background with the Bash timeout at 7200000 ms, and act on
-completion. `watch` and `round-wait` end with one `status:` line when the stage
+Run each once in the background with the Bash timeout at 7200000 ms. `watch` and `round-wait` end with one `status:` line when the stage
 settles or 7080 s pass. Then run `tail -n 3 <output file>` once, in the call
-that reads your next file. Never read the whole file or use `tail -n 1`. A
+that reads your next file, never the whole file or `tail -n 1`. A
 failed run shows its error there. Both hold the claim first and every 600 seconds; `watch`
 only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a reread.
 
@@ -244,17 +241,15 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   and handle its non-zero exits as theirs. It names the job folder, worktree, base
   branch, `$PROJECT`, the absolute path in `$DOCUMENTS` and the role's own lines.
   Roles are `spec`, `build`, `review-security`, `review-ux`, `review-ui`, `review-code` and `approve`.
-  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`. Without `--port`, `build` claims a port from the project's `dev_ports` and exits 4 when it is full. `build` also writes the empty `## Run N` section into `build.md`.
+  Only `build` and the four reviews take `--round`, and the reviews need it. Only `build` takes `--port`. It wraps `steer` notes. A builder resume is a dispatch: fresh prompt, `agent record`. Without `--port`, `build` claims a `dev_ports` port and exits 4 when none is free. `build` also writes the empty `## Run N` section into `build.md`.
   Dispatch the agent with `Your full prompt is in <printed path>. Read it first and follow it exactly.`
-  Never edit the file or paste its contents. Only the builder's tier, source and
-  reason, its round or rework file, and the approver's `Rounds left` go on short
-  lines after that pointer. Each agent writes only its own file.
+  Never edit the file or paste its contents. Only the builder's tier, source, reason,
+  round or rework file, and the approver's `Rounds left` follow on short lines. Each agent writes only its own file.
 - Pipeline configuration. Before a session first dispatches an agent for a job or
   merges its PR, run `<this skill's dir>/runtime/factory pipeline "$SLUG"`
   and keep its JSON as `$PIPELINE`. Patch the versions onto the job with
   `set -o pipefail; <this skill's dir>/runtime/factory pipeline "$SLUG" --board | "$RUNTIME" board "$FACTORY" <id>`.
-  Read `$PIPELINE` fields from the printed JSON, and never echo it through the shell
-  into another parser. Any non-zero exit moves the job to `needs-human` with the stderr line as
+  Read `$PIPELINE` fields from the printed JSON, and never echo it through the shell into another parser. Any non-zero exit moves the job to `needs-human` with the stderr line as
   the note and `needs` set to `fix the pipeline configuration, then resume the job`,
   and dispatches nothing. Then run `<this skill's dir>/runtime/factory documents "$SLUG"` and keep its stdout line as `$DOCUMENTS`. A non-zero exit is handled the same way, with the stderr line as the note and `needs` set to `fix the project document, then resume the job`. `prompt` ends each prompt with `$PIPELINE.prompts.<stage>` verbatim. Never
   paraphrase, split or summarize it, and never copy note text into the board, a PR,
@@ -397,20 +392,20 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   the reason in `note` (superseded by #N, rejected, abandoned), and run `cleanup` on
   it. A human can close a job at any stage the same way.
 - To close a job without shipping it, follow the closing rule and **Closing without shipping** in [feature](references/commands/feature.md).
-- Fix open items in the job that found them. That agent holds context a new job
+- Fix open items in the job that found them, which holds context a new job
   would rebuild. Absorb any other item here if it is small, sits in a file the spec's
   Tasks name, carries no auth, secret, data, protocol, storage, dependency, workflow
   or permission risk, and needs no design choice. A nit on a line the job's diff
   added or changed is always fixed in the job, even if it needs a small design
   choice. The reviewer names the fix under `### Fix now`. Queue a follow-up only
-  when it is outside the spec, large, risky, needs its own design, or needs a
+  when it is outside the spec, large, risky, needs its own design or needs a
   person. Write each follow-up standalone with file:line, the risk and a proposed
-  fix, because pickup queues it verbatim. Absorbing never widens the spec (F10) or
-  raises the round cap (F3). The builder lists absorbed items under `### Absorbed`
+  fix, as pickup queues it verbatim. Absorbing never widens the spec (F10) or raises the round cap (F3). The builder lists absorbed items under `### Absorbed`
   and the rest under `### Left open`. Reviewers split nits into `### Fix now` and
   `### Follow-up`. Cosmetic nits never become follow-ups. The approver runs a fix
   round for a follow-up on a line the diff added while rounds remain, and weighs
   what is open before APPROVE.
+- Device-check feedback goes to a builder round, never inline: see [device-check feedback](references/commands/rework.md#device-check-feedback).
 - A merged or closed job stays that way. New work on it is a new job with `refs`
   pointing back, so the board shows what is open. Use `rework-of` to fix
   or redo it, `follow-up-of` for work it surfaced, `sub-job-of` for a slice
@@ -421,29 +416,28 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - At each stage change, send one line with the event and a deep link to the file
   that explains it, as in
   `merged: <PR URL> · $DASHBOARD#<id>/decision`.
-  Pick the link from the event table in
+  Pick the link from the table in
   [dashboard](references/dashboard.md#stage-change-deep-links).
 - Follow the project file's Orchestrator section for load: how many builders may run
-  dev servers at once, which ports to hand out and which to avoid. Wrap long
-  commands in `timeout`.
-- Reviewers review read-only (diff, spec, `build.md`, screenshots) and don't start dev
+  dev servers at once, and which ports to hand out or avoid. Wrap long commands in `timeout`.
+- Reviewers review read-only (diff, spec, `build.md`, screenshots) and start no dev
   servers.
 - On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It clears the job's board `port`
   once the worktree is gone. It stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
   then deletes `factory/<id>` only once it is merged, as [integrations](references/integrations.md) says, and
   prints `{"removed": [...], "left": [...]}`.
-  Exit 1 means something was left: a dirty worktree, a process it could not stop,
+  Exit 1 means something was left: a dirty worktree, an unstoppable process,
   an unmerged branch, or a git call that failed or ran past 20 s. That is not a stop.
   Put `cleanup left: <first left item>` in the job's `note` and continue. Never run
   `git branch -D`, `git worktree remove --force` or `rm -rf` on a job's worktree,
   branch or folder, and never retry cleanup with force. To reset a job's
   `node_modules` or `.context/<name>` folder, run
   `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
-- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each one. A dirty worktree is first saved as a patch under `<home>/backups/<slug>/<id>/` and reset, so it goes without force. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
-- Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as an `sh run` block and continue with other work. [Integrations](references/integrations.md#auto-mode-denials) lists known denials.
-- Never put real secrets, tokens, or user data in screenshots, logs, or job files.
-- If an agent fails or writes a malformed file, re-run it once, then move the job
-  to `needs-human` with the reason.
+- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each. A dirty worktree is first saved as a patch under `<home>/backups/<slug>/<id>/` and reset, so it goes without force. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
+- Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as an `sh run` block and continue other work. [Integrations](references/integrations.md#auto-mode-denials) lists known denials.
+- Never put secrets, tokens, or user data in screenshots, logs, or job files.
+- If an agent fails or writes a malformed file, re-run it once, then set the job
+  `needs-human` with the reason.
 - Headless runs need `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and unattended launches end with the standing instruction, as [pickup](references/pickup.md#standing-instruction-for-unattended-runs) says. Interactive `/factory` use never adds it.
 - Commands run the factory binary directly, with no interpreter, or `git`, or `gh`.
   `$RUNTIME` (`runtime` from `where`) is that binary.
