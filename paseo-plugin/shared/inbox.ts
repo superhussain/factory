@@ -1,6 +1,6 @@
 import { defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
-import { JOB_ID } from "./embed.ts";
+import { EMBED_ID, JOB_ID } from "./embed.ts";
 
 export const factoryInbox = defineSubscription({
   name: "factory.inbox",
@@ -13,6 +13,18 @@ export const factoryInbox = defineSubscription({
           id: z.string().regex(JOB_ID),
           project: z.string().max(128),
           title: z.string().max(200),
+        }),
+      )
+      .max(500)
+      .default([]),
+    sessions: z
+      .array(
+        z.object({
+          id: z.string().regex(JOB_ID),
+          project: z.string().max(128),
+          title: z.string().max(200),
+          server: z.string().regex(EMBED_ID),
+          agent: z.string().regex(EMBED_ID),
         }),
       )
       .max(500)

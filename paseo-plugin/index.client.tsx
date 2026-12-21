@@ -51,7 +51,7 @@ export default function contribute(client: PluginClientContext) {
       const removeScreen = client.addScreen({
         id: "dashboard",
         title: origin ? dashboardHost(origin) : "Factory",
-        Component: dashboardScreen(client, reload),
+        Component: dashboardScreen(client, reload, inbox),
       });
       const removeItem = client.addSidebarHeaderItem({
         id: "factory",
