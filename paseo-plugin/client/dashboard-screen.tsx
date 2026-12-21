@@ -263,7 +263,13 @@ export function dashboardScreen(
                   </View>
                   {button(
                     OPEN_SESSION,
-                    () => navigation?.openAgent({ agentId: row.agent, serverId: row.server }),
+                    () => {
+                      try {
+                        navigation?.openAgent({ agentId: row.agent, serverId: row.server });
+                      } catch {
+                        toast.error(OPEN_FAILED);
+                      }
+                    },
                     undefined,
                     true,
                     sessionLabel(row.id),

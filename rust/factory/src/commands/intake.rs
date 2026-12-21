@@ -19,8 +19,8 @@ use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
 use crate::shared::consts::{
     tag_lookalike, BACKLOG_LINE, BACKLOG_NOTES_TAG, BACKLOG_TEMPLATE, IDEA, IN_FLIGHT, JOB_ID,
-    NOTES_SENTENCE, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS, NOTE_TAG, RELEASE, SLUG,
-    TERMINAL,
+    NOTES_SENTENCE, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS, NOTE_TAG, PASEO_ID,
+    RELEASE, SLUG, TERMINAL,
 };
 use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, write_atomic};
@@ -696,7 +696,6 @@ fn inbox_count(jobs: &[Value], backlog_text: &str) -> usize {
 }
 
 static INBOX_ID: Pattern = Pattern::new("[A-Za-z0-9-]{1,128}", Flags::NONE);
-static PASEO_ID: Pattern = Pattern::new("[A-Za-z0-9_-]{1,64}", Flags::ASCII);
 
 fn inbox_text(v: Option<&Value>) -> String {
     if truthy(v) {
@@ -7211,10 +7210,8 @@ mod tests {
             ),
             row("416-sample-writer", "build", json!({"paseo_writer": "w-1"})),
         ];
-        let ids: Vec<Value> = live_sessions(&jobs)
-            .iter()
-            .map(|s| s["id"].clone())
-            .collect();
+        let sessions = live_sessions(&jobs);
+        let ids: Vec<Value> = sessions.iter().map(|s| s["id"].clone()).collect();
         assert_eq!(
             ids,
             vec![
@@ -7223,7 +7220,7 @@ mod tests {
                 json!("414-sample-away")
             ]
         );
-        assert_eq!(live_sessions(&jobs)[0]["agent"], "agt-412");
+        assert_eq!(sessions[0]["agent"], "agt-412");
     }
 
     #[test]
