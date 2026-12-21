@@ -696,6 +696,38 @@ fn inbox_count(jobs: &[Value], backlog_text: &str) -> usize {
 }
 
 static INBOX_ID: Pattern = Pattern::new("[A-Za-z0-9-]{1,128}", Flags::NONE);
+static PASEO_ID: Pattern = Pattern::new("[A-Za-z0-9_-]{1,64}", Flags::ASCII);
+
+fn inbox_text(v: Option<&Value>) -> String {
+    if truthy(v) {
+        py_str(v.unwrap())
+    } else {
+        String::new()
+    }
+}
+
+/// Each open job whose board row names a Paseo server and agent.
+fn live_sessions(jobs: &[Value]) -> Vec<Value> {
+    let paseo_id = |j: &Value, key: &str| {
+        j.get("paseo")
+            .and_then(|p| get_str(p, key))
+            .filter(|s| PASEO_ID.is_full(s))
+            .map(str::to_string)
+    };
+    jobs.iter()
+        .filter(|j| get_str(j, "id").is_some_and(|id| INBOX_ID.is_full(id)))
+        .filter(|j| !has_str(TERMINAL, j.get("stage")))
+        .filter_map(|j| {
+            let (server, agent) = (paseo_id(j, "server")?, paseo_id(j, "agent")?);
+            Some(
+                json!({"id": j["id"], "project": utf16_cut(&inbox_text(j.get("project")), 128),
+                        "title": utf16_cut(&inbox_text(j.get("title")), 200),
+                        "server": server, "agent": agent}),
+            )
+        })
+        .take(500)
+        .collect()
+}
 
 pub fn inbox(_call: &Call) -> Res<()> {
     home_and(inbox_in)
@@ -710,20 +742,13 @@ fn inbox_in(home: &Path) -> Res<()> {
     } else {
         String::new()
     };
-    let text_of = |v: Option<&Value>| {
-        if truthy(v) {
-            py_str(v.unwrap())
-        } else {
-            String::new()
-        }
-    };
     let waiting: Vec<Value> = jobs
         .iter()
         .filter(|j| get_str(j, "id").is_some_and(|id| INBOX_ID.is_full(id)) && waits_on_you(j))
         .take(500)
         .map(|j| {
-            json!({"id": j["id"], "project": utf16_cut(&text_of(j.get("project")), 128),
-                   "title": utf16_cut(&text_of(j.get("title")), 200)})
+            json!({"id": j["id"], "project": utf16_cut(&inbox_text(j.get("project")), 128),
+                   "title": utf16_cut(&inbox_text(j.get("title")), 200)})
         })
         .collect();
     let backlog: Vec<Value> = backlog_items(home, &text)?
@@ -734,7 +759,8 @@ fn inbox_in(home: &Path) -> Res<()> {
                    "feature": utf16_cut(&py_str(&b["feature"]), 200), "link": b["link"]})
         })
         .collect();
-    let out = json!({"count": inbox_count(&jobs, &text), "jobs": waiting, "backlog": backlog});
+    let out = json!({"count": inbox_count(&jobs, &text), "jobs": waiting, "backlog": backlog,
+                     "sessions": live_sessions(&jobs)});
     println!("{}", dumps(&out, DEFAULT));
     Ok(())
 }
@@ -7152,6 +7178,52 @@ mod tests {
             suffix_refs("sample: Add CSV button (depends-on 201-sample-csv-api)"),
             vec![json!({"id": "201-sample-csv-api", "kind": "depends-on"})]
         );
+    }
+
+    #[test]
+    fn live_sessions_lists_open_jobs_with_paseo_ids() {
+        let row = |id: &str, stage: &str, paseo: Value| json!({"id": id, "stage": stage, "project": "sample", "title": "T", "paseo": paseo});
+        let jobs = [
+            row(
+                "412-sample-job",
+                "build",
+                json!({"server": "host-1", "agent": "agt-412"}),
+            ),
+            row(
+                "413-sample-docs",
+                "pr-open",
+                json!({"server": "host-1", "agent": "agt-413"}),
+            ),
+            row(
+                "414-sample-away",
+                "build",
+                json!({"server": "host-9", "agent": "agt-414"}),
+            ),
+            row(
+                "410-sample-old",
+                "merged",
+                json!({"server": "host-1", "agent": "agt-410"}),
+            ),
+            row(
+                "415-sample-bad",
+                "build",
+                json!({"server": "bad id", "agent": "agt-415"}),
+            ),
+            row("416-sample-writer", "build", json!({"paseo_writer": "w-1"})),
+        ];
+        let ids: Vec<Value> = live_sessions(&jobs)
+            .iter()
+            .map(|s| s["id"].clone())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                json!("412-sample-job"),
+                json!("413-sample-docs"),
+                json!("414-sample-away")
+            ]
+        );
+        assert_eq!(live_sessions(&jobs)[0]["agent"], "agt-412");
     }
 
     #[test]
