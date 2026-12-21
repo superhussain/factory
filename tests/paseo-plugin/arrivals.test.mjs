@@ -39,5 +39,5 @@ test("inbox store alerts only on arrivals after the first snapshot", () => {
 });
 
 test("inbox event defaults a missing jobs list to empty", () => {
-  assert.deepEqual(factoryInbox.event.parse({ count: 2 }), { count: 2, jobs: [] });
+  assert.deepEqual(factoryInbox.event.parse({ count: 2 }), { count: 2, jobs: [], sessions: [] });
 });
