@@ -87,13 +87,7 @@ export function frameLoaded(
   target: HelloTarget | null | undefined,
   origin: string,
   clearCount: (count: null) => void,
-  externalLinks: boolean,
 ): void {
   clearCount(null);
-  target?.postMessage(
-    externalLinks
-      ? { type: "factory-embed-hello", v: 1, links: "external" }
-      : { type: "factory-embed-hello", v: 1 },
-    origin,
-  );
+  target?.postMessage({ type: "factory-embed-hello", v: 1 }, origin);
 }

@@ -6,7 +6,7 @@ import { Platform, Pressable, Text, View } from "react-native";
 import { dashboardHost, parseDashboardOrigin, type EmbedMessage } from "../shared/embed";
 import { frameUrl, jumpUrl, startUrl } from "../shared/location";
 import type { Reload } from "../shared/reload";
-import { firstLoginSteps, isBrowserOrigin, openLabel } from "../shared/first-login";
+import { firstLoginSteps } from "../shared/first-login";
 import {
   desktopBody,
   DESKTOP_EXTERNAL,
@@ -246,7 +246,6 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
     };
     const returning = hasLoadedBefore(origin);
     const here = paseoOrigin();
-    const browser = isBrowserOrigin(here);
     return (
       <View style={styles.screen}>
         <View style={{ flex: 1 }}>
@@ -280,14 +279,14 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
                 </Text>
                 {returning || expired ? null : (
                   <View style={{ gap: 12 }}>
-                    {firstLoginSteps(browser).map((text, i) => step(i + 1, text))}
+                    {firstLoginSteps().map((text, i) => step(i + 1, text))}
                   </View>
                 )}
                 <View style={styles.actions}>
                   {button("Sign in", signIn, "LogIn")}
                   {button("Reload", reloadFrame, "RotateCw", true)}
                   {button(
-                    openLabel(browser),
+                    "Open in a browser tab",
                     () => void openExternalUrl(src),
                     "ExternalLink",
                     true,
@@ -298,7 +297,7 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
                     {`Signed in and still blank? Ask your factory operator to add ${here ?? "this Paseo origin"} to embed_origins.`}
                   </Text>
                 )}
-                {browser && returning && !expired ? (
+                {returning && !expired ? (
                   <Text style={styles.footnote}>
                     Using Safari, or another browser that blocks third-party cookies? The board
                     cannot load here. Select Open in a browser tab.

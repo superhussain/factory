@@ -134,12 +134,7 @@ const keeper = createFrameKeeper<FrameElement, EmbedMessage>({
         kept.ready = false;
         kept.signedOut = false;
       }
-      frameLoaded(
-        element.contentWindow,
-        origin,
-        setFrameInboxCount,
-        !firstLogin.isBrowserOrigin(paseoOrigin()),
-      );
+      frameLoaded(element.contentWindow, origin, setFrameInboxCount);
     });
     listen();
     return element;
