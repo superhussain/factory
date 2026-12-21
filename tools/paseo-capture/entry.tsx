@@ -35,5 +35,10 @@ const THEME = THEMES[globalThis.FACTORY_CAPTURE_SCHEME] ?? THEMES.dark;
 const Screen = dashboardScreen({ openSettings() {} }, { fire() {}, listen: () => () => {} });
 
 createRoot(document.getElementById("root")).render(
-  <Screen theme={THEME} layout={{ compact: window.innerWidth < 600 }} params={{}} />,
+  <Screen
+    theme={THEME}
+    layout={{ compact: window.innerWidth < 600 }}
+    params={{}}
+    navigation={globalThis.FACTORY_CAPTURE_CARD === "desktop" ? { openBrowser() {} } : undefined}
+  />,
 );

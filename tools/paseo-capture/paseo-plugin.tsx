@@ -7,6 +7,10 @@ export const useSettings = () => ({
   values: { origin: "https://factory.example.test", factoryLinkButtons: false },
 });
 
+export const useWorkspaces = () => [
+  { kind: "workspace", key: "host-1:ws-1", hostId: "host-1", id: "ws-1" },
+];
+
 export const openExternalUrl = async () => {};
 
 export const useToast = () => ({ error() {} });
