@@ -42,3 +42,4 @@ send notes in chat or in `answers.md`. Each message of notes is one builder roun
 The orchestrator never edits files in `$WT`, runs the job's tests, or starts or
 restarts its dev servers for this feedback, beyond the `stop` in step 2. A message
 that only asks a question gets an answer from the job files, with no builder round.
+Notes on a merged job become a `rework-of` job.
