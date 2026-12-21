@@ -24,6 +24,8 @@ A check that filters node:test subtests with `--test-name-pattern` must match th
 parent test's name too. A pattern that names only a subtest runs nothing and still
 passes. A pattern that matches the parent runs every subtest under it.
 
+A parity `--case` check takes a full case id or a glob over it, such as `setup/init-agents-*`. A bare name such as `init-agents` matches no case and fails with `parity: no case matches init-agents`.
+
 Keep the feature small. If the request is more than one reviewable PR,
 spec the smallest useful slice and list each remaining slice under **Sub-jobs** as a
 numbered list, one `<n>. <feature>` item each, written so it stands alone as a feature
