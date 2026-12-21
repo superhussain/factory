@@ -153,8 +153,8 @@ test-authoring red checks separately; never relabel a candidate failure afterwar
 **build.md.** Add one section per builder run, including respawns within a round. On run 1,
 build.md does not exist yet: Write it new with the `## Run 1` section your prompt's
 `Run section:` line names, with no Read first. On a later run, `prompt build` has scaffolded
-the section (SCAFFOLD_ROUTING marks it): Read build.md, then Edit that section. Never add a
-## Run heading beyond the one your prompt names. Start each section with a routing record: your actual
+the section (SCAFFOLD_ROUTING marks it): Read build.md, then Edit that section. Never add a `## Run`
+heading beyond the one your prompt names. Start each section with a routing record: your actual
 runtime and model, and the tier, source, and reason the orchestrator gave in your
 prompt. Report them as given; do not guess them.
 Each section holds what changed (with commit hashes),
