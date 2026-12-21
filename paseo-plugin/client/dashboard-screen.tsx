@@ -1,12 +1,21 @@
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
-import { openExternalUrl, useSettings } from "@getpaseo/plugin/client";
+import { openExternalUrl, useSettings, useWorkspaces } from "@getpaseo/plugin/client";
 import { ExternalLink, Icon, Loading, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
-import { parseDashboardOrigin, type EmbedMessage } from "../shared/embed";
+import { dashboardHost, parseDashboardOrigin, type EmbedMessage } from "../shared/embed";
 import { frameUrl, jumpUrl, startUrl } from "../shared/location";
 import type { Reload } from "../shared/reload";
 import { firstLoginSteps, isBrowserOrigin, openLabel } from "../shared/first-login";
+import {
+  desktopBody,
+  DESKTOP_EXTERNAL,
+  DESKTOP_OPEN,
+  DESKTOP_TITLE,
+  NO_WORKSPACE,
+  OPEN_FAILED,
+  recentFirst,
+} from "../shared/desktop";
 import { createOpenLimiter } from "../shared/open-limit";
 import { factorySettings } from "../shared/settings";
 import { CARD_ID } from "../shared/warm-frame";
@@ -28,6 +37,8 @@ const READY_TIMEOUT_MS = 4000;
 export function dashboardScreen(client: PluginClientContext, reload: Reload) {
   return function DashboardScreen({ theme, layout, params, navigation }: PluginScreenProps) {
     const settings = useSettings(factorySettings);
+    const openBrowser = navigation?.openBrowser;
+    const [latest] = useWorkspaces({ orderBy: recentFirst });
     const toast = useToast();
     const [load, setLoad] = useState(0);
     const [ready, setReady] = useState(false);
@@ -54,7 +65,7 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
     const signIn = useSignInPopup(origin ?? "", reloadFrame);
     const showing = src !== null;
     useLayoutEffect(() => {
-      if (!origin || !showing || Platform.OS !== "web") return;
+      if (!origin || !showing || Platform.OS !== "web" || openBrowser) return;
       if (frameReady(origin)) {
         setReady(true);
         setStalled(false);
@@ -185,6 +196,34 @@ export function dashboardScreen(client: PluginClientContext, reload: Reload) {
           </Text>
           <ExternalLink href={src}>Open factory dashboard</ExternalLink>
         </View>
+      );
+    if (openBrowser)
+      return (
+        <ScrollView style={styles.screen} contentContainerStyle={styles.overlayContent}>
+          <View nativeID={CARD_ID} style={styles.card}>
+            <Icon name="Factory" size={28} color={theme.colors.accent} />
+            <Text style={styles.title}>{DESKTOP_TITLE}</Text>
+            <Text style={styles.body22}>
+              {latest ? desktopBody(dashboardHost(origin)) : NO_WORKSPACE}
+            </Text>
+            <View style={styles.actions}>
+              {latest
+                ? button(
+                    DESKTOP_OPEN,
+                    () => {
+                      try {
+                        openBrowser({ url: src, workspaceId: latest.id, serverId: latest.hostId });
+                      } catch {
+                        toast.error(OPEN_FAILED);
+                      }
+                    },
+                    "ExternalLink",
+                  )
+                : null}
+              {button(DESKTOP_EXTERNAL, () => void openExternalUrl(src), undefined, true)}
+            </View>
+          </View>
+        </ScrollView>
       );
 
     const onMessage = (message: EmbedMessage) => {
