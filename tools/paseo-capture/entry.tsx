@@ -32,6 +32,8 @@ const THEMES = {
 };
 const THEME = THEMES[globalThis.FACTORY_CAPTURE_SCHEME] ?? THEMES.dark;
 
+const CARD = globalThis.FACTORY_CAPTURE_CARD;
+const NO_ROWS = [];
 const SESSIONS = [
   {
     id: "412-sample-job",
@@ -54,12 +56,19 @@ const SESSIONS = [
     server: "host-9",
     agent: "agt-414",
   },
+  {
+    id: "415-sample-offline",
+    project: "sample",
+    title: "Sample offline",
+    server: "host-2",
+    agent: "agt-415",
+  },
 ];
 
 const Screen = dashboardScreen(
   { openSettings() {} },
   { fire() {}, listen: () => () => {} },
-  { sessions: () => SESSIONS, listen: () => () => {} },
+  { sessions: () => (CARD === "desktop-empty" ? NO_ROWS : SESSIONS), listen: () => () => {} },
 );
 
 createRoot(document.getElementById("root")).render(
@@ -67,6 +76,6 @@ createRoot(document.getElementById("root")).render(
     theme={THEME}
     layout={{ compact: window.innerWidth < 600 }}
     params={{}}
-    navigation={globalThis.FACTORY_CAPTURE_CARD === "desktop" ? { openBrowser() {} } : undefined}
+    navigation={CARD === "desktop" || CARD === "desktop-empty" ? { openBrowser() {} } : undefined}
   />,
 );
