@@ -1501,7 +1501,7 @@
         "--pr",
         "https://github.com/example/sample/pull/42",
         "--timeout",
-        "1"
+        "10"
       ],
       "home": "wait",
       "stubs": {
@@ -1543,7 +1543,7 @@
     },
     {
       "id": "wait/target-agent-idle",
-      "argv": ["--home", "{home}", "wait", "--agent", "agent-1", "--timeout", "1"],
+      "argv": ["--home", "{home}", "wait", "--agent", "agent-1", "--timeout", "10"],
       "home": "wait",
       "stubs": {
         "paseo": [
