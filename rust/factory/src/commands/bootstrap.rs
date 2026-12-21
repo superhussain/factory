@@ -992,11 +992,13 @@ fn embed_origins(value: &Value) -> Done<bool> {
             ));
         }
         if origin == "paseo://app" {
-            continue;
+            return Err(Stop::Input(
+                "embed_origins entry paseo://app is no longer supported; Paseo desktop opens the board in a browser tab, so remove it".into(),
+            ));
         }
         let Some(rest) = origin.strip_prefix("https://") else {
             return Err(Stop::Input(
-                "embed_origins entry must be a canonical https origin or paseo://app".into(),
+                "embed_origins entry must be a canonical https origin".into(),
             ));
         };
         https_origin(rest, "embed_origins entry")?;
@@ -1971,6 +1973,12 @@ mod tests {
         assert!(!t.fake.borrow().calls[since..]
             .iter()
             .any(|c| c.0 == "PUT" && c.1.contains("/apps/")));
+        set(json!(["https://paseo.example.test", "paseo://app"]));
+        let since = t.fake.borrow().calls.len();
+        let (code, _, err) = t.up(&AGAIN);
+        assert_eq!(code, 2);
+        assert!(err.contains("paseo://app is no longer supported"));
+        assert_eq!(t.fake.borrow().calls.len(), since);
         set(json!(["http://paseo.example.test"]));
         let since = t.fake.borrow().calls.len();
         let (code, _, err) = t.up(&AGAIN);
