@@ -5,7 +5,6 @@
 // A sign-in popup opened by a listed parent posts factory-embed-signed-in to it; an unlisted parent gets nothing.
 // A listed parent gets the frame's hash on ready and on every change.
 // A listed parent also gets the Inbox count, which follows the frame's project filter.
-// The config also lists paseo://app, the desktop origin; Chrome here cannot load that scheme, so this proves the extra source leaves https framing intact.
 // A walkthrough renders under a listed parent, because its frame-ancestors lists the same embed origins.
 // The plugin's warm frame keeper parks a frame with moveBefore and brings it back with the same document.
 import assert from "node:assert/strict";
