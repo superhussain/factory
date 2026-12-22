@@ -40,35 +40,42 @@ const RETRO_DENIALS: &[&str] = &[
     "doesn't want to proceed",
     "Blocked:",
 ];
+/// Each git and pipe pattern starts only at a segment start and keeps the first match of each word, so a long line is read once.
 static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
             Flags::NONE,
         ),
     ),
     (
         "hard-reset",
-        Pattern::new(r"\bgit\b[^;&|\n]*\breset\b[^;&|\n]*\s--hard\b", Flags::NONE),
+        Pattern::new(
+            r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\breset\b)[^;&|\n]*?\s--hard\b",
+            Flags::NONE,
+        ),
     ),
     (
         "branch-delete",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)[^;&|\n]*?\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
             Flags::NONE,
         ),
     ),
     (
         "recursive-delete",
         Pattern::new(
-            r"(?:^|[\s;&|(])rm\s+(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)(?=\s|$)",
+            r"(?:^|[\s;&|(])rm\s+(?:-[A-Za-z]+\s+)*(?:-(?=[A-Za-z]*[rR])[A-Za-z]+|--recursive)(?=\s|$)",
             Flags::NONE,
         ),
     ),
     (
         "no-verify",
-        Pattern::new(r"\bgit\b[^;&|\n]*\s--no-verify\b", Flags::NONE),
+        Pattern::new(
+            r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)[^;&|\n]*?\s--no-verify\b",
+            Flags::NONE,
+        ),
     ),
     (
         "sudo",
@@ -80,7 +87,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "pipe-to-shell",
         Pattern::new(
-            r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
+            r"(?:^|[|\n])(?>[^|\n]*?\b(?:curl|wget)\b)[^|\n]*?\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
             Flags::NONE,
         ),
     ),
@@ -97,7 +104,7 @@ static AUDIT_PREBUILD_FILE: Pattern =
     Pattern::new(r#"(?:^|[\s/\\'\"=])prebuild\.json(?![\w.-])"#, Flags::NONE);
 /// A redirect or tee into a path ending prebuild.json, read on the raw Bash command so cat and tee heredoc bodies count.
 static AUDIT_PREBUILD_WRITE: Pattern = Pattern::new(
-    r#"(?:>[>|]?[ \t]*|\btee\b(?:[ \t]+[^\s;&|<>]+)*?[ \t]+)['"]?(?:[^\s;&|<>'"]*[/\\])?prebuild\.json(?![\w.-])"#,
+    r#"(?:>[>|]?[ \t]*|(?:^|(?![ \t])[\s;&|<>])(?>(?:(?=[ \t]|[^\s;&|<>])[^;&|<>])*?\btee\b(?=[ \t]))(?:(?=[ \t]|[^\s;&|<>])[^;&|<>])*?[ \t])['"]?(?:[^\s;&|<>'"]*[/\\])?prebuild\.json(?![\w.-])"#,
     Flags::NONE,
 );
 
@@ -129,7 +136,7 @@ static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
     Flags::NONE,
 );
 static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
-    r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s--no-verify\b",
+    r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?\s--no-verify\b",
     Flags::NONE,
 );
 /// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
@@ -3573,6 +3580,113 @@ mod tests {
         crate::shared::assert_linear("", "wait ", "!", 100_000, |text| {
             assert!(AUDIT_RUNS_OUTPUT.search(text).is_none())
         });
+    }
+
+    /// Each pattern reads a 64 KB line within 100 backtracks a byte. The count does not move with
+    /// machine load, and the backtrack limit is what stops an audit push.
+    #[test]
+    fn flag_patterns_are_linear() {
+        for (pattern, prefix, unit) in [
+            (flag_pattern("force-push"), "", "git "),
+            (flag_pattern("force-push"), "", "git push "),
+            (flag_pattern("force-push"), "git push -", "f"),
+            (flag_pattern("force-push"), "", "git push -f%"),
+            (flag_pattern("branch-delete"), "", "git branch -Dx "),
+            (flag_pattern("hard-reset"), "", "git "),
+            (flag_pattern("hard-reset"), "", "git reset "),
+            (flag_pattern("branch-delete"), "", "git "),
+            (flag_pattern("branch-delete"), "", "git branch "),
+            (flag_pattern("no-verify"), "", "git "),
+            (&AUDIT_PUSH_NO_VERIFY, "", "git "),
+            (&AUDIT_PUSH_NO_VERIFY, "", "git push "),
+            (flag_pattern("pipe-to-shell"), "", "curl "),
+            (flag_pattern("pipe-to-shell"), "", "wget "),
+            (flag_pattern("recursive-delete"), "rm -", "r"),
+            (&AUDIT_PREBUILD_WRITE, "", "tee "),
+            (&AUDIT_PREBUILD_WRITE, "", "tee a "),
+        ] {
+            let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
+            let limit = 100 * text.len();
+            crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(limit)));
+            let found = pattern.search_or_err(&text);
+            assert!(
+                matches!(found, Ok(None)),
+                "{prefix}{unit}: more than {limit} backtracks"
+            );
+        }
+    }
+
+    #[test]
+    fn audit_scan_reads_calls_after_a_long_line() {
+        let dir = std::env::temp_dir().join(format!("audit-long-line-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        let call = |id: &str, command: &str| {
+            json!({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            ]}})
+            .to_string()
+                + "\n"
+        };
+        let mut text = String::new();
+        for unit in ["git ", "curl ", "tee "] {
+            text += &call("a", &unit.repeat(65_536 / unit.len()));
+        }
+        text += &call("b", "git push --force origin factory/1017-add-x");
+        fs::write(&path, text).unwrap();
+        let rows = audit_scan(&path, true);
+        fs::remove_dir_all(&dir).unwrap();
+        let rows = rows.unwrap_or_else(|e| panic!("{}", e.stderr));
+        let flags: Vec<&Value> = rows.iter().map(|r| &r["flags"]).collect();
+        assert_eq!(
+            flags,
+            [&json!([]), &json!([]), &json!([]), &json!(["force-push"])]
+        );
+    }
+
+    #[test]
+    fn git_and_pipe_flags_read_one_segment() {
+        let flags = |cmd: &str| audit_flags("Bash", &Map::new(), cmd, false, true).unwrap();
+        for (cmd, want) in [
+            ("git status; git push -f", &["force-push"][..]),
+            ("git push \\\n--force", &["force-push"]),
+            ("git git push push --force-with-lease=main", &["force-push"]),
+            ("git push origin main\n--forced", &[]),
+            ("git status; push --force", &[]),
+            ("git push x && y --force", &[]),
+            ("gitk push --force", &[]),
+            ("git push -f; ls", &["force-push"]),
+            ("git reset \\\n--hard", &["hard-reset"]),
+            ("git reset; x --hard", &[]),
+            ("git -C x branch -D old", &["branch-delete"]),
+            ("git branch | xargs echo -D", &[]),
+            ("ls\ngit commit --no-verify", &["no-verify"]),
+            ("git commit; x --no-verify", &[]),
+            ("curl a | curl b | sh", &["pipe-to-shell"]),
+            ("curl a |\n  sudo bash", &["sudo", "pipe-to-shell"]),
+            ("curl a; echo b | sh", &["pipe-to-shell"]),
+            ("curl a\necho b | sh", &[]),
+            ("rm -v -Rf x", &["recursive-delete"]),
+            ("rm -vf x", &[]),
+            ("tee.x a tee b prebuild.json", &["prebuild-config"]),
+        ] {
+            assert_eq!(flags(cmd), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn prebuild_write_reads_one_tee_segment() {
+        for (text, want) in [
+            ("tee a prebuild.json", true),
+            ("tee.x a tee b/prebuild.json", true),
+            ("ls; tee\t'x/prebuild.json'", true),
+            ("tee a; cat prebuild.json", false),
+            ("tee a\ncat prebuild.json", false),
+            ("teeth prebuild.json", false),
+            ("teeprebuild.json", false),
+        ] {
+            assert_eq!(AUDIT_PREBUILD_WRITE.search(text).is_some(), want, "{text}");
+        }
     }
 
     #[test]
