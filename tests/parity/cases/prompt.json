@@ -1192,14 +1192,8 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/001-sample-job",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "argv": ["-C", "{home}/worktrees/sample/001-sample-job", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1234-delivery-grid\n",
             "stderr": "",
             "code": 0
           }
@@ -1284,14 +1278,8 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/001-sample-job",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "develop\n",
+            "argv": ["-C", "{home}/worktrees/sample/001-sample-job", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/develop\n",
             "stderr": "",
             "code": 0
           }
@@ -1376,13 +1364,7 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/001-sample-job",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
+            "argv": ["-C", "{home}/worktrees/sample/001-sample-job", "symbolic-ref", "HEAD"],
             "stdout": "",
             "stderr": "fatal: ref HEAD is not a symbolic ref\n",
             "code": 128
@@ -2120,26 +2102,14 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/001-sample-job",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "argv": ["-C", "{home}/worktrees/sample/001-sample-job", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1234-delivery-grid\n",
             "stderr": "",
             "code": 0
           },
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/002-other-idea",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1235-delivery-filter\n",
+            "argv": ["-C", "{home}/worktrees/sample/002-other-idea", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1235-delivery-filter\n",
             "stderr": "",
             "code": 0
           }
@@ -2231,26 +2201,14 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/001-sample-job",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "argv": ["-C", "{home}/worktrees/sample/001-sample-job", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1234-delivery-grid\n",
             "stderr": "",
             "code": 0
           },
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/002-other-idea",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "argv": ["-C", "{home}/worktrees/sample/002-other-idea", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1234-delivery-grid\n",
             "stderr": "",
             "code": 0
           }
@@ -2533,14 +2491,8 @@
       "stubs": {
         "git": [
           {
-            "argv": [
-              "-C",
-              "{home}/worktrees/sample/002-other-idea",
-              "symbolic-ref",
-              "--short",
-              "HEAD"
-            ],
-            "stdout": "dev/PLAN-1235-delivery-filter\n",
+            "argv": ["-C", "{home}/worktrees/sample/002-other-idea", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/dev/PLAN-1235-delivery-filter\n",
             "stderr": "",
             "code": 0
           }
