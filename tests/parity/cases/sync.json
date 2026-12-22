@@ -693,6 +693,113 @@
       "from": "tests/cli/test_factory.py::FactoryTest.test_conflicting_checkpoint_keeps_claim"
     },
     {
+      "id": "sync/push-identical-remote",
+      "argv": ["--home", "{home}", "push", "sample/001-test"],
+      "home": "sync-job-remote-same",
+      "stubs": {},
+      "routes": {
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/pull-identical-remote",
+      "argv": ["--home", "{home}", "pull", "sample/001-test"],
+      "home": "sync-job-remote-same",
+      "stubs": {},
+      "routes": {
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/pull-identical-remote-newer",
+      "argv": ["--home", "{home}", "pull", "sample/001-test"],
+      "home": "sync-job-remote-same",
+      "stubs": {},
+      "routes": {
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b2\"" }
+          ]
+        ],
+        "GET /api/jobs/sample/001-test/build.md": [200, "Build log from another device.\n"]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/identical-remote",
+      "argv": ["--home", "{home}", "sync", "sample"],
+      "home": "sync-job-remote-same",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"2026-01-02T12:00:00Z\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"updated\":\"2026-01-02T12:00:00Z\"}]}\n"
+        ],
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/mixed-remotes",
+      "argv": ["--home", "{home}", "sync", "sample"],
+      "home": "sync-job-remote-mixed",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"2026-01-02T12:00:00Z\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"updated\":\"2026-01-02T12:00:00Z\"}]}\n"
+        ],
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 6
+    },
+    {
+      "id": "sync/pull-project-identical-remote",
+      "argv": ["--home", "{home}", "pull", "sample"],
+      "home": "sync-project-remote-same",
+      "stubs": {},
+      "routes": {
+        "GET /api/projects/sample.md": [200, "---\nrepo: octo/sample\nbase: rust\n---\n# Sample\n"]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/push-project-identical-remote",
+      "argv": ["--home", "{home}", "push", "sample"],
+      "home": "sync-project-remote-same",
+      "stubs": {},
+      "routes": { "PUT /api/projects/sample.md": [200, "ok"] },
+      "exit": 0
+    },
+    {
       "id": "sync/list-fails",
       "argv": ["--home", "{home}", "sync"],
       "home": null,
