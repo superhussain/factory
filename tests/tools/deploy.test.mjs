@@ -231,7 +231,7 @@ test("embed origins reject paseo://app with a removal hint", (t) => {
     "--profile",
     writeProfile(t, { ...base(), embed_origins: ["https://paseo.example.test", "paseo://app"] }),
   ]);
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 2);
   assert.match(
     result.stderr,
     /embed_origins entry paseo:\/\/app is no longer supported; Paseo desktop opens the board in a browser tab, so remove it$/m,

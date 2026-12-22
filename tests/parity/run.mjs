@@ -34,6 +34,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { paseoFixture } from "./paseo-daemon.mjs";
 import { launcher } from "./stub.mjs";
 
 // A string's UTF-8 bytes as a latin1 string, and back.
@@ -510,6 +511,7 @@ function execute(command, args, env, cwd, stdin) {
 export async function runSide(c, command, homes = join(HERE, "homes")) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-")));
   let server;
+  let paseo;
   try {
     const home = join(root, "home");
     const binDir = join(root, "bin");
@@ -520,6 +522,10 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
     if (server) {
       values.api = server.origin;
       Object.assign(routes, routesFor(c, values));
+    }
+    if (c.paseo_daemon) {
+      paseo = await paseoFixture(c.paseo_daemon);
+      values.paseo = paseo.listen;
     }
     if (c.home) {
       cpSync(join(homes, c.home), home, {
@@ -576,6 +582,7 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
       await settleCalls(join(stubDir, "paseo.calls.jsonl"), c.settle_paseo_calls);
     const end = NOW / 1000;
     if (server) await server.close();
+    if (paseo) await paseo.close();
 
     const runtime = realpathSync(command.at(-1));
     const swaps = [];
@@ -625,6 +632,7 @@ export async function runSide(c, command, homes = join(HERE, "homes")) {
     return fields;
   } finally {
     if (server) await server.close();
+    if (paseo) await paseo.close();
     rmSync(root, { recursive: true, force: true });
   }
 }

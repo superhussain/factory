@@ -309,6 +309,56 @@
       "from": "tests/cli/test_watch.py::WatchTest.test_files_event"
     },
     {
+      "id": "wait/watch-alias-stage-names",
+      "argv": ["--home", "{home}", "watch", "sample/042-sample-export", "spec", "build"],
+      "home": "wait",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/alias-stage-names",
+      "argv": ["--home", "{home}", "wait", "sample/001-present", "spec", "build", "decision"],
+      "home": "wait",
+      "stubs": {},
+      "exit": 0
+    },
+    {
+      "id": "wait/pre-review",
+      "argv": ["--home", "{home}", "wait", "sample/001-present", "pre-review.md"],
+      "home": "wait-pre-review",
+      "stubs": {},
+      "exit": 0
+    },
+    {
       "id": "wait/watch-spec-evidence",
       "argv": [
         "--home",
