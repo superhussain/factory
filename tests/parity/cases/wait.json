@@ -1598,7 +1598,16 @@
     },
     {
       "id": "wait/until-timeout",
-      "argv": ["--home", "{home}", "wait", "sample/052-none", "--until", "echo 91% used; exit 1", "--timeout", "1"],
+      "argv": [
+        "--home",
+        "{home}",
+        "wait",
+        "sample/052-none",
+        "--until",
+        "echo 91% used; exit 1",
+        "--timeout",
+        "1"
+      ],
       "home": "wait-pr",
       "stubs": {},
       "routes": {
