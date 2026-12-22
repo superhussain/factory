@@ -7757,6 +7757,46 @@ mod close_cleanup_test {
     }
 
     /// Rust cleanup_job cannot fail, so Python's raising cleanup_job is a fake that leaves work:
+    #[test]
+    fn test_cleanup_uses_the_board_branch() {
+        let (fx, wt, _) = setup();
+        let branch = "dev/PLAN-1234-delivery-grid";
+        git_in(&wt, &["branch", "-m", branch]);
+        git_in(
+            &fx.repo_a,
+            &[&ID[..], &["merge", "-q", "--no-ff", "-m", "merge", branch]].concat(),
+        );
+        fx.jobs(json!([with(closed(json!({})), json!({"branch": branch}))]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "cleaned up 042-sample-export alpha\n", "")
+        );
+        assert!(!wt.exists());
+        assert_eq!(git_in(&fx.repo_a, &["branch", "--list", branch]), "");
+        assert_eq!(left(&fx), json!([]));
+    }
+
+    #[test]
+    fn test_cleanup_refuses_a_base_branch_once() {
+        let (fx, wt, _) = setup();
+        fx.jobs(json!([with(closed(json!({})), json!({"branch": "main"}))]));
+        let reason = "branch main on the board is a base branch; nothing was removed";
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("cleaned up 042-sample-export alpha, left: {reason}\n"),
+                ""
+            )
+        );
+        assert!(wt.exists());
+        assert!(branch_exists(&fx));
+        assert_eq!(left(&fx), json!([reason]));
+        fx.clear_calls();
+        fx.assert_silent(fx.pickup(&[]));
+        assert!(wt.exists());
+    }
+
     /// pickup records it and still launches.
     #[test]
     fn test_a_cleanup_error_still_launches_ideas() {
