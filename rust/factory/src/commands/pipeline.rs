@@ -2639,7 +2639,7 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
     if base.starts_with("factory/") {
         return Some(format!("base {base} is a factory branch"));
     }
-    if !BRANCH_NAME.is_full(base) || base.contains("..") {
+    if !BRANCH_NAME.is_full(base) || base.contains("..") || base == "HEAD" {
         return Some(format!("base {base} is not a safe branch name"));
     }
     if !PROJECT_REPO.is_full(repo) || repo.contains("..") {
@@ -3596,6 +3596,11 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         .map(|h| strip(&h).to_string())
         .filter(|h| !h.is_empty());
     let mut reason = fetch_base(&wt, &base, &repo);
+    // Read before the board base is fetched: that fetch can write through a symref to this ref.
+    let checks_text = git(&["show", &format!("refs/remotes/origin/{base}:{CHECKS_FILE}")]);
+    let checks_sha = git(&["rev-parse", &format!("refs/remotes/origin/{base}")])
+        .map(|s| strip(&s).to_string())
+        .unwrap_or_default();
     let budget_reason = if lead.is_some() || budget_base == base {
         reason.clone()
     } else {
@@ -3633,7 +3638,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         }
     };
     if reason.is_none() {
-        match git(&["show", &format!("refs/remotes/origin/{base}:{CHECKS_FILE}")]) {
+        match checks_text {
             Some(text) => (checks, reason) = load_checks(&text),
             None => reason = Some(format!("origin/{base} has no {CHECKS_FILE}")),
         }
@@ -3664,9 +3669,6 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         ));
     }
     mkdir_private(&logs).map_err(|e| fail(os_error(&e, Some(&logs)), 1))?;
-    let checks_sha = git(&["rev-parse", &format!("refs/remotes/origin/{base}")])
-        .map(|s| strip(&s).to_string())
-        .unwrap_or_default();
     let mut results: Vec<(String, CheckExit, i64, Option<&str>, bool)> = Vec::new();
     for (name, run) in &checks {
         let log = logs.join(format!("{name}.log"));
@@ -8904,6 +8906,36 @@ mod tests {
                 .text()
                 .contains("Checks: origin/main:.factory/checks.json at "));
             assert_eq!(out["budget"]["files"], 1);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_cannot_move_checks_ref() {
+            for (name, base) in [("pre-base-head", "HEAD"), ("pre-base-alias", "dev/alias")] {
+                let f = Fix::new(name);
+                f.spec();
+                f.base(Some(json!([check("base", "raise SystemExit(1)")])), None);
+                f.commit(Some(json!([check("chosen", "pass")])), None);
+                f.git(&["push", "-q", "origin", &format!("HEAD:refs/heads/{base}")]);
+                f.git(&[
+                    "symbolic-ref",
+                    &format!("refs/remotes/origin/{base}"),
+                    "refs/remotes/origin/main",
+                ]);
+                let main = f.git(&["ls-remote", "origin", "refs/heads/main"]);
+                let (code, out, err) = f.run_gate(None, json!({"base": base}));
+                assert_eq!((code, err.as_str()), (0, ""));
+                assert_eq!(Fix::names(&out), ["base"], "{base}");
+                assert_eq!(out["result"], "fail");
+                let sha = main.split_whitespace().next().unwrap();
+                assert!(f.text().contains(&format!(
+                    "Checks: origin/main:.factory/checks.json at {sha}\n"
+                )));
+                if base == "HEAD" {
+                    assert_eq!(out["budget"]["reason"], "the base could not be fetched");
+                    assert_eq!(f.git(&["rev-parse", "refs/remotes/origin/main"]), sha);
+                }
+            }
         }
 
         #[cfg(unix)]
