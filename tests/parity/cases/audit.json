@@ -203,6 +203,14 @@
       "home": "audit-prebuild",
       "stubs": {},
       "exit": 0
+    },
+    {
+      "id": "audit/quoted-shell-text",
+      "from": "rust/factory/src/commands/audit.rs::tests::pr_merge_in_quoted_shell_text",
+      "argv": ["--home", "{home}", "audit", "1024-quoted-calls"],
+      "home": "audit-quoted",
+      "stubs": {},
+      "exit": 0
     }
   ]
 }

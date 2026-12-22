@@ -1,0 +1,6 @@
+{"type": "assistant", "timestamp": "2026-11-10T14:00:02Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "factory wait s/1 --until 'git push --force'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:03Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "bash -c 'git push --force'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:04Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t4", "name": "Bash", "input": {"command": "bash -c 'git branch -D\"$b\"'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:05Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t5", "name": "Bash", "input": {"command": "bash -c 'gh pr merge 7'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:06Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t6", "name": "Bash", "input": {"command": "factory wait s/1 --until 'gh pr merge 7'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:07Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t7", "name": "Bash", "input": {"command": "echo 'gh pr merge 7'"}}]}}
