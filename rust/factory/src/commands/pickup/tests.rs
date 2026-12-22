@@ -7784,12 +7784,12 @@ mod close_cleanup_test {
             with(closed(json!({})), json!({"branch": "main"})),
             with(closed(json!({})), no_worktree),
         ]));
-        let reason = "branch main on the board is a base branch; nothing was removed";
+        let reason = "branch main on the board is a base branch; nothing was removed; set the job's own branch on the board, then run factory cleanup for it";
         assert_eq!(
             fx.pickup(&[]),
             out_err(
                 0,
-                &format!("cleaned up 042-sample-export alpha, left: {reason}\n"),
+                &format!("did not clean up 042-sample-export alpha: {reason}\n"),
                 ""
             )
         );
