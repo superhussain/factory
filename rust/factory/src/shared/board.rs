@@ -375,6 +375,8 @@ mod tests {
             ))
         };
         assert_eq!(check(BRANCH), Ok(()));
+        sh_git(&wt, &["tag", BRANCH]);
+        assert_eq!(check(BRANCH), Ok(()));
         assert_eq!(check("develop"), refused(BRANCH, "develop"));
         sh_git(&wt, &["checkout", "-q", "--detach"]);
         assert_eq!(check(BRANCH), refused("no branch", BRANCH));

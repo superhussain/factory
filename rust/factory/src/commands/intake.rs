@@ -7041,6 +7041,38 @@ mod tests {
     }
 
     #[test]
+    fn stop_state_reads_the_board_branch() {
+        let (origin, _) = serve(vec![ok("[]"), ok("[]"), ok("[]")]);
+        let home = home_for("stop-state-branch", &origin);
+        let state = |id: &str, branch: Option<&str>, pushed: &str| {
+            let wt = home.join("worktrees/sample").join(id);
+            std::fs::create_dir_all(&wt).unwrap();
+            sh_git(&wt, &["init", "-q"]);
+            sh_git(&wt, &["commit", "-q", "--allow-empty", "-m", "one"]);
+            sh_git(
+                &wt,
+                &[
+                    "update-ref",
+                    &format!("refs/remotes/origin/{pushed}"),
+                    "HEAD",
+                ],
+            );
+            let mut job = json!({"id": id, "project": "sample", "stage": "build"});
+            if let Some(b) = branch {
+                job["branch"] = json!(b);
+            }
+            stop_state(&home, &job).unwrap()
+        };
+        let custom = "dev/PLAN-1234-delivery-grid";
+        let s = state("014-delivery-grid", Some(custom), custom);
+        assert_eq!(s["origin"], s["head"]);
+        let s = state("015-default", None, "factory/015-default");
+        assert_eq!(s["origin"], s["head"]);
+        let s = state("016-unsafe", Some("-x"), "factory/016-unsafe");
+        assert_eq!(s["origin"], "");
+    }
+
+    #[test]
     fn a_string_claim_fails_unclaim_with_exit_1() {
         let board = json!({"updated": "", "jobs": [{"id": "006-b", "project": "sample", "stage": "idea", "claim": "x"}]});
         let got = malformed("unclaim-string", false, board, |home| {
@@ -7296,6 +7328,7 @@ mod tests {
     }
 
     use crate::shared::http::tests::{home_for, serve, Seen};
+    use crate::shared::sh_git;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
