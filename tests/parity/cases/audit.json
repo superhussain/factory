@@ -211,6 +211,14 @@
       "home": "audit-quoted",
       "stubs": {},
       "exit": 0
+    },
+    {
+      "id": "audit/data-dash-c",
+      "from": "rust/factory/src/commands/audit.rs::tests::data_dash_c_does_not_run_quoted_text",
+      "argv": ["--home", "{home}", "audit", "1025-data-dash-c"],
+      "home": "audit-data-c",
+      "stubs": {},
+      "exit": 0
     }
   ]
 }

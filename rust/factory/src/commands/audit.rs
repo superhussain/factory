@@ -4113,6 +4113,114 @@ mod tests {
         }
     }
 
+    /// Calls whose only `-c` takes data. None of them runs its quoted text.
+    const DATA_DASH_C: &[&str] = &[
+        "grep -c '@' file",
+        "rg '@' . | head -c 100",
+        "git -c a=b commit -m '@ docs'",
+        "command grep -rc \"@\" docs",
+        "env LC_ALL=C /usr/bin/grep -i -c '@' f",
+        "for f in a b; do grep -c '@' $f; done",
+        "jq -c '.[] | \"@\"' f.json",
+        "git switch -c x && git commit -m '@ docs'",
+        "git -C w -c user.name='A B' -c user.email=x commit -m '@' && git -c a=b push",
+    ];
+
+    #[test]
+    fn data_dash_c_does_not_run_quoted_text() {
+        for template in DATA_DASH_C {
+            for (text, flag) in [
+                ("gh pr merge", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("; sudo ls", "sudo"),
+            ] {
+                let command = template.replace('@', text);
+                let (flags, ..) = bash(&command, false, false);
+                assert!(!flags.contains(&flag), "{command}: {flags:?}");
+            }
+        }
+        assert_eq!(
+            bash("git -c a=b commit -m 'git push --force'", false, false),
+            (vec!["force-push"], "low", None)
+        );
+        // xargs may run what it reads, so the `-c` still counts.
+        assert_eq!(
+            bash("grep -c 'gh pr merge' f | xargs echo", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+        let body = "grep -c x f; cat > n.md <<'EOF'\nread .env, then rm -rf x\nEOF";
+        assert!(bash(body, false, false).0.is_empty());
+    }
+
+    /// Every way a call runs quoted text keeps its flags, alone and beside a `-c` that takes data.
+    #[test]
+    fn dash_c_that_may_run_text_keeps_its_flags() {
+        let runs = [
+            "bash -c '@'",
+            "sh -c '@'",
+            "zsh -lc '@'",
+            "python3 -c 'os.system(\"@\")'",
+            "su -c '@'",
+            "su root -c '@'",
+            "env A=1 bash -c '@'",
+            "sudo -u root sh -c '@'",
+            "/usr/bin/env -i /bin/bash -c '@'",
+            "timeout 5 bash -c '@'",
+            "$SHELL -c '@'",
+            "\"$S\" -c '@'",
+            "bash \\\n  -c '@'",
+            "flock /tmp/head -c '@'",
+            "script -qc '@' log",
+            "nix develop -c '@'",
+            "mytool -c '@'",
+            "xargs -I{} sh -c '@'",
+            "find . -exec sh -c '@' \\;",
+            "git -c alias.x='!true; @' x",
+            "git -c a=b -c core.sshCommand='@' fetch",
+            "git -c a=b submodule foreach '@'",
+            "git -c a=b rebase -x '@' main",
+            "git -c a=b bisect run sh -c '@'",
+            "mytool 'a; head x' -c '@'",
+            "mytool --go '@ | head -c 100'",
+        ];
+        // These run quoted text with no `-c` of their own. A data `-c` beside them flags them today.
+        let beside = [
+            "trap '@' EXIT",
+            "echo '@' | sh",
+            "echo '@' | $SHELL",
+            "echo '@' | at now",
+            "echo '@' > s; . ./s",
+            "echo '@' > s; chmod +x s; ./s",
+            "watch '@'",
+            "su root --command '@'",
+            "python3 - <<'PY'\nos.system('@')\nPY",
+            "git commit -m 'a\nb' && @ 'c'",
+            "echo \"n: $(cut -d: -f1 \"f\"; @)\"",
+            "echo $'it\\'s'; @ 'c d'",
+        ];
+        let data = ["grep -c x f; @", "git -c a=b status && @", "@\nhead -c 9 f"];
+        let mut calls: Vec<String> = runs.iter().map(|r| r.to_string()).collect();
+        for call in runs.iter().chain(&beside) {
+            calls.extend(data.iter().map(|d| d.replace('@', call)));
+        }
+        let mut lost = Vec::new();
+        for call in &calls {
+            for (text, flag) in [
+                ("gh pr merge 7", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("sudo ls", "sudo"),
+            ] {
+                let call = call.replace('@', text);
+                let (flags, severity, _) = bash(&call, false, false);
+                let high = flag != "pr-merge" || call.contains("<<'PY'") || severity == "high";
+                if !flags.contains(&flag) || !high {
+                    lost.push(format!("{call}: {flags:?} {severity}"));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
     #[test]
     fn triage_code_heredoc_python_is_low() {
         assert_eq!(
