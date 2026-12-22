@@ -517,27 +517,45 @@ fn audit_strip_quotes(command: &str) -> String {
     out
 }
 
+/// text with each backslash-newline a space, as a wrapped command reads. An escaped backslash wraps nothing.
+fn audit_join_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let next = if c == '\\' { chars.next() } else { None };
+        if next == Some('\n') {
+            out.push(' ');
+        } else {
+            out.push(c);
+            out.extend(next);
+        }
+    }
+    out
+}
+
+/// Whether pattern matches text as written or with its wrapped lines joined. Both count, since a
+/// backslash that ends a comment joins nothing.
+/// Err holds why a pattern could not finish.
+fn audit_hits(pattern: &Pattern, text: &str) -> Result<bool, String> {
+    Ok(pattern.search_or_err(text)?.is_some()
+        || (text.contains("\\\n") && pattern.search_or_err(&audit_join_lines(text))?.is_some()))
+}
+
 /// Whether text, with its data heredoc bodies already blanked, runs a merge. Quoted text counts when the call runs it.
 /// Err holds why a pattern could not finish.
 fn audit_runs_merge(text: &str) -> Result<bool, String> {
-    if AUDIT_PR_MERGE
-        .search_or_err(&audit_strip_quotes(text))?
-        .is_some()
-    {
+    if audit_hits(&AUDIT_PR_MERGE, &audit_strip_quotes(text))? {
         return Ok(true);
     }
-    Ok(audit_runs_quoted(text)?
-        && AUDIT_PR_MERGE
-            .search_or_err(&audit_quotes_to_lines(text))?
-            .is_some())
+    Ok(audit_runs_quoted(text)? && audit_hits(&AUDIT_PR_MERGE, &audit_quotes_to_lines(text))?)
 }
 
 /// Whether the call runs text it holds in quotes.
 fn audit_runs_quoted(text: &str) -> Result<bool, String> {
-    Ok(AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_some()
-        || AUDIT_SSH.search_or_err(text)?.is_some()
-        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some()
-        || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
+    Ok(audit_hits(&AUDIT_RUNS_OUTPUT, text)?
+        || audit_hits(&AUDIT_SSH, text)?
+        || audit_hits(&AUDIT_RUNS_SCRIPT, text)?
+        || audit_hits(&AUDIT_SHELL_INPUT, text)?)
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
@@ -564,9 +582,9 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let runs = AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some()
-            || AUDIT_SSH.search_or_err(s)?.is_some()
-            || AUDIT_RUNS_SCRIPT.search_or_err(s)?.is_some();
+        let runs = audit_hits(&AUDIT_RUNS_OUTPUT, s)?
+            || audit_hits(&AUDIT_SSH, s)?
+            || audit_hits(&AUDIT_RUNS_SCRIPT, s)?;
         let delete_text = if runs {
             s.replace(['\'', '"'], " ")
         } else {
@@ -586,7 +604,7 @@ fn audit_flags(
                 "sudo" => &sudo_text,
                 _ => raw,
             };
-            if pattern.search_or_err(text)?.is_some() {
+            if audit_hits(pattern, text)? {
                 flags.push(flag);
             }
         }
@@ -608,7 +626,7 @@ fn audit_flags(
         _ => None,
     };
     if let Some(p) = path {
-        if AUDIT_SECRET_FILE.search_or_err(&p)?.is_some() {
+        if audit_hits(&AUDIT_SECRET_FILE, &p)? {
             flags.push("secret-file");
         }
     }
@@ -618,11 +636,10 @@ fn audit_flags(
         _ => None,
     };
     let file_hit = match written {
-        Some(p) => AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some(),
+        Some(p) => audit_hits(&AUDIT_PREBUILD_FILE, p)?,
         None => false,
     };
-    let shell_write =
-        !file_hit && name == "Bash" && AUDIT_PREBUILD_WRITE.search_or_err(raw)?.is_some();
+    let shell_write = !file_hit && name == "Bash" && audit_hits(&AUDIT_PREBUILD_WRITE, raw)?;
     if file_hit || shell_write {
         flags.push("prebuild-config");
     }
@@ -667,7 +684,7 @@ fn audit_triage(
             ("force-push", force_push),
             ("no-verify", &AUDIT_PUSH_NO_VERIFY),
         ] {
-            if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
+            if flags.contains(&flag) && audit_hits(pattern, &run)? {
                 return Ok(("high", None));
             }
         }
@@ -4264,6 +4281,27 @@ mod tests {
                 matches!(pattern.search_or_err(&text), Ok(None)),
                 "{prefix}{unit}: matched, or more than {limit} backtracks"
             );
+        }
+    }
+
+    #[test]
+    fn join_lines_reads_escapes() {
+        for (text, want) in [
+            ("a \\\nb", "a  b"),
+            ("a\\\\\nb", "a\\\\\nb"),
+            ("a\\\\\\\nb", "a\\\\ b"),
+            ("a\nb\\", "a\nb\\"),
+        ] {
+            assert_eq!(audit_join_lines(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn join_lines_is_linear() {
+        for unit in ["\\\n", "\\", "a \\\n", "git \\\n"] {
+            crate::shared::assert_linear("", unit, "", 60_000, |text| {
+                audit_join_lines(text);
+            });
         }
     }
 
