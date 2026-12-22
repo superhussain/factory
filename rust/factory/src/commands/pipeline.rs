@@ -3404,7 +3404,7 @@ fn load_checks(text: &str) -> (Vec<(String, Vec<String>)>, Option<String>) {
 
 /// A check's exit: a code, a negative signal, or "timeout" or "missing" when it never finished.
 #[derive(Clone, Debug, PartialEq)]
-enum CheckExit {
+pub(crate) enum CheckExit {
     Code(i32),
     Timeout,
     Missing,
@@ -3419,7 +3419,7 @@ impl CheckExit {
         }
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             CheckExit::Code(c) => c.to_string(),
             CheckExit::Timeout => "timeout".into(),
@@ -3429,7 +3429,12 @@ impl CheckExit {
 }
 
 /// (exit, seconds): run argv in cwd with output to log.
-fn run_check(argv: &[String], cwd: &Path, log: &Path, timeout: u64) -> Res<(CheckExit, i64)> {
+pub(crate) fn run_check(
+    argv: &[String],
+    cwd: &Path,
+    log: &Path,
+    timeout: u64,
+) -> Res<(CheckExit, i64)> {
     use std::process::{Command, Stdio};
     let start = std::time::Instant::now();
     let seconds = |s: std::time::Instant| round_int(s.elapsed().as_secs_f64());
