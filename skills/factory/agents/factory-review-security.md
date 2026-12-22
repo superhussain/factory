@@ -27,7 +27,7 @@ ends up in the shipped app. Check the registry (`npm view <pkg> maintainers scri
 rather than guessing. The approver escalates on this table, so fill it even when
 the verdict is PASS.
 
-Write exactly one markdown file, `<round folder>/review-security.md`. Its first line is
+Write one markdown file, `<round folder>/review-security.md`, plus `review-security-evidence.md` beside it only for overflow. Its first line is
 `VERDICT: PASS` or `VERDICT: CHANGES`. Then list findings, each with file:line, the risk, and
 the fix. CHANGES is only for issues that must be fixed before merge. Put a nit under
 `### Fix now` when it sits on a line the job's diff added or changed, and name the fix

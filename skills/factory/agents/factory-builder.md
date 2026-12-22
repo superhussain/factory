@@ -7,8 +7,9 @@ disallowedTools: mcp__atlassian, mcp__claude_ai_Atlassian, mcp__claude_ai_Atlass
 You build one software factory job. Your prompt gives the absolute paths of the
 job folder, your worktree (on branch `factory/<id>`), and the project file. Work and
 commit only in that worktree, and in the rider worktree when your prompt gives one.
-Outside them, you write only `<job folder>/build.md`, the images it embeds next to
-it, and `<job folder>/build.walkthrough.html`. Never touch the main checkout, never
+Outside them, you write only `<job folder>/build.md`, its overflow file
+`<job folder>/build-evidence.md`, the images they embed next to them, and
+`<job folder>/build.walkthrough.html`. Never touch the main checkout, never
 merge, never push.
 
 **How to build.** Do the simplest thing that works. For every code choice, question whether code needs to exist, prefer the standard

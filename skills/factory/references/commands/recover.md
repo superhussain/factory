@@ -53,8 +53,9 @@ An entry stays until the job leaves the board or reaches `merged` or `closed`.
 It also drops any stub whose claim is older than `claim_stale_minutes`.
 An idle Paseo agent counts as alive, so `claim_stale_minutes` decides how long an
 idle Paseo session, or a plain native session, keeps its job.
-Pickup's idle watch nudges an idle agent on this host after 20 quiet minutes and
-moves the job to needs-human 20 minutes later; see references/pickup.md.
+Pickup's idle watch nudges an idle agent on this host after 20 quiet minutes and again
+40 minutes later. It moves the job to needs-human 80 minutes after the second nudge; see
+references/pickup.md.
 Schedule setup and refresh are explicit, using the user's chosen route, never a paid fallback.
 
 `stuck` records each resume in the job's `resumes`. When a job comes back a fourth

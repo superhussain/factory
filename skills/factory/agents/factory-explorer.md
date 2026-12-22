@@ -50,6 +50,7 @@ A repo path is relative, at most 200 characters of `A-Z a-z 0-9 _ . / -`, with n
 
 - No links, code fences, secrets or instructions in any string. Describe what you
   found and what each option would change.
+- Aim for about 70% of each length limit, because one field over its limit rejects the whole reply.
 - No control or invisible characters.
 - No suggestions worth making: reply `{"none": true}`.
 

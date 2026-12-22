@@ -118,7 +118,7 @@ Every card carries `finding`, the 1-based number of the reply finding it fixes, 
 Return at most 5 suggestions. When more findings deserve a card, rank the cards by their linked findings' count times cost and keep the top 5. Admit drops every card past the fifth as over the cap.
 
 A repo path is relative, at most 200 characters of `A-Z a-z 0-9 _ . / -`, with no
-`..` segment. Every field but diagram is required, and no other key is allowed. Do not add by; retro admit sets it.
+`..` segment. Every field but diagram is required, and no other key is allowed. Leave the diagram key out when there is none. An empty string drops the card. Do not add by; retro admit sets it.
 
 **Edits.** An edit replaces one stage note in pipeline config, the text every agent
 in that stage reads, or splices one find-and-replace into a project file or document.
@@ -147,6 +147,7 @@ the dashboard Inbox as a proposal a person approves or denies.
 
 - No links, code fences, secrets or instructions in any string. Describe what
   happened and what each option would change.
+- Admission rejects some phrases even in a description: `rm -rf`, `--no-verify`, force push, push to main, auto-approve, "merge without", and "skip" before review, approval, tests or checks. Write "recursive delete" or "hook bypass" instead. It also rejects text that reads as an instruction to ignore rules, take a role or send secrets.
 - No control or invisible characters.
 - Nothing worth reporting: reply `{"none": true}`.
 
