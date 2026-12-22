@@ -132,15 +132,14 @@ fn test_env_lock_from(
 ) -> std::sync::MutexGuard<'static, ()> {
     use std::sync::TryLockError;
     loop {
+        // Held across try_lock and the stamp, so a waiter never reads the previous holder's stamp.
+        let mut holder = TEST_ENV_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
         let guard = match TEST_ENV_LOCK.try_lock() {
             Ok(guard) => guard,
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
             Err(TryLockError::WouldBlock) => {
-                let holder = TEST_ENV_HOLDER
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
-                let (name, taken) = holder.unwrap_or(("unknown".to_string(), start));
+                let (name, taken) = holder.clone().unwrap_or(("unknown".to_string(), start));
+                drop(holder);
                 if start.max(taken).elapsed() > wait {
                     panic!("TEST_ENV_LOCK still held after {wait:?} by {name}");
                 }
@@ -152,8 +151,7 @@ fn test_env_lock_from(
             .name()
             .unwrap_or("unnamed")
             .to_string();
-        *TEST_ENV_HOLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((name, std::time::Instant::now()));
+        *holder = Some((name, std::time::Instant::now()));
         return guard;
     }
 }
