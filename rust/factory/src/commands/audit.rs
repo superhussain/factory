@@ -4017,6 +4017,8 @@ mod tests {
             "git push -uf origin x",
             "bash -c 'git push -fu origin x'",
             "git push origin +x",
+            "git push origin\t+x",
+            "git push \\\n--force origin x",
             "git push origin '+x'",
             "git push origin \"+$b\"",
             "bash -c 'git push origin +x'",
@@ -4045,6 +4047,7 @@ mod tests {
             );
         }
         for command in [
+            "git apply <<'EOF'\n git push origin x\n+echo done\nEOF",
             "git push --force-if-includes",
             "git push --follow-tags",
             "git push -u origin x",
