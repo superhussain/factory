@@ -1602,7 +1602,7 @@
         "--server",
         "srv_far",
         "--timeout",
-        "1"
+        "10"
       ],
       "home": "wait",
       "stubs": {
