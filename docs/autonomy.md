@@ -782,12 +782,12 @@ Loop step 5 runs `factory repeats <slug>/<job-id> <round>` below the round cap a
 | Order | parts are walked last to first, and only the first one that holds evidence is judged |
 | Table evidence | a header row with `Before` and `After` cells, any case, and a body row with an image link under After and a non-empty Before cell |
 | Line evidence | a line starting `![` whose file name starts `after-` |
-| Good link | relative, with no `..` part, leading `/` or `:`, ending in png, jpg, jpeg, gif or webp, naming a non-empty regular file in the job folder reached through no link |
+| Good link | relative, with no `..` part, no leading `/` and no `:` anywhere, ending in png, jpg, jpeg, gif or webp, naming a non-empty regular file in the job folder reached through no link |
 | Links judged | every image link in the evidence rows and lines |
 
 A spec whose job changes a UI path but nothing a person can see carries a numbered acceptance criterion that starts `No screenshots: <reason>`. The check then does not apply. The same text outside Acceptance criteria waives nothing.
 
-While checks run, `pre-review.md` starts `PRE-REVIEW: RUNNING`, so an earlier verdict is never read as the new one.
+While checks run, `pre-review.md` starts `PRE-REVIEW: RUNNING`, and `wait` and `watch` treat it as missing. Until that line is written, during the base fetch, they can still read an earlier verdict, so start pre-review first. If pre-review dies, the line stays. Run pre-review again.
 
 ## Rollback
 

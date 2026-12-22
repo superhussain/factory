@@ -3836,10 +3836,17 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         let (code, kind) = if lines.is_empty() {
             (0, None)
         } else {
-            write_file(
-                &logs.join(format!("{SCREENSHOT_CHECK}.log")),
-                &(lines.join("\n") + "\n"),
-            )?;
+            // A project check of the same name shares this log, so keep its output.
+            let mut text = checks
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(SCREENSHOT_CHECK))
+                .and_then(|(name, _)| read_lossy(&logs.join(format!("{name}.log"))))
+                .unwrap_or_default();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text += &(lines.join("\n") + "\n");
+            write_file(&logs.join(format!("{SCREENSHOT_CHECK}.log")), &text)?;
             (1, Some("deterministic"))
         };
         results.push((
@@ -8326,6 +8333,24 @@ mod tests {
                 (0, &json!("none"), &json!([]))
             );
             assert!(f.text().starts_with("PRE-REVIEW: NONE\n\n"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn screenshot_check_keeps_same_named_log() {
+            let project = check(
+                "Screenshots",
+                "print('project output'); raise SystemExit(1)",
+            );
+            let f = ui_job("pre-shot-same-name", Some(json!([project])));
+            assert_eq!(f.gate().0, 1);
+            let text = f.text();
+            assert!(
+                text.ends_with(&format!(
+                    "## screenshots\n\n~~~text\nproject output\n{NO_EVIDENCE}\n{UI_PATH}\n{SHOT_FIX}\n~~~\n"
+                )),
+                "{text}"
+            );
         }
 
         #[cfg(unix)]
