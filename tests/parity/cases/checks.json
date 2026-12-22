@@ -9465,6 +9465,332 @@
         ]
       },
       "exit": 4
+    },
+    {
+      "id": "checks/pr-merge-board-base-mismatch",
+      "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
+      "home": "checks",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}",
+              "-f",
+              "o=example",
+              "-f",
+              "r=sample",
+              "-F",
+              "n=42",
+              "--jq",
+              ".data.repository.pullRequest"
+            ],
+            "stdout": "{\"state\": \"OPEN\", \"isDraft\": false, \"mergeable\": \"MERGEABLE\", \"mergeStateStatus\": \"CLEAN\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"isMergeQueueEnabled\": false}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "merge",
+              "https://github.com/example/sample/pull/42",
+              "--merge",
+              "--delete-branch",
+              "--match-head-commit",
+              "0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/42",
+                "checked_head": "0123456789abcdef0123456789abcdef01234567",
+                "base": "dev/PLAN-1200-delivery-shell"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 4
+    },
+    {
+      "id": "checks/pr-merge-board-base-match",
+      "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
+      "home": "checks",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}",
+              "-f",
+              "o=example",
+              "-f",
+              "r=sample",
+              "-F",
+              "n=42",
+              "--jq",
+              ".data.repository.pullRequest"
+            ],
+            "stdout": "{\"state\": \"OPEN\", \"isDraft\": false, \"mergeable\": \"MERGEABLE\", \"mergeStateStatus\": \"CLEAN\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"isMergeQueueEnabled\": false}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "merge",
+              "https://github.com/example/sample/pull/42",
+              "--merge",
+              "--delete-branch",
+              "--match-head-commit",
+              "0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/42",
+                "checked_head": "0123456789abcdef0123456789abcdef01234567",
+                "base": "main"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "checks/pr-merge-no-board-base",
+      "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
+      "home": "checks",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}",
+              "-f",
+              "o=example",
+              "-f",
+              "r=sample",
+              "-F",
+              "n=42",
+              "--jq",
+              ".data.repository.pullRequest"
+            ],
+            "stdout": "{\"state\": \"OPEN\", \"isDraft\": false, \"mergeable\": \"MERGEABLE\", \"mergeStateStatus\": \"CLEAN\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"isMergeQueueEnabled\": false}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "merge",
+              "https://github.com/example/sample/pull/42",
+              "--merge",
+              "--delete-branch",
+              "--match-head-commit",
+              "0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/42",
+                "checked_head": "0123456789abcdef0123456789abcdef01234567"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "checks/pr-merge-unsafe-board-base",
+      "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
+      "home": "checks",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}",
+              "-f",
+              "o=example",
+              "-f",
+              "r=sample",
+              "-F",
+              "n=42",
+              "--jq",
+              ".data.repository.pullRequest"
+            ],
+            "stdout": "{\"state\": \"OPEN\", \"isDraft\": false, \"mergeable\": \"MERGEABLE\", \"mergeStateStatus\": \"CLEAN\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"isMergeQueueEnabled\": false}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "merge",
+              "https://github.com/example/sample/pull/42",
+              "--merge",
+              "--delete-branch",
+              "--match-head-commit",
+              "0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/42",
+                "checked_head": "0123456789abcdef0123456789abcdef01234567",
+                "base": "a..b"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "checks/pr-queue-board-base-mismatch",
+      "argv": ["--home", "{home}", "pr-queue", "sample/042-sample-export"],
+      "home": "checks",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "pr",
+              "view",
+              "https://github.com/example/sample/pull/44",
+              "--json",
+              "headRefOid,baseRefName,id"
+            ],
+            "stdout": "{\"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"id\": \"PR_node44\"}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{state position}}}",
+              "-f",
+              "id=PR_node44",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "{\"data\": {\"enqueuePullRequest\": {\"mergeQueueEntry\": {\"state\": \"QUEUED\", \"position\": 3}}}}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "-X",
+              "PUT",
+              "repos/example/sample/pulls/44/merge-async",
+              "-f",
+              "sha=0123456789abcdef0123456789abcdef01234567",
+              "-f",
+              "merge_action=merge_queue"
+            ],
+            "stdout": "{\"id\": \"0190a1b2-0000-4000-8000-0000000000aa\", \"status\": \"pending\"}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "api",
+              "repos/example/sample/pulls/44/merge-async/0190a1b2-0000-4000-8000-0000000000aa"
+            ],
+            "stdout": "{\"status\": \"failed\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44",
+                "base": "dev/PLAN-1200-delivery-shell"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 4
     }
   ]
 }
