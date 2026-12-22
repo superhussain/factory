@@ -8924,7 +8924,7 @@ mod tests {
                 ]);
                 let main = f.git(&["ls-remote", "origin", "refs/heads/main"]);
                 let (code, out, err) = f.run_gate(None, json!({"base": base}));
-                assert_eq!((code, err.as_str()), (0, ""));
+                assert_eq!((code, err.as_str()), (1, ""));
                 assert_eq!(Fix::names(&out), ["base"], "{base}");
                 assert_eq!(out["result"], "fail");
                 let sha = main.split_whitespace().next().unwrap();
