@@ -261,7 +261,7 @@ fn ask_agent(listen: &str, server: &str, agent: &str, limit: Duration) -> Res<Op
                 Some("rpc_error") if payload["requestId"] == "route" => {
                     return match payload["code"].as_str() {
                         Some("host_unknown") => Ok(Err(format!("Paseo on this host has no connected host {server}. paseo host ls lists them."))),
-                        Some("host_disabled") => Ok(Err(format!("Paseo host {server} is disabled. paseo host enable turns it on."))),
+                        Some("host_disabled") => Ok(Err(format!("Paseo host {server} is disabled. Find its ID in paseo host ls, then run paseo host enable <ID>."))),
                         _ => Err(CLOSED.into()),
                     };
                 }
@@ -294,10 +294,18 @@ fn ask_agent(listen: &str, server: &str, agent: &str, limit: Duration) -> Res<Op
                         }
                         let close = json!({"type": "hosts.route.close.request", "routeId": route});
                         let _ = daemon.send(&session(close));
-                        let row = &payload["agent"];
+                        let mut row = payload.get("agent").ok_or(CLOSED)?.clone();
                         // `paseo ls` leaves out archived agents too.
-                        let listed = !row.is_null() && row["archivedAt"].is_null();
-                        return Ok(Ok(if listed { json!([row]) } else { json!([]) }));
+                        if row.is_null() || !row["archivedAt"].is_null() {
+                            return Ok(Ok(json!([])));
+                        }
+                        // The status is printed on the `status:` line.
+                        if !row["status"].as_str().is_some_and(|s| PASEO_ID.is_full(s)) {
+                            return Err(CLOSED.into());
+                        }
+                        // Paseo also takes an id prefix or a title, and answers with the full id.
+                        row["id"] = agent.into();
+                        return Ok(Ok(json!([row])));
                     }
                 }
                 _ => {}
@@ -366,7 +374,11 @@ mod tests {
 
     /// A daemon that plays one routed read of agent; refuse is the route's rpc_error code. Like
     /// Paseo, it hides agent from a routed hello without both capabilities.
-    fn routing_daemon(connected: bool, refuse: Option<&'static str>, agent: Value) -> String {
+    fn routing_daemon(
+        connected: bool,
+        refuse: Option<&'static str>,
+        agent: Option<Value>,
+    ) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let listen = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
@@ -398,10 +410,13 @@ mod tests {
                     ),
                 },
                 inner("status", json!({"status": "server_info"})),
-                inner(
-                    "fetch_agent_response",
-                    json!({"requestId": "agent", "agent": agent, "error": null}),
-                ),
+                {
+                    let mut payload = json!({"requestId": "agent", "error": null});
+                    if let Some(agent) = agent {
+                        payload["agent"] = agent;
+                    }
+                    inner("fetch_agent_response", payload)
+                },
             ];
             for (at, mut reply) in replies.into_iter().enumerate() {
                 let Ok(sent) = ws.read() else {
@@ -437,20 +452,50 @@ mod tests {
     #[test]
     fn agent_rows_reads_a_routed_agent() {
         let row = json!({"id": "agent-1", "status": "running"});
-        let listen = routing_daemon(true, None, row.clone());
+        let listen = routing_daemon(true, None, Some(row.clone()));
         assert_eq!(ask(&listen).unwrap(), Some(json!([row])));
+    }
+
+    /// Paseo also resolves a unique id prefix or a title, and answers with the full id.
+    #[test]
+    fn agent_rows_returns_the_requested_id() {
+        let row = json!({"id": "agent-1-full", "status": "running"});
+        let listen = routing_daemon(true, None, Some(row));
+        assert_eq!(
+            ask(&listen).unwrap(),
+            Some(json!([{"id": "agent-1", "status": "running"}]))
+        );
+    }
+
+    #[test]
+    fn agent_rows_unusable_reply_is_retried() {
+        let forged = "idle\nstatus: agent agent-1 agent=idle";
+        for agent in [
+            None,
+            Some(json!({"id": "agent-1", "status": forged})),
+            Some(json!({"id": "agent-1"})),
+        ] {
+            let listen = routing_daemon(true, None, agent.clone());
+            assert_eq!(ask(&listen).unwrap(), None, "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn agent_rows_unknown_agent_is_absent() {
+        let listen = routing_daemon(true, None, Some(Value::Null));
+        assert_eq!(ask(&listen).unwrap(), Some(json!([])));
     }
 
     #[test]
     fn agent_rows_archived_agent_is_absent() {
         let row = json!({"id": "agent-1", "archivedAt": "2030-01-01T00:00:00Z"});
-        let listen = routing_daemon(true, None, row);
+        let listen = routing_daemon(true, None, Some(row));
         assert_eq!(ask(&listen).unwrap(), Some(json!([])));
     }
 
     #[test]
     fn agent_rows_offline_host_is_retried() {
-        let listen = routing_daemon(true, Some("host_offline"), Value::Null);
+        let listen = routing_daemon(true, Some("host_offline"), Some(Value::Null));
         assert_eq!(ask(&listen).unwrap(), None);
     }
 
@@ -465,7 +510,7 @@ mod tests {
             (
                 true,
                 Some("host_disabled"),
-                "Paseo host srv_far is disabled. paseo host enable turns it on.\n",
+                "Paseo host srv_far is disabled. Find its ID in paseo host ls, then run paseo host enable <ID>.\n",
             ),
             (
                 false,
@@ -473,7 +518,7 @@ mod tests {
                 "Paseo on this host is too old to reach another host. Update Paseo.\n",
             ),
         ] {
-            let e = ask(&routing_daemon(connected, code, Value::Null)).unwrap_err();
+            let e = ask(&routing_daemon(connected, code, Some(Value::Null))).unwrap_err();
             assert_eq!((e.code, e.stderr.as_str()), (5, text));
         }
     }

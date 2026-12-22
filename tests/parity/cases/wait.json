@@ -1776,6 +1776,60 @@
       "exit": 0
     },
     {
+      "id": "wait/watch-agent-missing",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "agent-1",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
       "id": "wait/watch-usage-server",
       "argv": [
         "--home",

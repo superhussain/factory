@@ -439,7 +439,7 @@ fn agent_wait_run(
         let elapsed = (io.now)() - start;
         if !usable && elapsed >= checks::CHECKS_REGISTER.min(timeout) as f64 {
             let why = match routed(server, paseo_server().as_deref()) {
-                Some(server) => format!("Paseo host {server} gave no reply for agent {id}"),
+                Some(server) => format!("Paseo host {server} gave no reply for agent {id}. Check that Paseo runs on this host and that paseo host ls shows {server} online."),
                 None => "paseo ls gave no agent list".to_string(),
             };
             return Err(fail(why, 5));
@@ -2284,6 +2284,24 @@ mod tests {
 
     fn row(status: &str, background: u64) -> Option<Value> {
         Some(json!([{"id": "a1b2c3", "status": status, "backgroundWork": {"count": background}}]))
+    }
+
+    #[test]
+    fn agent_wait_names_a_connected_host_that_never_replies() {
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let e = agent_wait_run("a1b2c3", Some("srv_far"), 7080, &io, &|_, _| Ok(None)).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (
+                5,
+                "Paseo host srv_far gave no reply for agent a1b2c3. Check that Paseo runs on this host and that paseo host ls shows srv_far online.\n"
+            )
+        );
     }
 
     #[test]
