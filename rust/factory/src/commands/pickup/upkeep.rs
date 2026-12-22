@@ -222,7 +222,7 @@ pub(super) struct Orphan {
     pub(super) name: Option<String>,
 }
 
-/// (orphans, skipped): factory branches on origin, open factory PRs, job worktrees and
+/// (orphans, skipped): job branches on origin, open job PRs, job worktrees and
 /// factory-<id> Paseo workspaces that no open board job owns. Only reads.
 pub(super) fn orphan_scan(home: &Path) -> Res<(Vec<Orphan>, Vec<String>)> {
     #[cfg(test)]
@@ -244,15 +244,9 @@ pub(super) fn orphan_scan(home: &Path) -> Res<(Vec<Orphan>, Vec<String>)> {
         if !is_dir(path) {
             continue;
         }
-        let argv = [
-            "git",
-            "-C",
-            path,
-            "ls-remote",
-            "--heads",
-            "origin",
-            "refs/heads/factory/*",
-        ];
+        let base = project_base(home, slug).unwrap_or_else(|_| "main".into());
+        let mut argv = vec!["git", "-C", path, "ls-remote", "--heads", "origin"];
+        argv.extend(branch_patterns(jobs, slug));
         let listed = capture(
             &argv,
             None,
@@ -272,8 +266,8 @@ pub(super) fn orphan_scan(home: &Path) -> Res<(Vec<Orphan>, Vec<String>)> {
                 for line in splitlines(&o.stdout, false) {
                     let reference = line.split_once('\t').map_or(line, |(_, r)| r);
                     if let Some(name) = reference.strip_prefix("refs/heads/") {
-                        if let Some(id) = name.strip_prefix("factory/") {
-                            add("branch", id, Some(name.to_string()));
+                        if let Some(id) = branch_owner(jobs, slug, &base, name) {
+                            add("branch", &id, Some(name.to_string()));
                         }
                     }
                 }
@@ -312,8 +306,9 @@ pub(super) fn orphan_scan(home: &Path) -> Res<(Vec<Orphan>, Vec<String>)> {
             continue;
         };
         for pr in prs.as_array().into_iter().flatten() {
-            if let Some(id) = get_str(pr, "headRefName").and_then(|h| h.strip_prefix("factory/")) {
-                add("pr", id, get_str(pr, "url").map(String::from));
+            let head = get_str(pr, "headRefName");
+            if let Some(id) = head.and_then(|h| branch_owner(jobs, slug, &base, h)) {
+                add("pr", &id, get_str(pr, "url").map(String::from));
             }
         }
     }

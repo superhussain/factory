@@ -1,0 +1,8 @@
+{
+  "removed": [
+    "prompts {home}/prompts/sample/001-test"
+  ],
+  "left": [
+    "branch develop: fatal: list failed"
+  ]
+}

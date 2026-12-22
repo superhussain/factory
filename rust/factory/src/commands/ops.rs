@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::{checks, claims, worktree};
-use crate::shared::board::{dump_board, load_board, read_board};
+use crate::shared::board::{branch_owner, branch_patterns, dump_board, load_board, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PASEO_ID, TERMINAL};
 use crate::shared::exit::{exit, fail, Res, CONFLICT};
@@ -386,7 +386,7 @@ fn workspace_project(cwd: &str, paths: &[(String, String)]) -> Option<String> {
         .map(|(slug, _)| slug)
 }
 
-/// (orphans, skipped): factory branches on origin, open factory PRs, job worktrees and factory-<id>
+/// (orphans, skipped): job branches on origin, open job PRs, job worktrees and factory-<id>
 /// Paseo workspaces that no open board job owns. Only reads.
 pub(crate) fn orphan_scan(home: &Path) -> Res<(Vec<Value>, Vec<String>)> {
     let board = read_board(home)?;
@@ -426,16 +426,11 @@ fn scan(
         if !Path::new(path).is_dir() {
             continue;
         }
+        let base = worktree::project_base(home, slug).unwrap_or_else(|_| "main".into());
+        let mut argv = vec!["git", "-C", path, "ls-remote", "--heads", "origin"];
+        argv.extend(branch_patterns(jobs, slug));
         let listed = capture(
-            &[
-                "git",
-                "-C",
-                path,
-                "ls-remote",
-                "--heads",
-                "origin",
-                "refs/heads/factory/*",
-            ],
+            &argv,
             None,
             &[("GIT_TERMINAL_PROMPT", "0")],
             Some(git_timeout()),
@@ -454,8 +449,8 @@ fn scan(
                 for line in splitlines(&o.stdout, false) {
                     let reference = line.split_once('\t').map_or(line, |(_, r)| r);
                     if let Some(name) = reference.strip_prefix("refs/heads/") {
-                        if let Some(job_id) = name.strip_prefix("factory/") {
-                            add("branch", json!(slug), job_id, json!(name));
+                        if let Some(job_id) = branch_owner(jobs, slug, &base, name) {
+                            add("branch", json!(slug), &job_id, json!(name));
                         }
                     }
                 }
@@ -502,11 +497,11 @@ fn scan(
         };
         for pr in &prs {
             let head = pr.get("headRefName").and_then(Value::as_str);
-            if let Some(job_id) = head.and_then(|h| h.strip_prefix("factory/")) {
+            if let Some(job_id) = head.and_then(|h| branch_owner(jobs, slug, &base, h)) {
                 add(
                     "pr",
                     json!(slug),
-                    job_id,
+                    &job_id,
                     pr.get("url").cloned().unwrap_or(Value::Null),
                 );
             }
