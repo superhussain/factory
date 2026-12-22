@@ -31,6 +31,7 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "project": "the project slug",
   "title": "Rate limiting on the sync API",
   "branch": "factory/003-rate-limiting",
+  "base": "optional branch the PR targets, when it is not the project base",
   "stage": "idea | spec | build | review | approve | needs-human | pr-open | merged | closed",
   "idea": "the feature as typed, set only on dashboard-added jobs",
   "goal": "the spec Goal paragraph, at most 300 characters; set and cleared only by factory push",
@@ -71,6 +72,8 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "done": "2026-10-15T12:30:00Z"
 }
 ```
+
+`branch` is the job's git branch. `factory start` sets `factory/<id>`; patch it when the project uses another format. `base` is set only when the PR targets a branch other than the project base. `build-landed`, `prompt`, `pre-review`, `review-plan` and `grounding` read both. A name must start with a letter or digit, use only letters, digits, `.`, `_`, `/` and `-`, be at most 200 characters, and not contain `..`. An unsafe name, or a `base` equal to the job's branch, exits 2 and nothing is pushed: correct the field with a board patch and run the command again. `build-landed` exits 4 when `branch` is the project base, the job's `base`, `main` or `master`. When `branch` is not `factory/<id>`, `build-landed` and `prompt` also exit 4, before any push or prompt, unless the job's worktree has that branch checked out: check it out there, or correct `branch` with a board patch, and run the command again. `prompt` skips this check when the worktree does not exist, and the build prompt also checks a stacked rider's worktree against the rider's own row.
 
 `pr` is set once the PR is open and kept when the job moves to `merged` or `closed`. The
 dashboard links only exact `https://github.com/<repo>/pull/<n>` URLs for the

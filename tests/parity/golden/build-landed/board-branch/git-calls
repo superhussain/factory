@@ -1,0 +1,3 @@
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "--short", "HEAD"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "rev-parse", "--short", "refs/heads/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "push", "-q", "origin", "refs/heads/dev/PLAN-1234-delivery-grid:refs/heads/dev/PLAN-1234-delivery-grid"]}

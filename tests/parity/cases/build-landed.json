@@ -49,6 +49,188 @@
       "exit": 0
     },
     {
+      "id": "build-landed/refuses-base-branch",
+      "argv": ["--home", "{home}", "build-landed", "sample/001-test"],
+      "home": "build-landed",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"main\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [200, []],
+        "PUT /api/jobs/sample/001-test/build.md": [200, ""],
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+      },
+      "exit": 4
+    },
+    {
+      "id": "build-landed/board-branch",
+      "argv": ["--home", "{home}", "build-landed", "sample/001-test"],
+      "home": "build-landed",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "--short", "HEAD"],
+            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "rev-parse",
+              "--short",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "6ba780d\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "push",
+              "-q",
+              "origin",
+              "refs/heads/dev/PLAN-1234-delivery-grid:refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"dev/PLAN-1234-delivery-grid\",\"base\":\"dev/PLAN-1200-delivery-shell\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [200, []],
+        "PUT /api/jobs/sample/001-test/build.md": [200, ""],
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "build-landed/refuses-other-branch",
+      "argv": ["--home", "{home}", "build-landed", "sample/001-test"],
+      "home": "build-landed",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "rev-parse",
+              "--short",
+              "refs/heads/develop"
+            ],
+            "stdout": "6ba780d\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "push",
+              "-q",
+              "origin",
+              "refs/heads/develop:refs/heads/develop"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "--short", "HEAD"],
+            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"develop\",\"base\":\"dev/PLAN-1200-delivery-shell\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [200, []],
+        "PUT /api/jobs/sample/001-test/build.md": [200, ""],
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+      },
+      "exit": 4
+    },
+    {
+      "id": "build-landed/refuses-detached-head",
+      "argv": ["--home", "{home}", "build-landed", "sample/001-test"],
+      "home": "build-landed",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "rev-parse",
+              "--short",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "6ba780d\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "push",
+              "-q",
+              "origin",
+              "refs/heads/dev/PLAN-1234-delivery-grid:refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "--short", "HEAD"],
+            "stdout": "",
+            "stderr": "fatal: ref HEAD is not a symbolic ref\n",
+            "code": 128
+          }
+        ]
+      },
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"dev/PLAN-1234-delivery-grid\",\"base\":\"dev/PLAN-1200-delivery-shell\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [200, []],
+        "PUT /api/jobs/sample/001-test/build.md": [200, ""],
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+      },
+      "exit": 4
+    },
+    {
       "id": "build-landed/no-run",
       "argv": ["--home", "{home}", "build-landed", "sample/001-test"],
       "home": "build-landed-no-run",

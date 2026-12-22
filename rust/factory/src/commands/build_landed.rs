@@ -9,6 +9,8 @@ use crate::cli::Call;
 use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
 use crate::commands::claims::hold_target;
 use crate::commands::sync::push_target;
+use crate::commands::worktree::project_base;
+use crate::shared::board::{job_base, job_branch, on_job_branch, read_board};
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::home::device_name;
@@ -47,7 +49,17 @@ pub fn build_landed(call: &Call) -> Res<()> {
             4,
         ));
     }
-    let branch = format!("factory/{id}");
+    let data = read_board(&home)?;
+    let project_base = project_base(&home, &slug)?;
+    let branch = job_branch(&data, &id)?;
+    let base = job_base(&data, &id, &project_base)?;
+    if [project_base.as_str(), &base, "main", "master"].contains(&branch.as_str()) {
+        return Err(fail(
+            format!("branch {branch} on the board is a base branch; nothing was pushed"),
+            4,
+        ));
+    }
+    on_job_branch(&wt, &id, &branch)?;
     let head = git(
         &wt,
         &["rev-parse", "--short", &format!("refs/heads/{branch}")],

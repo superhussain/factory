@@ -13,7 +13,7 @@ use crate::cli::Call;
 use crate::commands::dev_port::release_port;
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
-use crate::shared::consts::TERMINAL;
+use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
 use crate::shared::exit::{exit, fail, Res};
 use crate::shared::fs::{contained, is_link, resolve};
 use crate::shared::home::{device_name, factory_home};
@@ -100,7 +100,13 @@ fn unsafe_branch(name: &str) -> bool {
 }
 
 /// The project file's base branch, or main.
-fn project_base(home: &Path, slug: &str) -> Res<String> {
+pub(crate) fn project_base(home: &Path, slug: &str) -> Res<String> {
+    let folder = home.join("projects");
+    if PROJECT_SLUG.is_full(slug)
+        && matches!(fs::symlink_metadata(&folder), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    {
+        return Ok("main".to_string());
+    }
     let project = project_files(home, slug)?.0;
     if !project.exists() {
         return Ok("main".to_string());
@@ -1926,6 +1932,23 @@ mod tests {
         );
         assert!(line.starts_with(&head) && line.ends_with(')'), "{line}");
         assert!(!line.contains("secret-token"));
+    }
+
+    #[test]
+    fn project_base_leaves_missing_folder() {
+        let home = temp_dir("wt-no-projects");
+        assert_eq!(project_base(&home, "sample").ok().as_deref(), Some("main"));
+        assert!(!home.join("projects").exists());
+        assert_eq!(project_base(&home, "bad.slug").unwrap_err().code, 6);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(home.join("gone"), home.join("projects")).unwrap();
+            let e = project_base(&home, "sample").unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str()),
+                (6, "project paths must not be symlinks or junctions\n")
+            );
+        }
     }
 
     #[test]

@@ -12,14 +12,15 @@ use crate::cli::Call;
 use crate::commands::claims::{self, mine};
 use crate::commands::{intake, retro};
 use crate::shared::board::{
-    dump_board, escalated, lead_of, load_board, patch_job, read_board, riders_of,
+    dump_board, escalated, job_base, job_branch, lead_of, load_board, patch_job, read_board,
+    riders_of,
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{
-    tag_lookalike, BABYSIT_SENTENCE, BACKLOG_LINE, BACKLOG_PICK, BATCH_REF, IDEA, JOB_ID, JOB_REL,
-    MAX_CANDIDATES, MAX_RIDERS, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS, NOTE_TAG,
-    PASEO_ID, PIPELINE_GATES, PIPELINE_STAGES, PREFERENCES_SENTENCE, PROJECT_SLUG,
-    REVIEW_ROUTE_KEYS, ROUTE_EFFORTS, ROUTE_MODEL, SLUG, TERMINAL,
+    tag_lookalike, BABYSIT_SENTENCE, BACKLOG_LINE, BACKLOG_PICK, BATCH_REF, BRANCH_NAME, IDEA,
+    JOB_ID, JOB_REL, MAX_CANDIDATES, MAX_RIDERS, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES,
+    NOTE_SECRETS, NOTE_TAG, PASEO_ID, PIPELINE_GATES, PIPELINE_STAGES, PREFERENCES_SENTENCE,
+    PROJECT_SLUG, REVIEW_ROUTE_KEYS, ROUTE_EFFORTS, ROUTE_MODEL, SLUG, TERMINAL,
 };
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{
@@ -2399,7 +2400,6 @@ static TIER_LINE: Pattern = Pattern::new(
 static BACKTICK: Pattern = Pattern::new(r"`([^`\n]+)`", Flags::NONE);
 static SECTION_END: Pattern = Pattern::new(r"^##\s", Flags::NONE);
 static PROJECT_REPO: Pattern = Pattern::new(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z", Flags::ASCII);
-static BASE_NAME: Pattern = Pattern::new(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", Flags::NONE);
 const SKIPPABLE_REVIEWERS: [&str; 2] = ["ux", "ui"];
 const REVIEW_PLAN_USAGE: &str = "usage: review-plan <project-slug>/<job-id> <round>";
 const REVIEW_FLOOR_USAGE: &str = "usage: review-floor <project-slug>/<job-id>";
@@ -2639,7 +2639,7 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
     if base.starts_with("factory/") {
         return Some(format!("base {base} is a factory branch"));
     }
-    if !BASE_NAME.is_full(base) || base.contains("..") {
+    if !BRANCH_NAME.is_full(base) || base.contains("..") || base == "HEAD" {
         return Some(format!("base {base} is not a safe branch name"));
     }
     if !PROJECT_REPO.is_full(repo) || repo.contains("..") {
@@ -2840,6 +2840,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         .filter(|b| !b.is_empty())
         .unwrap_or("main")
         .to_string();
+    let job_base = job_base(&data, job_id, &base)?;
     let repo = fm_get(&meta, "repo").unwrap_or("").to_string();
     let wt = review_worktree(home, &data, slug, job_id);
     let folder = home.join("jobs").join(slug).join(job_id);
@@ -2906,12 +2907,20 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         None
     };
     let globs = visible_globs(&project_file)?;
-    let branch = if wt.is_dir() && fetch_base(&wt, &base, &repo).is_none() {
-        changed_files(&wt, &base)
-    } else {
-        None
+    let diff = |base: &str| {
+        if wt.is_dir() && fetch_base(&wt, base, &repo).is_none() {
+            changed_files(&wt, base)
+        } else {
+            None
+        }
     };
-    let protected = branch.as_deref().map(touched_protected);
+    let project_diff = diff(&base);
+    let protected = project_diff.as_deref().map(touched_protected);
+    let branch = if job_base == base {
+        project_diff
+    } else {
+        diff(&job_base)
+    };
     let (visible, reason) = if let Some(fixed) = &fixed {
         if let Some(r) = visible_hit(&decision_text, fixed, &globs) {
             (true, r)
@@ -2931,7 +2940,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
     } else {
         (
             true,
-            format!("the diff against origin/{base} could not be read"),
+            format!("the diff against origin/{job_base} could not be read"),
         )
     };
     if !visible {
@@ -3548,6 +3557,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         .filter(|b| !b.is_empty())
         .unwrap_or("main")
         .to_string();
+    let budget_base = job_base(&data, job_id, &base)?;
     let repo = fm_get(&meta, "repo").unwrap_or("").to_string();
     let lead = if job.get("stacked") == Some(&Value::Bool(true)) {
         lead_value(job).filter(|v| !v.is_null())
@@ -3555,9 +3565,9 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         None
     };
     let budget_ref = match &lead {
-        None => Some(format!("refs/remotes/origin/{base}")),
+        None => Some(format!("refs/remotes/origin/{budget_base}")),
         Some(Value::String(l)) if JOB_ID.is_full(l) && !l.contains("..") => {
-            Some(format!("refs/heads/factory/{l}"))
+            Some(format!("refs/heads/{}", job_branch(&data, l)?))
         }
         Some(_) => None,
     };
@@ -3586,6 +3596,16 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         .map(|h| strip(&h).to_string())
         .filter(|h| !h.is_empty());
     let mut reason = fetch_base(&wt, &base, &repo);
+    // Read before the board base is fetched: that fetch can write through a symref to this ref.
+    let checks_text = git(&["show", &format!("refs/remotes/origin/{base}:{CHECKS_FILE}")]);
+    let checks_sha = git(&["rev-parse", &format!("refs/remotes/origin/{base}")])
+        .map(|s| strip(&s).to_string())
+        .unwrap_or_default();
+    let budget_reason = if lead.is_some() || budget_base == base {
+        reason.clone()
+    } else {
+        fetch_base(&wt, &budget_base, &repo)
+    };
     let mut checks = Vec::new();
     let spec = folder.join("spec.md");
     let mut paths = Vec::new();
@@ -3600,7 +3620,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         paths.is_empty()
     } {
         why = "spec.md has no task Files paths";
-    } else if reason.is_some() {
+    } else if budget_reason.is_some() {
         why = "the base could not be fetched";
     } else if {
         numstat = budget_ref.as_deref().and_then(|r| diff_numstat(&wt, r));
@@ -3618,7 +3638,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         }
     };
     if reason.is_none() {
-        match git(&["show", &format!("refs/remotes/origin/{base}:{CHECKS_FILE}")]) {
+        match checks_text {
             Some(text) => (checks, reason) = load_checks(&text),
             None => reason = Some(format!("origin/{base} has no {CHECKS_FILE}")),
         }
@@ -3649,9 +3669,6 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         ));
     }
     mkdir_private(&logs).map_err(|e| fail(os_error(&e, Some(&logs)), 1))?;
-    let checks_sha = git(&["rev-parse", &format!("refs/remotes/origin/{base}")])
-        .map(|s| strip(&s).to_string())
-        .unwrap_or_default();
     let mut results: Vec<(String, CheckExit, i64, Option<&str>, bool)> = Vec::new();
     for (name, run) in &checks {
         let log = logs.join(format!("{name}.log"));
@@ -4154,6 +4171,7 @@ fn grounding(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut Ou
         .filter(|b| !b.is_empty())
         .unwrap_or("main")
         .to_string();
+    let base = job_base(&data, job_id, &base)?;
     let repo = fm_get(&meta, "repo").unwrap_or("").to_string();
     let riders = riders_of(&data, job_id);
     let stacked = data["jobs"]
@@ -6667,7 +6685,11 @@ mod tests {
             }
 
             fn serve(&self) {
-                let (origin, _) = serve(vec![(200, BOARD, vec![])]);
+                self.serve_board(BOARD);
+            }
+
+            fn serve_board(&self, board: &'static str) {
+                let (origin, _) = serve(vec![(200, board, vec![])]);
                 fs::write(
                     self.home.join("config.md"),
                     format!("---\napi_url: {origin}\n---\n"),
@@ -6676,7 +6698,11 @@ mod tests {
             }
 
             fn plan(&self, round: &str) -> (Res<()>, Out) {
-                self.serve();
+                self.plan_on(BOARD, round)
+            }
+
+            fn plan_on(&self, board: &'static str, round: &str) -> (Res<()>, Out) {
+                self.serve_board(board);
                 let mut o = Out::default();
                 let r = review_plan(&self.home, "sample", JOB, round, &mut o);
                 (r, o)
@@ -6818,6 +6844,28 @@ mod tests {
                 f.runs_all("1")["reason"],
                 "docs/screens/a.md matches docs/screens/*"
             );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_keeps_protected() {
+            const BASED: &str = r#"{"updated": "", "jobs": [{"id": "001-sample-job", "project": "sample", "title": "Sample job", "stage": "review", "branch": "dev/PLAN-1234-delivery-grid", "base": "dev/PLAN-1200-delivery-shell"}]}"#;
+            let f = Fix::new("plan-board-base");
+            let text = fs::read_to_string(&f.project).unwrap();
+            fs::write(&f.project, text + "\n## UI\n\n`web/*` counts.\n").unwrap();
+            f.worktree(&["web/page.html", ".github/workflows/ci.yml"]);
+            f.git(&[
+                "push",
+                "-q",
+                "origin",
+                "HEAD:refs/heads/dev/PLAN-1200-delivery-shell",
+            ]);
+            f.commit(&["docs/notes.md"]);
+            let (r, o) = f.plan_on(BASED, "1");
+            r.unwrap();
+            let plan = loads(&o.out).unwrap();
+            assert_eq!(plan["skipped"], json!(["ux", "ui"]));
+            assert_eq!(plan["protected"], json!([".github/workflows/ci.yml"]));
         }
 
         #[cfg(unix)]
@@ -7762,6 +7810,16 @@ mod tests {
             }
 
             fn run_gate(&self, round: Option<i64>, extra: Value) -> (i32, Value, String) {
+                self.run_gate_with(round, extra, &[])
+            }
+
+            /// run_gate with more rows on the served board.
+            fn run_gate_with(
+                &self,
+                round: Option<i64>,
+                extra: Value,
+                rows: &[Value],
+            ) -> (i32, Value, String) {
                 let mut job = json!({"id": JOB, "project": "sample", "title": "Sample job", "stage": "review"});
                 for (k, v) in extra.as_object().unwrap() {
                     job[k] = v.clone();
@@ -7769,8 +7827,10 @@ mod tests {
                 if let Some(round) = round {
                     job["round"] = json!(round);
                 }
+                let mut jobs = vec![job];
+                jobs.extend_from_slice(rows);
                 let board: &'static str = Box::leak(
-                    json!({"updated": "", "jobs": [job]})
+                    json!({"updated": "", "jobs": jobs})
                         .to_string()
                         .into_boxed_str(),
                 );
@@ -7865,6 +7925,22 @@ mod tests {
                     fs::write(file, "x\n".repeat(*n)).unwrap();
                 }
                 self.commit(None, None);
+            }
+
+            /// Commit files and checks as the parent branch, then one job file; returns the board fields.
+            fn board_base(&self, checks: Option<Value>) -> Value {
+                self.write(&[("src/parent.py", 1200)]);
+                if checks.is_some() {
+                    self.commit(checks, None);
+                }
+                self.git(&[
+                    "push",
+                    "-q",
+                    "origin",
+                    "HEAD:refs/heads/dev/PLAN-1200-delivery-shell",
+                ]);
+                self.write(&[("tools/a.py", 10)]);
+                json!({"branch": "dev/PLAN-1234-delivery-grid", "base": "dev/PLAN-1200-delivery-shell"})
             }
 
             fn stacked_rider(&self) -> Value {
@@ -8780,6 +8856,107 @@ mod tests {
 
         #[cfg(unix)]
         #[test]
+        fn budget_stacked_rider_uses_lead_board_branch() {
+            let f = Fix::new("pre-rider-lead-branch");
+            let extra = f.stacked_rider();
+            f.git(&[
+                "branch",
+                "-m",
+                "factory/000-sample-lead",
+                "dev/PLAN-1200-delivery-shell",
+            ]);
+            let lead = json!({"id": "000-sample-lead", "project": "sample", "title": "Sample lead",
+                              "stage": "review", "branch": "dev/PLAN-1200-delivery-shell"});
+            let (code, out, err) = f.run_gate_with(None, extra, &[lead]);
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert_eq!(out["budget"]["result"], "within");
+            assert!(f
+                .text()
+                .contains("Budget: within (files 1, limit 4; lines 10, limit 900)\n"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_sets_budget() {
+            let f = Fix::new("pre-board-base");
+            f.spec();
+            f.base(Some(json!([check("lint", "pass")])), None);
+            let extra = f.board_base(None);
+            let (code, out, err) = f.run_gate(None, extra);
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert_eq!(out["result"], "pass");
+            assert!(f
+                .text()
+                .contains("Budget: within (files 1, limit 4; lines 10, limit 900)\n"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_keeps_project_checks() {
+            let f = Fix::new("pre-board-base-checks");
+            f.spec();
+            f.base(Some(json!([check("base", "pass")])), None);
+            let extra = f.board_base(Some(json!([check("parent", "raise SystemExit(3)")])));
+            let (code, out, err) = f.run_gate(None, extra);
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert_eq!(Fix::names(&out), ["base"]);
+            assert_eq!(out["result"], "pass");
+            assert!(!f.logs.join("parent.log").exists());
+            assert!(f
+                .text()
+                .contains("Checks: origin/main:.factory/checks.json at "));
+            assert_eq!(out["budget"]["files"], 1);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_cannot_move_checks_ref() {
+            for (name, base) in [("pre-base-head", "HEAD"), ("pre-base-alias", "dev/alias")] {
+                let f = Fix::new(name);
+                f.spec();
+                f.base(Some(json!([check("base", "raise SystemExit(1)")])), None);
+                f.commit(Some(json!([check("chosen", "pass")])), None);
+                f.git(&["push", "-q", "origin", &format!("HEAD:refs/heads/{base}")]);
+                f.git(&[
+                    "symbolic-ref",
+                    &format!("refs/remotes/origin/{base}"),
+                    "refs/remotes/origin/main",
+                ]);
+                let main = f.git(&["ls-remote", "origin", "refs/heads/main"]);
+                let (code, out, err) = f.run_gate(None, json!({"base": base}));
+                assert_eq!((code, err.as_str()), (1, ""));
+                assert_eq!(Fix::names(&out), ["base"], "{base}");
+                assert_eq!(out["result"], "fail");
+                let sha = main.split_whitespace().next().unwrap();
+                assert!(f.text().contains(&format!(
+                    "Checks: origin/main:.factory/checks.json at {sha}\n"
+                )));
+                if base == "HEAD" {
+                    assert_eq!(out["budget"]["reason"], "the base could not be fetched");
+                    assert_eq!(f.git(&["rev-parse", "refs/remotes/origin/main"]), sha);
+                }
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_unfetched_keeps_checks() {
+            let f = Fix::new("pre-board-base-gone");
+            f.spec();
+            f.base(Some(json!([check("base", "pass")])), None);
+            let extra = f.board_base(None);
+            f.git(&["push", "-q", "origin", ":dev/PLAN-1200-delivery-shell"]);
+            f.budget_none("the base could not be fetched", extra.clone());
+            let (code, out, _) = f.run_gate(None, extra);
+            assert_eq!(code, 0);
+            assert_eq!(
+                (&out["result"], Fix::names(&out)),
+                (&json!("pass"), vec!["base".to_string()])
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
         fn budget_none_reasons() {
             let f = Fix::new("pre-budget-none");
             f.base(Some(json!([check("lint", "pass")])), None);
@@ -9134,6 +9311,40 @@ mod tests {
                 ground("src/export.py", &[20, 100], Some(&near), true, None).0,
                 "off-diff"
             );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn board_base_sets_diff() {
+            let f = Fix::new("ground-board-base");
+            fs::write(f.wt.join("src/db.py"), numbered(400, " parent")).unwrap();
+            f.commit();
+            f.git(&[
+                "push",
+                "-q",
+                "origin",
+                "HEAD:refs/heads/dev/PLAN-1200-delivery-shell",
+            ]);
+            fs::write(f.wt.join("src/grid.py"), numbered(20, "")).unwrap();
+            f.commit();
+            f.review(
+                "code",
+                "VERDICT: CHANGES\n\n1. src/db.py:300 is unbounded.\n2. src/grid.py:5 is slow.\n",
+            );
+            f.review("security", SKIPPED_REVIEW);
+            let job = json!({"id": JOB, "project": "sample", "title": "Sample export", "stage": "review",
+                             "round": 1, "rounds": [round_1()], "branch": "dev/PLAN-1234-delivery-grid",
+                             "base": "dev/PLAN-1200-delivery-shell"});
+            let (code, out, _) = f.grounding("1", json!([]), Some(json!([job])));
+            assert_eq!(code, 0);
+            assert_eq!(
+                loads(&out).unwrap()["unverified"],
+                json!([{"review": "review-code.md", "citation": "src/db.py:300", "status": "off-diff",
+                        "reason": "src/db.py is not changed on this branch"}])
+            );
+            assert!(fs::read_to_string(&f.out)
+                .unwrap()
+                .contains("\nDiff: origin/dev/PLAN-1200-delivery-shell\n"));
         }
 
         #[cfg(unix)]
