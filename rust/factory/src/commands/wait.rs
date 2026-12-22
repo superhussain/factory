@@ -1,10 +1,10 @@
 //! wait, watch and round-wait: block until job artifacts carry a valid first line. `wait` also blocks on
-//! a PR, a commit or an agent with no job.
+//! a PR, a commit or an agent with no job, or on a shell command with `--until`.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,13 +13,13 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::build_landed::run_unfinished;
-use crate::commands::pipeline::PRE_REVIEW_RUNNING;
+use crate::commands::pipeline::{run_check, CheckExit, PRE_REVIEW_RUNNING};
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
 use crate::shared::exit::{exit, fail, Exit, Res};
-use crate::shared::fs::is_link;
+use crate::shared::fs::{is_link, make_job_temp};
 use crate::shared::home::factory_home;
 use crate::shared::paseo::{agent_rows, paseo_ls, paseo_server, routed};
 use crate::shared::project::{project_files, r2_target};
@@ -38,6 +38,12 @@ const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--t
 const WATCH_USAGE: &str =
     "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]";
 const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--server <server-id>] [--timeout S]";
+const UNTIL_WAIT_USAGE: &str =
+    "usage: wait <project-slug>/<job-id> --until <command> [--timeout S]";
+/// The pause between two runs of an `--until` command, and the most one run may take.
+const UNTIL_SECONDS: u64 = 30;
+const UNTIL_LINES: usize = 10;
+const UNTIL_TAIL_BYTES: u64 = 65536;
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
@@ -483,9 +489,133 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
     }
 }
 
+/// The command and `--timeout` of `wait <job> --until`, in any order.
+fn until_args(args: &[String]) -> Res<(String, u64)> {
+    let (mut command, mut timeout) = (None, None);
+    let mut i = 0;
+    while i < args.len() {
+        let value = args.get(i + 1);
+        match args[i].as_str() {
+            "--until" => match value {
+                Some(v) if command.is_none() && !strip(v).is_empty() => command = Some(v.clone()),
+                _ => return Err(fail(UNTIL_WAIT_USAGE, 2)),
+            },
+            "--timeout" => match (timeout, timeout_arg(value, WATCH_MAX_TIMEOUT, 1)) {
+                (None, Some(t)) => timeout = Some(t),
+                _ => {
+                    return Err(fail(
+                        format!(
+                            "--timeout takes one value from 1 to 7080 seconds. {UNTIL_WAIT_USAGE}"
+                        ),
+                        2,
+                    ))
+                }
+            },
+            "--hold" => {
+                return Err(fail(
+                    format!(
+                        "--until does not take '--hold'; it always holds first. {UNTIL_WAIT_USAGE}"
+                    ),
+                    2,
+                ))
+            }
+            arg => {
+                return Err(fail(
+                    format!("bad argument {}. {UNTIL_WAIT_USAGE}", repr(arg)),
+                    2,
+                ))
+            }
+        }
+        i += 2;
+    }
+    let command = command.ok_or_else(|| fail(UNTIL_WAIT_USAGE, 2))?;
+    Ok((command, timeout.unwrap_or(WATCH_MAX_TIMEOUT)))
+}
+
+/// Run check every UNTIL_SECONDS until it exits 0 or timeout passes, holding the claim first and
+/// every WATCH_HOLD_SECONDS. The text to print and the exit code.
+fn until_run(
+    target: &str,
+    timeout: u64,
+    io: &Io,
+    check: &dyn Fn() -> Res<(CheckExit, String)>,
+) -> Res<(String, i32)> {
+    (io.hold)(target)?;
+    let start = (io.now)();
+    let mut held = start;
+    loop {
+        let (exit, output) = check()?;
+        let now = (io.now)();
+        let done = exit == CheckExit::Code(0);
+        if done || now - start >= timeout as f64 {
+            let (event, code) = if done { ("check", 0) } else { ("timeout", 3) };
+            let line = status_line(event, target, &[("exit", &exit.text())]);
+            return Ok((output + &line, code));
+        }
+        if now - held >= WATCH_HOLD_SECONDS {
+            (io.hold)(target)?;
+            held = (io.now)();
+        }
+        let left = (start + timeout as f64 - (io.now)()).max(0.0);
+        (io.sleep)(left.min(UNTIL_SECONDS as f64));
+    }
+}
+
+/// Run command once with `sh -c` in the caller's folder. Its exit and the last lines it printed.
+fn until_check(command: &str, log: &Path, limit: u64) -> Res<(CheckExit, String)> {
+    let cwd = std::env::current_dir().map_err(|e| fail(os_error(&e, None), 1))?;
+    let argv = ["sh", "-c", command].map(String::from);
+    let (exit, _) = run_check(&argv, &cwd, log, limit)?;
+    let tail = log_tail(log);
+    let _ = fs::remove_file(log);
+    if exit == CheckExit::Missing {
+        return Err(fail("cannot run sh, which --until needs on PATH", 1));
+    }
+    Ok((exit, tail.map_err(|e| fail(os_error(&e, Some(log)), 1))?))
+}
+
+/// The last UNTIL_LINES lines of a log, each safe to print, read from its last UNTIL_TAIL_BYTES.
+fn log_tail(log: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(log)?;
+    let size = file.metadata()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(UNTIL_TAIL_BYTES)))?;
+    let mut bytes = Vec::new();
+    file.take(UNTIL_TAIL_BYTES).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let lines = splitlines(&text, false);
+    Ok(lines[lines.len().saturating_sub(UNTIL_LINES)..]
+        .iter()
+        .map(|l| printable_line(l, 300) + "\n")
+        .collect())
+}
+
+fn until_wait_cmd(call: &Call) -> Res<()> {
+    let (command, timeout) = until_args(&call.args[1..])?;
+    let (_, slug, job_id) = r2_target(&call.args[0], true)?;
+    let log = make_job_temp(&slug, &job_id)?.join(format!("wait-until-{}.log", std::process::id()));
+    let origin = Instant::now();
+    let io = Io {
+        hold: &real_hold,
+        now: &|| origin.elapsed().as_secs_f64(),
+        sleep: &|s| thread::sleep(Duration::from_secs_f64(s)),
+    };
+    let (text, code) = until_run(&call.args[0], timeout, &io, &|| {
+        until_check(&command, &log, UNTIL_SECONDS)
+    })?;
+    print!("{text}");
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(exit(code))
+    }
+}
+
 pub fn wait_cmd(call: &Call) -> Res<()> {
     if call.args[0].starts_with("--") {
         return target_wait_cmd(call);
+    }
+    if call.args[1..].iter().any(|a| a == "--until") {
+        return until_wait_cmd(call);
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let origin = Instant::now();
@@ -2357,5 +2487,116 @@ mod tests {
             (5, "paseo ls gave no agent list\n")
         );
         assert_eq!(at, 120.0);
+    }
+
+    /// (until_run's result, the times hold ran, the times the check ran), with a check that passes at
+    /// `pass` seconds and a hold that fails from `lost` seconds.
+    #[allow(clippy::type_complexity)]
+    fn until(timeout: u64, pass: f64, lost: f64) -> (Res<(String, i32)>, Vec<f64>, Vec<f64>) {
+        let clock = Cell::new(0.0);
+        let (holds, runs) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let io = Io {
+            hold: &|_| {
+                holds.borrow_mut().push(clock.get());
+                if clock.get() >= lost {
+                    Err(fail("held elsewhere", 6))
+                } else {
+                    Ok(())
+                }
+            },
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let out = until_run("sample/042-sample-export", timeout, &io, &|| {
+            runs.borrow_mut().push(clock.get());
+            let code = i32::from(clock.get() < pass);
+            Ok((CheckExit::Code(code), "91% used\n".to_string()))
+        });
+        (out, holds.into_inner(), runs.into_inner())
+    }
+
+    #[test]
+    fn until_args_take_one_command_and_a_timeout() {
+        let args = |a: &[&str]| until_args(&strings(a)).map_err(|e| e.code);
+        assert_eq!(
+            args(&["--until", "true"]).unwrap(),
+            ("true".to_string(), 7080)
+        );
+        assert_eq!(
+            args(&["--timeout", "5", "--until", "test -f ready"]).unwrap(),
+            ("test -f ready".to_string(), 5)
+        );
+        for bad in [
+            &["--until"][..],
+            &["--until", " "],
+            &["--until", "true", "--until", "true"],
+            &["--until", "true", "--hold"],
+            &["spec.md", "--until", "true"],
+            &["--until", "true", "--timeout", "0"],
+            &["--until", "true", "--timeout", "7081"],
+        ] {
+            assert_eq!(args(bad).unwrap_err(), 2, "{bad:?}");
+        }
+        let message = |a: &[&str]| until_args(&strings(a)).unwrap_err().stderr;
+        assert_eq!(
+            message(&["--until", "true", "--hold"]),
+            format!("--until does not take '--hold'; it always holds first. {UNTIL_WAIT_USAGE}\n")
+        );
+        assert_eq!(
+            message(&["spec.md", "--until", "true"]),
+            format!("bad argument 'spec.md'. {UNTIL_WAIT_USAGE}\n")
+        );
+    }
+
+    #[test]
+    fn until_runs_every_30_seconds_and_holds_every_600() {
+        let (out, holds, runs) = until(7080, 1230.0, f64::MAX);
+        assert_eq!(
+            out.unwrap(),
+            (
+                "91% used\nstatus: check sample/042-sample-export exit=0\n".to_string(),
+                0
+            )
+        );
+        assert_eq!(holds, [0.0, 600.0, 1200.0]);
+        assert_eq!(runs.len(), 42);
+        assert_eq!(runs[..3], [0.0, 30.0, 60.0]);
+    }
+
+    #[test]
+    fn until_times_out_with_the_last_exit() {
+        let (out, _, runs) = until(45, f64::MAX, f64::MAX);
+        assert_eq!(
+            out.unwrap(),
+            (
+                "91% used\nstatus: timeout sample/042-sample-export exit=1\n".to_string(),
+                3
+            )
+        );
+        assert_eq!(runs, [0.0, 30.0, 45.0]);
+    }
+
+    #[test]
+    fn until_stops_when_the_claim_is_lost() {
+        let (out, _, runs) = until(7080, f64::MAX, 0.0);
+        assert_eq!(out.unwrap_err().code, 6);
+        assert!(runs.is_empty());
+        let (out, _, runs) = until(7080, f64::MAX, 600.0);
+        assert_eq!(out.unwrap_err().code, 6);
+        assert_eq!(runs.len(), 21);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn until_check_runs_sh_and_keeps_ten_lines() {
+        let dir = crate::shared::fs::temp_dir("wait-until");
+        let log = dir.join("wait-until.log");
+        let (exit, out) = until_check("seq 1 12; printf 'a\\tb\\n' >&2; exit 4", &log, 30).unwrap();
+        assert_eq!(exit, CheckExit::Code(4));
+        assert_eq!(out, "4\n5\n6\n7\n8\n9\n10\n11\n12\na b\n");
+        assert!(!log.exists());
+        let (exit, out) = until_check("echo busy; exec sleep 20", &log, 1).unwrap();
+        assert_eq!(exit, CheckExit::Timeout);
+        assert_eq!(out, "busy\n");
     }
 }

@@ -277,3 +277,21 @@ this host, so `agent=missing` does not mean the agent stopped. Before you redisp
 which host it runs on. Exit 5 with a host message means this host's Paseo cannot reach that
 host. A watch that never gets a reply ends with `agent=unknown`, which does not mean the agent
 stopped.
+
+## Waiting on a condition
+
+Wait for a condition no other wait covers, such as free disk space, a service or a test
+slot, with `"$RUNTIME" wait "$SLUG/<id>" --until '<command>'`, using the Bash tool's
+`run_in_background` and its timeout at 7200000 ms. It runs the command with `sh -c` every
+30 seconds, holds the claim first and every 600 seconds, and ends once the command exits 0.
+Never write a loop of `sleep` and `hold`.
+
+- Run the command once by itself first. A typo fails like a condition that is not met yet,
+  so the wait lasts until its timeout.
+- Give it a command that only reads and ends within 30 seconds. A longer run is stopped and
+  counts as a failure.
+- Never use it to run a command that was denied.
+- Read the whole output, not `tail -n 3`. It has the last 10 lines of the last run, then
+  `status: check <target> exit=0` or `status: timeout <target> exit=<code>`. Exit 3 means a
+  timeout, and 6 means another session holds the job. Any other exit has no `status:` line
+  and shows the error, such as a failed hold. Fix that, then run the wait again.

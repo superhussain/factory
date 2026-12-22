@@ -200,7 +200,7 @@ See [pickup](references/pickup.md#prebuilt-dependencies).
 Every job carries a `claim` naming the session running it. The first `claim`, `hold`
 or `next` without a session prints `new session <tag>` on stderr.
 With that tag or a launch prompt's `--session <tag>`, start every shell call that
-runs the runtime with `export FACTORY_SESSION=<tag>`, since shells start fresh.
+runs the runtime with `export FACTORY_SESSION=<tag>`.
 Without it, a write exits 6. Run `hold` before spawning each agent and after each finishes. Read [claims](references/claims.md) when `hold` prints
 `babysit requested`, a runtime call exits 5 or 6, or before a takeover.
 
@@ -223,12 +223,13 @@ patch exits non-zero, or for a field's meaning.
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
-| A test run or other command | the Bash tool's `run_in_background` |
+| [Any other condition](references/execution.md) | `wait "$SLUG/<id>" --until '<command>'` |
+| A test run or command | the Bash tool's `run_in_background` |
 
-Run each once in the background with the Bash timeout at 7200000 ms. `watch` and `round-wait` end with one `status:` line when the stage
+Run each once in the background, Bash timeout 7200000 ms. `watch` and `round-wait` end with one `status:` line when the stage
 settles or 7080 s pass. Then run `tail -n 3 <output file>` once, in the call
 that reads your next file, never the whole file or `tail -n 1`. A
-failed run shows its error there. Both hold the claim first and every 600 seconds; `watch`
+failed run shows its error there. Both hold the claim first and every 600 s; `watch`
 only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a reread.
 
 ## Rules
@@ -289,7 +290,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   long build needs no separate `hold`. Never poll for job files with `until` or `while`
   loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
-  report, not the end of the run. While any agent or background command still
+  report, not the end of the run. While an agent or background command
   runs, wait for it. The run ends only at a real
   stop: the job is at `needs-human`, `merged` or `closed`, its PR waits at
   `pr-open` for a person, nothing can move without the user, or the session
@@ -301,7 +302,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   loop on `date` while it runs.
 - Run any command that loops over several jobs, or blocks on CI or a merge, with the Bash
   tool's `run_in_background`. Set its timeout to a deadline you state in the same
-  message, at most 7200000 ms, so the person can still message you.
+  message, at most 7200000 ms.
 - WAIT FOR ALL: a round is done only when its four `review-*.md` files exist. Never resume
   the builder mid-round. Verdicts sit on each file's first line: reviewers write
   `VERDICT: PASS` or `VERDICT: CHANGES`, `review-plan` writes `VERDICT: SKIPPED` for ux
