@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::cli::Call;
 use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::dev_port::{claim_port, port_range};
-use crate::shared::board::{lead_of, read_board};
+use crate::shared::board::{job_base, job_branch, lead_of, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
     tag_lookalike, BABYSIT_SENTENCE, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS,
@@ -609,7 +609,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
     let meta = frontmatter(&project_file)
         .map_err(|e| io_fail(e, &project_file))?
         .0;
-    let base = fm_get(&meta, "base")
+    let project_base = fm_get(&meta, "base")
         .filter(|b| !b.is_empty())
         .unwrap_or("main");
     let folder = home.join("jobs").join(&slug).join(&job_id);
@@ -628,12 +628,14 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
     };
     let references = skill_root()?.join("references");
     let runtime = runtime_path()?;
+    let base = job_base(&data, &job_id, project_base)?;
+    let tree_branch = job_branch(&data, &tree_id)?;
     let temp = make_job_temp(&slug, &job_id)?;
     let mut lines = vec![
         format!("Job id: {job_id}"),
         format!("Job folder: {}", folder.display()),
         format!(
-            "Worktree: {} (branch factory/{tree_id}, base branch {base})",
+            "Worktree: {} (branch {tree_branch}, base branch {base})",
             worktrees.join(&tree_id).display()
         ),
         format!("Project file: {}", project_file.display()),
@@ -703,8 +705,9 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         }
         if let Some(stacked) = &stacked {
             lines.push(format!(
-                "Rider worktree: {} (branch factory/{stacked})",
-                worktrees.join(stacked).display()
+                "Rider worktree: {} (branch {})",
+                worktrees.join(stacked).display(),
+                job_branch(&data, stacked)?
             ));
         }
         lines.push(run_section_line(
@@ -725,6 +728,13 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         lines.push(format!(
             "Your file: {}",
             folder.join("decision.md").display()
+        ));
+    }
+    if (review || role == "approve")
+        && (tree_branch != format!("factory/{tree_id}") || base != project_base)
+    {
+        lines.push(format!(
+            "Branch diff: git diff origin/{base}...{tree_branch} (where your role file says factory/<id>, use {tree_branch})"
         ));
     }
     if let Some((_, text)) = pipeline.iter().find(|(s, _)| *s == stage) {

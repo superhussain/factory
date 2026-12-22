@@ -1100,6 +1100,84 @@
       "from": "tests/cli/test_prompt.py::PromptTest.test_review_roles"
     },
     {
+      "id": "prompt/review-code-board-branch",
+      "argv": [
+        "--home",
+        "{home}",
+        "prompt",
+        "sample/001-sample-job",
+        "review-code",
+        "--round",
+        "1"
+      ],
+      "home": "prompt",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "spec",
+                "branch": "dev/PLAN-1234-delivery-grid",
+                "base": "dev/PLAN-1200-delivery-shell"
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 0,
+      "from": "tests/cli/test_prompt.py::PromptTest.test_review_roles"
+    },
+    {
       "id": "prompt/approve",
       "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "approve"],
       "home": "prompt",
@@ -1119,6 +1197,76 @@
                 "title": "Sample job",
                 "idea": "Add a sample feature.",
                 "stage": "spec"
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 0,
+      "from": "tests/cli/test_prompt.py::PromptTest.test_approve"
+    },
+    {
+      "id": "prompt/approve-board-branch",
+      "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "approve"],
+      "home": "prompt",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "spec",
+                "branch": "dev/PLAN-1234-delivery-grid",
+                "base": "dev/PLAN-1200-delivery-shell"
               }
             ]
           }
@@ -1605,6 +1753,91 @@
       "from": "tests/cli/test_prompt.py::PromptTest.test_stacked_rider"
     },
     {
+      "id": "prompt/stacked-build-board-branch",
+      "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "build"],
+      "home": "prompt",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "spec",
+                "branch": "dev/PLAN-1234-delivery-grid",
+                "base": "dev/PLAN-1200-delivery-shell"
+              },
+              {
+                "id": "002-other-idea",
+                "project": "sample",
+                "title": "Other idea",
+                "idea": "Do the other thing.",
+                "stage": "spec",
+                "refs": [
+                  {
+                    "id": "001-sample-job",
+                    "kind": "batched-into"
+                  }
+                ],
+                "stacked": true,
+                "branch": "dev/PLAN-1235-delivery-filter"
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 0,
+      "from": "tests/cli/test_prompt.py::PromptTest.test_stacked_rider"
+    },
+    {
       "id": "prompt/stacked-review",
       "argv": [
         "--home",
@@ -1646,6 +1879,99 @@
                   }
                 ],
                 "stacked": true
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 0,
+      "from": "tests/cli/test_prompt.py::PromptTest.test_stacked_rider"
+    },
+    {
+      "id": "prompt/stacked-review-board-branch",
+      "argv": [
+        "--home",
+        "{home}",
+        "prompt",
+        "sample/001-sample-job",
+        "review-code",
+        "--round",
+        "1"
+      ],
+      "home": "prompt",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "spec",
+                "branch": "dev/PLAN-1234-delivery-grid",
+                "base": "dev/PLAN-1200-delivery-shell"
+              },
+              {
+                "id": "002-other-idea",
+                "project": "sample",
+                "title": "Other idea",
+                "idea": "Do the other thing.",
+                "stage": "spec",
+                "refs": [
+                  {
+                    "id": "001-sample-job",
+                    "kind": "batched-into"
+                  }
+                ],
+                "stacked": true,
+                "branch": "dev/PLAN-1235-delivery-filter"
               }
             ]
           }
