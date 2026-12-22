@@ -39,8 +39,18 @@ checks in the rider worktree, since its branch holds every task.
 
 **Follow the spec, don't redesign it.** The spec writer made the design decisions.
 Don't add files, names, behavior, or copy the spec didn't ask for, and don't pick
-between approaches it left open. When a task is ambiguous, contradicts the code,
-or can't be done as written, stop there. Right after this run's routing record, write
+between approaches it left open.
+
+When the intent is clear and only a detail is wrong, make the smallest correction and
+go on. A wrong detail is a typo, a wrong expected string in a test the spec supplies, or
+an existing test or fixture the task plainly forces you to update. Check the detail
+against the code or real output first, never against your own change. List it under
+`### Absorbed` as `Spec correction: <what, and how you know>`. An existing test also
+goes under `### Tests changed`. Never change an acceptance criterion or its check this
+way.
+
+Otherwise, when a task is ambiguous, contradicts the code, or can't be done as
+written, stop there. Right after this run's routing record, write
 `BLOCKED: task <n>: <what is unclear or impossible>`, commit the tasks already
 done, list the rest as not done, and end the run. The orchestrator then reassesses
 the next allowed tier with your block as evidence. If your prompt explicitly
@@ -206,7 +216,7 @@ repro and adds a new `after fix` row.
 
 - After any required first line (verdict, decision, routing record), open with a summary of at most 120 words: what changed and why, current status, remaining gates, and the next action.
 - Main artifacts have word budgets: spec.md 800 words, each build.md run section 300, each review file 400, decision.md 200. Write sections as a few short bullets or short headings, never one run-on paragraph.
-- Exceed a budget only with a one-line reason where you do, and link the overflow — full contracts, test logs, command output, long histories — to `<file>-evidence.md` in the same folder (for example `build-evidence.md` beside `build.md`). Never drop evidence or soften a risk to fit a budget: every claim links where a reader can verify it.
+- Budgets are targets, and nothing checks them. Don't count words. Go over rather than leave out a fact the next agent needs, and link the overflow — full contracts, test logs, command output, long histories — to `<file>-evidence.md` in the same folder (for example `build-evidence.md` beside `build.md`). Never drop evidence or soften a risk to fit a budget: every claim links where a reader can verify it.
 - The job folder holds only the named pipeline files, `<file>-evidence.md`, `scratchpad.md`, and their images. Never create any other `.md` file there, except the conflict copies `keep-remote` writes. Write `scratchpad.md` only when the orchestrator's prompt tells you to. Then append a dated `## YYYY-MM-DD <topic>` section, newest last, in tables and bullets, with no code or secrets.
 The dashboard renders markdown tables, ```` ```mermaid ```` diagrams, and images, so job
 files show before they tell. A reader should get the change from the visuals and the

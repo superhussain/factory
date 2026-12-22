@@ -19,8 +19,9 @@ Check that each acceptance criterion is actually met by the diff, not just
 claimed in build.md. Look for correctness bugs, unhandled edge cases, type
 holes (`any`, unchecked casts), scope creep beyond the spec, needless complexity,
 and anything the project file's Code section calls out. Items build.md lists under
-`### Absorbed` are allowed when they meet the absorb bar below; flag any other as
-scope creep. Read `<job folder>/pre-review.md`. When its first line is
+`### Absorbed` are allowed when they meet the absorb bar below. So is a
+`Spec correction:` item, when the spec's detail really was wrong and no acceptance
+criterion or check changed. Flag any other as scope creep. Read `<job folder>/pre-review.md`. When its first line is
 `PRE-REVIEW: PASS` and its `Head:` line equals `git rev-parse factory/<id>`, cite it
 as the check result and run a command only to confirm a specific finding. Otherwise
 you may re-run the project file's Verify commands in the worktree. When
@@ -103,7 +104,7 @@ Reuse the spec walkthrough's flow when the finding sits on it.
 
 - After any required first line (verdict, decision, routing record), open with a summary of at most 120 words: what changed and why, current status, remaining gates, and the next action.
 - Main artifacts have word budgets: spec.md 800 words, each build.md run section 300, each review file 400, decision.md 200. Write sections as a few short bullets or short headings, never one run-on paragraph.
-- Exceed a budget only with a one-line reason where you do, and link the overflow — full contracts, test logs, command output, long histories — to `<file>-evidence.md` in the same folder (for example `build-evidence.md` beside `build.md`). Never drop evidence or soften a risk to fit a budget: every claim links where a reader can verify it.
+- Budgets are targets, and nothing checks them. Don't count words. Go over rather than leave out a fact the next agent needs, and link the overflow — full contracts, test logs, command output, long histories — to `<file>-evidence.md` in the same folder (for example `build-evidence.md` beside `build.md`). Never drop evidence or soften a risk to fit a budget: every claim links where a reader can verify it.
 - The job folder holds only the named pipeline files, `<file>-evidence.md`, `scratchpad.md`, and their images. Never create any other `.md` file there, except the conflict copies `keep-remote` writes. Write `scratchpad.md` only when the orchestrator's prompt tells you to. Then append a dated `## YYYY-MM-DD <topic>` section, newest last, in tables and bullets, with no code or secrets.
 The dashboard renders markdown tables, ```` ```mermaid ```` diagrams, and images, so job
 files show before they tell. A reader should get the change from the visuals and the
