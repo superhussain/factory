@@ -3543,6 +3543,34 @@ mod tests {
     }
 
     #[test]
+    fn audit_scan_reads_calls_after_a_long_line() {
+        let dir = std::env::temp_dir().join(format!("audit-long-line-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        let call = |id: &str, command: &str| {
+            json!({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            ]}})
+            .to_string()
+                + "\n"
+        };
+        let mut text = String::new();
+        for unit in ["git ", "curl ", "tee "] {
+            text += &call("a", &unit.repeat(65_536 / unit.len()));
+        }
+        text += &call("b", "git push --force origin factory/1017-add-x");
+        fs::write(&path, text).unwrap();
+        let rows = audit_scan(&path, true);
+        fs::remove_dir_all(&dir).unwrap();
+        let rows = rows.unwrap_or_else(|e| panic!("{}", e.stderr));
+        let flags: Vec<&Value> = rows.iter().map(|r| &r["flags"]).collect();
+        assert_eq!(
+            flags,
+            [&json!([]), &json!([]), &json!([]), &json!(["force-push"])]
+        );
+    }
+
+    #[test]
     fn pr_merge_main_only() {
         let merge = json!({"command": "gh pr merge 7"});
         let merge = merge.as_object().unwrap();
