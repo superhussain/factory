@@ -1,1 +1,1 @@
-cleanup could not read the board (GET {api}/api/board returned 500: boom), so it keeps a branch HEAD does not contain
+cleanup could not read the board (GET {api}/api/board returned 500: boom), so it looks only for factory/001-test and keeps it unless HEAD contains it; run it again once the board is readable

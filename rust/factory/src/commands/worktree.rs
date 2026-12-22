@@ -1470,7 +1470,7 @@ fn board_row(home: &Path, slug: &str, job_id: &str) -> Option<Value> {
         Ok(jobs) => jobs,
         Err(reason) => {
             eprintln!(
-                "cleanup could not read the board ({reason}), so it keeps a branch HEAD does not contain"
+                "cleanup could not read the board ({reason}), so it looks only for factory/{job_id} and keeps it unless HEAD contains it; run it again once the board is readable"
             );
             return None;
         }
