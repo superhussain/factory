@@ -1,1 +1,1 @@
-cleanup could not read the board (malformed board), so it looks only for factory/001-test and keeps it unless HEAD contains it; run it again once the board is readable
+cleanup could not read the board (malformed board), so it looks only for factory/001-test as the job's branch and keeps that branch unless HEAD contains it; run cleanup again once the board is readable
