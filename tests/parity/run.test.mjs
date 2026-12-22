@@ -27,6 +27,7 @@ import {
   runTags,
   selectCases,
 } from "./run.mjs";
+import { paseoFixture } from "./paseo-daemon.mjs";
 import { launcher } from "./stub.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -396,4 +397,28 @@ test("the slow cases exist and the workers take them first, then the rest in cas
   assert.deepEqual(feedOrder(cases), [3, 1, 0, 2, 4]);
   // A shard without them keeps case order.
   assert.deepEqual(feedOrder(cases.filter((c) => !SLOW.includes(c.id))), [0, 1, 2]);
+});
+
+test("the Paseo fixture answers a hello and a workspace request", async () => {
+  const paseo = await paseoFixture({ workspace: { labels: ["poc"] } });
+  const ws = new WebSocket(`ws://${paseo.listen}/ws`);
+  const answer = (frame) =>
+    new Promise((done, fail) => {
+      ws.onmessage = (event) => done(JSON.parse(event.data).message);
+      ws.onerror = fail;
+      ws.send(JSON.stringify(frame));
+    });
+  await new Promise((done, fail) => {
+    ws.onopen = done;
+    ws.onerror = fail;
+  });
+  await answer({ type: "hello", clientId: "sample", clientType: "cli", protocolVersion: 1 });
+  const { payload } = await answer({
+    type: "session",
+    message: { type: "fetch_workspace_request", requestId: "labels", workspaceId: "wks_0a1b" },
+  });
+  assert.equal(payload.requestId, "labels");
+  assert.deepEqual(payload.workspace.labels, ["poc"]);
+  ws.close();
+  await paseo.close();
 });
