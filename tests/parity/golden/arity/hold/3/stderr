@@ -77,6 +77,13 @@ usage:
                                             second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim
+  factory wait <project-slug>/<job-id> --until <command> [--timeout S]
+                                            run <command> with sh -c in this folder every 30 seconds
+                                            until it exits 0 or S seconds pass (default 7080, max
+                                            7080); one run may take 30 seconds; hold runs first and
+                                            every 600 seconds; print the last run's last 10 lines,
+                                            then "status: check" or "status: timeout" with exit=;
+                                            a timeout exits 3, a claim held elsewhere 6
   factory wait --pr <url> | --commit <url> [--check <name>] [--timeout S]
   factory wait --agent <id> [--timeout S]
                                             without a job: block until no check on the GitHub PR's head
