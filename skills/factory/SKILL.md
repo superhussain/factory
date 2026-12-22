@@ -268,7 +268,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   dashboard shows each one on its own page's tab. Images sit beside their markdown file,
   embedded by relative path; keep the agent definitions saying so. Open every job file with a summary
   of at most 120 words after any required first line: what changed and why, status,
-  remaining gates, next action. Keep to the agent definitions' word budgets
+  remaining gates, next action. Aim for the agent definitions' word budgets
   (spec 800, build run section 300, review 400, decision 200) with short bullets or
   headings, not long paragraphs, and link overflow detail to a
   `<file>-evidence.md` beside it instead of dropping it.
