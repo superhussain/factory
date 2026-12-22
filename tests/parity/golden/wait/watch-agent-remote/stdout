@@ -1,0 +1,2 @@
+{"event": "agent", "files": {}, "pr": null, "elapsed": {n}, "agent": {"id": "agent-1", "status": "idle"}}
+status: agent sample/042-sample-export agent=idle
