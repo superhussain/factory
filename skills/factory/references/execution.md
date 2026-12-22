@@ -98,9 +98,11 @@ Hand off only at a quiescent checkpoint in spec, build, review, or approve.
    write to the branch or job files. If the outgoing session is unreachable,
    inspect its Paseo status and pending workers. A rate-limit message alone does
    not prove it stopped. A live claim still needs explicit user-authorized takeover.
-2. Commit the current code on `factory/<id>` and push it without force. Even a
-   spec-stage handoff needs the branch on origin. If the work is incomplete, record
-   that fact in the checkpoint and commit it without claiming verification passed.
+2. Commit the current code on the row's `branch` (`factory/<id>` when it has none), and
+   push it without force. If `branch` is the project base, the job's `base`, `main` or
+   `master`, do not push. Correct it with a board patch first. Even a spec-stage handoff
+   needs the branch on origin. If the work is incomplete, record that fact in the
+   checkpoint and commit it without claiming verification passed.
 3. Write or update `<job folder>/handoff.md`. Include the source runtime/model and
    Paseo link when known, reason for transfer, current stage/round and branch SHA,
    completed work, checks and actual results, unfinished files/findings, next exact

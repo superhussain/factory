@@ -14,7 +14,9 @@ use crate::commands::checks::close_stacked_prs;
 use crate::commands::intake::{spec_approval_record, CHAT_APPROVED_NOTE, COMMAND_APPROVED_NOTE};
 use crate::commands::sync::{conflict_exit, pull_job, push_target, sync_problems, sync_state};
 use crate::commands::tracer::{tracer_after_board, SPEC_APPROVED_NOTES};
-use crate::shared::board::{batch_refs, dump_board, lead_of, load_board, patch_job, read_board};
+use crate::shared::board::{
+    batch_refs, dump_board, job_branch, lead_of, load_board, patch_job, read_board,
+};
 use crate::shared::consts::{
     BUILD_STATES, IDEA, IN_FLIGHT, JOB_ID, NEW_JOB_ID, PASEO_ID, REF_KINDS, RELEASE, SLUG, TERMINAL,
 };
@@ -1472,7 +1474,7 @@ pub fn handoff(call: &Call) -> Res<()> {
         ));
     }
     let wt = home.join("worktrees").join(&slug).join(&job_id);
-    let branch = format!("factory/{job_id}");
+    let branch = job_branch(&board, &job_id)?;
     if git_ok(&wt, &["branch", "--show-current"])? != branch {
         return Err(fail(
             format!("handoff needs {branch} checked out in {}", wt.display()),

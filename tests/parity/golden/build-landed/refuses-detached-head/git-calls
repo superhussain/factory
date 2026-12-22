@@ -1,1 +1,1 @@
-{"argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "--short", "HEAD"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "HEAD"]}

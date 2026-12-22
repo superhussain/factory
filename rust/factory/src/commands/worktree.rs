@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
+use crate::shared::board::{job_branch, on_job_branch, read_board};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
@@ -228,11 +229,10 @@ fn checkout_of(home: &Path, slug: &str) -> Res<String> {
     }
 }
 
-/// Create or fast-forward a job's worktree from origin/factory/<id>, then return its path.
-fn worktree_in(home: &Path, slug: &str, job_id: &str) -> Res<PathBuf> {
+/// Create or fast-forward a job's worktree from its branch on origin, then return its path.
+fn worktree_in(home: &Path, slug: &str, job_id: &str, branch: &str) -> Res<PathBuf> {
     let repo = checkout_of(home, slug)?;
-    let branch = format!("factory/{job_id}");
-    if let Some(problem) = checkout_problem(home, slug, &repo, Some(&branch))? {
+    if let Some(problem) = checkout_problem(home, slug, &repo, Some(branch))? {
         return Err(fail(problem, 6));
     }
     let wt = home.join("worktrees").join(slug).join(job_id);
@@ -275,7 +275,7 @@ fn worktree_in(home: &Path, slug: &str, job_id: &str) -> Res<PathBuf> {
         )
         .is_empty()
         {
-            git_ok(repo, &["worktree", "add", &wt_text, &branch])?;
+            git_ok(repo, &["worktree", "add", &wt_text, branch])?;
         } else if !origin.is_empty() {
             git_ok(
                 repo,
@@ -283,7 +283,7 @@ fn worktree_in(home: &Path, slug: &str, job_id: &str) -> Res<PathBuf> {
                     "worktree",
                     "add",
                     "-b",
-                    &branch,
+                    branch,
                     &wt_text,
                     &format!("origin/{branch}"),
                 ],
@@ -291,6 +291,11 @@ fn worktree_in(home: &Path, slug: &str, job_id: &str) -> Res<PathBuf> {
         } else {
             return Err(fail(format!("no {branch} branch here or on origin"), 4));
         }
+    } else {
+        on_job_branch(&wt, job_id, branch).map_err(|mut e| {
+            e.code = 6;
+            e
+        })?;
     }
     if !origin.is_empty() {
         let counts = git_ok(
@@ -368,7 +373,8 @@ pub(crate) fn new_job_worktree(
 
 pub fn worktree(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
-    let wt = worktree_in(&home, &slug, &job_id)?;
+    let branch = job_branch(&read_board(&home)?, &job_id)?;
+    let wt = worktree_in(&home, &slug, &job_id, &branch)?;
     println!("{}", wt.display());
     Ok(())
 }
@@ -1972,7 +1978,7 @@ mod tests {
             ))
         );
         t.base("-x");
-        let e = worktree_in(&t.home, "factory", JOB).unwrap_err();
+        let e = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap_err();
         assert_eq!(
             (e.code, e.stderr.as_str()),
             (
@@ -2075,11 +2081,39 @@ mod tests {
 
     /// Push one more commit to origin's job branch from the seed.
     fn push_job(t: &Lineage, message: &str) -> String {
-        let branch = format!("factory/{JOB}");
-        sh_git(&t.seed, &["checkout", "-q", "-B", &branch]);
+        push_branch(t, &format!("factory/{JOB}"), message)
+    }
+
+    fn push_branch(t: &Lineage, branch: &str, message: &str) -> String {
+        sh_git(&t.seed, &["checkout", "-q", "-B", branch]);
         let head = commit(&t.seed, message);
-        sh_git(&t.seed, &["push", "-q", "origin", &branch]);
+        sh_git(&t.seed, &["push", "-q", "origin", branch]);
         head
+    }
+
+    #[test]
+    fn worktree_reads_custom_branch() {
+        const BRANCH: &str = "dev/PLAN-1234-delivery-grid";
+        let t = Lineage::new("wt-custom-branch");
+        let first = push_branch(&t, BRANCH, "job work");
+        let wt = worktree_in(&t.home, "factory", JOB, BRANCH).unwrap();
+        assert_eq!(
+            sh_git(&wt, &["symbolic-ref", "HEAD"]),
+            format!("refs/heads/{BRANCH}")
+        );
+        assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), first);
+        let second = push_branch(&t, BRANCH, "more job work");
+        worktree_in(&t.home, "factory", JOB, BRANCH).unwrap();
+        assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), second);
+        sh_git(&wt, &["checkout", "-q", "-b", "dev/other", &first]);
+        let e = worktree_in(&t.home, "factory", JOB, BRANCH).unwrap_err();
+        assert_eq!(e.code, 6);
+        assert!(
+            e.stderr.contains("has dev/other checked out"),
+            "{}",
+            e.stderr
+        );
+        assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), first);
     }
 
     #[test]
@@ -2123,20 +2157,26 @@ mod tests {
     #[test]
     fn worktree_add_and_fast_forward() {
         let t = Lineage::new("wt-add");
-        let e = worktree_in(&t.home, "factory", JOB).unwrap_err();
+        let e = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap_err();
         assert_eq!(
             (e.code, e.stderr),
             (4, format!("no factory/{JOB} branch here or on origin\n"))
         );
         let first = push_job(&t, "job work");
-        let wt = worktree_in(&t.home, "factory", JOB).unwrap();
+        let wt = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap();
         assert_eq!(wt, t.home.join("worktrees/factory").join(JOB));
         assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), first);
         let second = push_job(&t, "more job work");
-        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(
+            worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap(),
+            wt
+        );
         assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), second);
         sh_git(&t.repo, &["worktree", "remove", &text(&wt)]);
-        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(
+            worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap(),
+            wt
+        );
         assert_eq!(sh_git(&wt, &["rev-parse", "HEAD"]), second);
     }
 
@@ -2144,10 +2184,10 @@ mod tests {
     fn worktree_refuses_ahead_and_behind() {
         let t = Lineage::new("wt-diverged");
         push_job(&t, "job work");
-        let wt = worktree_in(&t.home, "factory", JOB).unwrap();
+        let wt = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap();
         let before = push_job(&t, "origin moves");
         fs::write(wt.join("untracked.txt"), "x\n").unwrap();
-        let e = worktree_in(&t.home, "factory", JOB).unwrap_err();
+        let e = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap_err();
         let tail = format!("behind origin/factory/{JOB}");
         assert_eq!(
             (e.code, e.stderr),
@@ -2161,7 +2201,7 @@ mod tests {
         );
         sh_git(&wt, &["add", "untracked.txt"]);
         commit(&wt, "local work");
-        let e = worktree_in(&t.home, "factory", JOB).unwrap_err();
+        let e = worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap_err();
         assert_eq!(
             (e.code, e.stderr),
             (
@@ -2465,10 +2505,16 @@ mod tests {
         let copy = wt.join("local_env.yml");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
         fs::remove_file(&copy).unwrap();
-        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(
+            worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap(),
+            wt
+        );
         assert_eq!(fs::read_to_string(&copy).unwrap(), "token: example\n");
         fs::write(&copy, "edited\n").unwrap();
-        assert_eq!(worktree_in(&t.home, "factory", JOB).unwrap(), wt);
+        assert_eq!(
+            worktree_in(&t.home, "factory", JOB, &format!("factory/{JOB}")).unwrap(),
+            wt
+        );
         assert_eq!(fs::read_to_string(&copy).unwrap(), "edited\n");
     }
 

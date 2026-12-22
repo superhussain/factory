@@ -105,15 +105,12 @@ pub fn on_job_branch(wt: &Path, job_id: &str, branch: &str) -> Res<()> {
     if branch == format!("factory/{job_id}") {
         return Ok(());
     }
-    let head = git(wt, &["symbolic-ref", "--short", "HEAD"]);
+    let full = git(wt, &["symbolic-ref", "HEAD"]);
+    let head = full.strip_prefix("refs/heads/").unwrap_or(&full);
     if head == branch {
         return Ok(());
     }
-    let on = if head.is_empty() {
-        "no branch"
-    } else {
-        head.as_str()
-    };
+    let on = if head.is_empty() { "no branch" } else { head };
     Err(fail(
         format!(
             "{} has {on} checked out, but the board says {branch} for {job_id}; no push or prompt was made",
@@ -374,6 +371,8 @@ mod tests {
                 ),
             ))
         };
+        assert_eq!(check(BRANCH), Ok(()));
+        sh_git(&wt, &["tag", BRANCH]);
         assert_eq!(check(BRANCH), Ok(()));
         assert_eq!(check("develop"), refused(BRANCH, "develop"));
         sh_git(&wt, &["checkout", "-q", "--detach"]);

@@ -12,8 +12,8 @@ use crate::commands::claims::{self, held_by, mine};
 use crate::commands::pipeline::decision_verdict;
 use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
-    read_board, snoozed, ANSWERED_NOTE,
+    answered, draft_pr, dump_board, escalated, gate_held, job_branch, lead_of, load_board,
+    patch_job, read_board, snoozed, ANSWERED_NOTE,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
@@ -6271,18 +6271,22 @@ fn stop_state(home: &Path, job: &Value) -> Res<Value> {
     for k in ["stage", "round", "rounds", "pr", "needs", "note"] {
         state[k] = job.get(k).cloned().unwrap_or(Value::Null);
     }
+    // An unsafe branch name reads as no origin head, so one bad row does not stop stuck for the rest.
+    let branch = job_branch(&json!({"jobs": [job]}), &job_id).ok();
     let (head, origin) = if there {
         (
             git(&wt, &["rev-parse", "HEAD"]),
-            git(
-                &wt,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "-q",
-                    &format!("refs/remotes/origin/factory/{job_id}"),
-                ],
-            ),
+            branch.map_or_else(String::new, |b| {
+                git(
+                    &wt,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "-q",
+                        &format!("refs/remotes/origin/{b}"),
+                    ],
+                )
+            }),
         )
     } else {
         (String::new(), String::new())
@@ -7041,6 +7045,38 @@ mod tests {
     }
 
     #[test]
+    fn stop_state_reads_the_board_branch() {
+        let (origin, _) = serve(vec![ok("[]"), ok("[]"), ok("[]")]);
+        let home = home_for("stop-state-branch", &origin);
+        let state = |id: &str, branch: Option<&str>, pushed: &str| {
+            let wt = home.join("worktrees/sample").join(id);
+            std::fs::create_dir_all(&wt).unwrap();
+            sh_git(&wt, &["init", "-q"]);
+            sh_git(&wt, &["commit", "-q", "--allow-empty", "-m", "one"]);
+            sh_git(
+                &wt,
+                &[
+                    "update-ref",
+                    &format!("refs/remotes/origin/{pushed}"),
+                    "HEAD",
+                ],
+            );
+            let mut job = json!({"id": id, "project": "sample", "stage": "build"});
+            if let Some(b) = branch {
+                job["branch"] = json!(b);
+            }
+            stop_state(&home, &job).unwrap()
+        };
+        let custom = "dev/PLAN-1234-delivery-grid";
+        let s = state("014-delivery-grid", Some(custom), custom);
+        assert_eq!(s["origin"], s["head"]);
+        let s = state("015-default", None, "factory/015-default");
+        assert_eq!(s["origin"], s["head"]);
+        let s = state("016-unsafe", Some("-x"), "factory/016-unsafe");
+        assert_eq!(s["origin"], "");
+    }
+
+    #[test]
     fn a_string_claim_fails_unclaim_with_exit_1() {
         let board = json!({"updated": "", "jobs": [{"id": "006-b", "project": "sample", "stage": "idea", "claim": "x"}]});
         let got = malformed("unclaim-string", false, board, |home| {
@@ -7296,6 +7332,7 @@ mod tests {
     }
 
     use crate::shared::http::tests::{home_for, serve, Seen};
+    use crate::shared::sh_git;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
