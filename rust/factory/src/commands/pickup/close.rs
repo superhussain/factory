@@ -489,7 +489,10 @@ pub(super) fn close_cleanup_pass(
             continue;
         }
         if dry {
-            outln!(io, "would clean up {job_id} {project}");
+            match branch {
+                Ok(_) => outln!(io, "would clean up {job_id} {project}"),
+                Err(reason) => outln!(io, "would not clean up {job_id} {project}: {reason}"),
+            }
             continue;
         }
         let merged_head = c
