@@ -1563,6 +1563,115 @@
       "home": "wait",
       "stubs": {},
       "exit": 2
+    },
+    {
+      "id": "wait/until-succeeds",
+      "argv": ["--home", "{home}", "wait", "sample/052-none", "--until", "echo 42% used"],
+      "home": "wait-pr",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "052-none",
+                "project": "sample",
+                "title": "Sample",
+                "stage": "review",
+                "started": "2999-01-01T00:00:00Z",
+                "rounds": [
+                  { "security": "pending", "ux": "pending", "ui": "pending", "code": "pending" }
+                ]
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/050-round/?etags=1": [200, []],
+        "GET /api/jobs/sample/051-partial/?etags=1": [200, []],
+        "GET /api/jobs/sample/052-none/?etags=1": [200, []]
+      },
+      "exit": 0,
+      "env": { "FACTORY_SESSION": "s1" }
+    },
+    {
+      "id": "wait/until-timeout",
+      "argv": ["--home", "{home}", "wait", "sample/052-none", "--until", "echo 91% used; exit 1", "--timeout", "1"],
+      "home": "wait-pr",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "052-none",
+                "project": "sample",
+                "title": "Sample",
+                "stage": "review",
+                "started": "2999-01-01T00:00:00Z",
+                "rounds": [
+                  { "security": "pending", "ux": "pending", "ui": "pending", "code": "pending" }
+                ]
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/050-round/?etags=1": [200, []],
+        "GET /api/jobs/sample/051-partial/?etags=1": [200, []],
+        "GET /api/jobs/sample/052-none/?etags=1": [200, []]
+      },
+      "exit": 3,
+      "env": { "FACTORY_SESSION": "s1" }
+    },
+    {
+      "id": "wait/until-held-elsewhere",
+      "argv": ["--home", "{home}", "wait", "sample/050-round", "--until", "echo never-runs"],
+      "home": "wait-pr",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "050-round",
+                "project": "sample",
+                "title": "Sample",
+                "stage": "review",
+                "started": "2999-01-01T00:00:00Z",
+                "rounds": [
+                  { "security": "pending", "ux": "pending", "ui": "pending", "code": "pending" }
+                ],
+                "claim": {
+                  "device": "studio-mac",
+                  "session": "other",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2999-01-01T00:00:00Z"
+                }
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/050-round/?etags=1": [200, []],
+        "GET /api/jobs/sample/051-partial/?etags=1": [200, []],
+        "GET /api/jobs/sample/052-none/?etags=1": [200, []]
+      },
+      "exit": 6,
+      "env": { "FACTORY_SESSION": "s1" }
+    },
+    {
+      "id": "wait/until-usage",
+      "argv": ["--home", "{home}", "wait", "sample/052-none", "--until", "true", "--hold"],
+      "home": "wait",
+      "stubs": {},
+      "exit": 2
     }
   ]
 }
