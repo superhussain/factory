@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
-use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board};
+use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board, NOT_REMOVED};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
@@ -1683,14 +1683,8 @@ fn cleanup_all_jobs(
             continue;
         };
         let wt = home.join("worktrees").join(&project).join(&job_id);
-        let branch = project_base(home, &project).and_then(|base| {
-            own_branch(
-                &json!({"jobs": [job]}),
-                &job_id,
-                &base,
-                "nothing was removed",
-            )
-        });
+        let branch = project_base(home, &project)
+            .and_then(|base| own_branch(&json!({"jobs": [job]}), &job_id, &base, NOT_REMOVED));
         let branch = match branch {
             Ok(branch) => branch,
             Err(e) => {
@@ -1799,7 +1793,7 @@ pub fn cleanup(call: &Call) -> Res<()> {
         &json!({"jobs": row.iter().collect::<Vec<_>>()}),
         &job_id,
         &project_base(&home, &slug)?,
-        "nothing was removed",
+        NOT_REMOVED,
     )?;
     let merged_head = match &row {
         Some(job) => row_merged_head(&home, &slug, job)?,
@@ -2975,7 +2969,7 @@ mod tests {
             (
                 vec!["branch dev/next".to_string()],
                 vec![],
-                vec!["sample/001-test: branch main on the board is a base branch; nothing was removed".to_string()],
+                vec!["sample/001-test: branch main on the board is a base branch; nothing was removed; set the job's own branch on the board, then run factory cleanup for it".to_string()],
                 vec![]
             )
         );

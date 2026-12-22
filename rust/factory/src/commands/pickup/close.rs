@@ -464,9 +464,7 @@ pub(super) fn close_cleanup_pass(
         let repo = lookup(paths, project).unwrap();
         let wt = home.join("worktrees").join(project).join(job_id);
         let branch = project_base(home, project)
-            .and_then(|base| {
-                own_branch(&json!({"jobs": [j]}), job_id, &base, "nothing was removed")
-            })
+            .and_then(|base| own_branch(&json!({"jobs": [j]}), job_id, &base, NOT_REMOVED))
             .map_err(|e| e.stderr.trim_end().to_string());
         if !wt.exists()
             && branch.as_ref().map_or(true, |branch| {
@@ -497,6 +495,7 @@ pub(super) fn close_cleanup_pass(
         let merged_head = c
             .and_then(|c| get_str(c, "head"))
             .filter(|h| key == "github" && COMMIT.is_full(h));
+        let refused = branch.is_err();
         let left = match branch {
             Ok(branch) => cleanup_job(repo, &wt, &branch, true, merged_head).1,
             Err(reason) => vec![reason],
@@ -525,7 +524,13 @@ pub(super) fn close_cleanup_pass(
             Ok((Some(dump_board(&board)), true))
         })?;
         if done {
-            if left.is_empty() {
+            if refused {
+                outln!(
+                    io,
+                    "did not clean up {job_id} {project}: {}",
+                    left.join("; ")
+                );
+            } else if left.is_empty() {
                 outln!(io, "cleaned up {job_id} {project}");
             } else {
                 outln!(
