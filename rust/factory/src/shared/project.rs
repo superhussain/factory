@@ -245,7 +245,13 @@ pub fn pull_project(home: &Path, slug: &str) -> Res<bool> {
             .as_ref()
             .and_then(|s| s.get(key)?.as_str().map(String::from))
     };
-    if remote.exists() {
+    let waits = conflict_waits(&remote, original.as_deref()).map_err(|e| {
+        fail(
+            format!("cannot pull local project: {}", os_error(&e, Some(&remote))),
+            6,
+        )
+    })?;
+    if waits {
         write_or_fail(&remote, &data)?;
         save_project_state(&state_path, Some(&tag), &data)?;
     } else if original.is_none()
