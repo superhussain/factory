@@ -116,6 +116,35 @@ test("a wrong binary fails", { skip: windows }, (t) => {
   assert.equal(lines.at(-1), "parity: 0 passed, 1 failed");
 });
 
+test("a case killed once runs again alone and passes", { skip: windows || noBin }, (t) => {
+  const dir = temp(t);
+  const marker = join(dir, "marker");
+  const once = script(
+    join(dir, "once"),
+    `#!/bin/sh\n[ -e '${marker}' ] && exec '${BIN}' "$@"\ntouch '${marker}'\nkill -9 $$\n`,
+  );
+  const [code, out, err] = run(["--bin", once, "--case", "main/no-args"]);
+  assert.deepEqual([code, err], [0, ""]);
+  const lines = out.trimEnd().split("\n");
+  assert.match(lines[0], /^RETRY main\/no-args: exit code differs after \d+ s$/);
+  assert.deepEqual(lines.slice(-2), [
+    "PASS main/no-args (retried)",
+    "parity: 1 passed, 0 failed, 1 retried",
+  ]);
+});
+
+test("a case killed twice fails, and at most 20 cases run again", { skip: windows }, (t) => {
+  const always = script(join(temp(t), "always"), "#!/bin/sh\nkill -9 $$\n");
+  const [code, out] = run(["--bin", always, "--case", "main/no-args"]);
+  assert.equal(code, 1);
+  assert.ok(out.includes("\nFAIL main/no-args: exit code differs\n"), out);
+  assert.equal(out.trimEnd().split("\n").at(-1), "parity: 0 passed, 1 failed, 1 retried");
+  const n = selectCases(loadCases(), ["arity/*"], []).length;
+  assert.ok(n > 20);
+  const many = run(["--bin", always, "--case", "arity/*"])[1];
+  assert.equal(many.trimEnd().split("\n").at(-1), `parity: 0 passed, ${n} failed, 20 retried`);
+});
+
 test("--case narrows an --ids run to the named cases", { skip: windows }, (t) => {
   const dir = temp(t);
   const ids = join(dir, "ids.txt");
