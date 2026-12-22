@@ -3232,6 +3232,11 @@ static TRANSIENT_LOG: Pattern = Pattern::new(
 );
 static BACKTICK_SPAN: Pattern = Pattern::new("`([^`]*)`", Flags::NONE);
 static BACKTICK_RUN: Pattern = Pattern::new("`+", Flags::NONE);
+const SCREENSHOT_CHECK: &str = "screenshots";
+static NO_SCREENSHOTS: Pattern = Pattern::new(r"^\s*\d+\.\s+No screenshots: \S", Flags::M);
+static RUN_HEADING: Pattern = Pattern::new(r"## (Run \d+)", Flags::NONE);
+static IMAGE_LINK: Pattern = Pattern::new(r"!\[[^\]]*\]\(([^)\s]+)\)", Flags::NONE);
+pub(crate) const PRE_REVIEW_RUNNING: &str = "PRE-REVIEW: RUNNING";
 
 /// The distinct safe path tokens from the Tasks section's - Files: lines, in first-seen order.
 fn spec_budget_paths(text: &str) -> Vec<String> {
@@ -3527,6 +3532,140 @@ fn pre_review_tail(log_text: &str, env: &crate::shared::conf::Conf) -> Res<Vec<S
         .collect())
 }
 
+fn image_links(line: &str) -> Vec<&str> {
+    IMAGE_LINK
+        .find_iter(line)
+        .filter_map(|m| m.as_str().rsplit_once("](")?.1.strip_suffix(')'))
+        .collect()
+}
+
+/// The image links one build.md part offers as evidence: every link in a Before and After table row with
+/// an image under After, and on a line that starts with an after- image.
+fn shot_evidence<'a>(lines: &[&'a str]) -> Vec<&'a str> {
+    let cells = |line: &'a str| -> Option<Vec<&'a str>> {
+        let row = strip(line).strip_prefix('|')?;
+        Some(
+            row.strip_suffix('|')
+                .unwrap_or(row)
+                .split('|')
+                .map(strip)
+                .collect(),
+        )
+    };
+    let mut columns = None;
+    let mut links = Vec::new();
+    for &line in lines {
+        if let Some(row) = cells(line) {
+            if let Some((before, after)) = columns {
+                if row.get(before).is_some_and(|c: &&str| !c.is_empty())
+                    && row
+                        .get(after)
+                        .is_some_and(|c: &&str| !image_links(c).is_empty())
+                {
+                    links.extend(image_links(line));
+                }
+            } else {
+                let at = |name: &str| row.iter().position(|c| c.eq_ignore_ascii_case(name));
+                columns = at("Before").zip(at("After"));
+            }
+            continue;
+        }
+        columns = None;
+        let first = image_links(line).into_iter().next();
+        if line.starts_with("![")
+            && first.is_some_and(|l| l.rsplit('/').next().unwrap_or(l).starts_with("after-"))
+        {
+            links.extend(image_links(line));
+        }
+    }
+    links
+}
+
+/// Whether link names a non-empty image file inside folder, reached through no link.
+fn saved_image(folder: &Path, link: &str) -> bool {
+    use std::path::Component;
+    let image = link.rsplit_once('.').is_some_and(|(_, ext)| {
+        ["png", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|e| ext.eq_ignore_ascii_case(e))
+    });
+    if !image || link.contains(':') {
+        return false;
+    }
+    let mut path = folder.to_path_buf();
+    for part in Path::new(link).components() {
+        match part {
+            Component::Normal(name) => path.push(name),
+            Component::CurDir => continue,
+            _ => return false,
+        }
+        if is_link(&path).unwrap_or(true) {
+            return false;
+        }
+    }
+    std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
+/// Why build.md's latest part with screenshots does not show saved evidence; empty when it does.
+fn missing_screenshots(folder: &Path, build: &str) -> Vec<String> {
+    let mut parts: Vec<(String, Vec<&str>)> = vec![(String::new(), Vec::new())];
+    for line in splitlines(build, false) {
+        if let Some(run) = RUN_HEADING.match_start(line) {
+            parts.push((format!("{} ", &run[1]), Vec::new()));
+        }
+        parts.last_mut().unwrap().1.push(line);
+    }
+    for (run, lines) in parts.iter().rev() {
+        let links = shot_evidence(lines);
+        if !links.is_empty() {
+            return links
+                .iter()
+                .filter(|l| !saved_image(folder, l))
+                .map(|l| {
+                    format!(
+                        "build.md {run}links {l}, which is not an image file in the job folder."
+                    )
+                })
+                .collect();
+        }
+    }
+    vec!["build.md has no Before and After table row with an image under After, and no after- image on its own line.".into()]
+}
+
+/// The built-in screenshots check: None when it does not apply, else the failure lines, empty on a pass.
+fn screenshot_check(
+    project_file: &Path,
+    folder: &Path,
+    changed: &[(String, u64)],
+) -> Res<Option<Vec<String>>> {
+    let paths: Vec<String> = changed.iter().map(|(p, _)| p.clone()).collect();
+    let Some(hit) = visible_hit("", &paths, &visible_globs(project_file)?) else {
+        return Ok(None);
+    };
+    let read = |name: &str| {
+        let file = folder.join(name);
+        if is_link(&file).unwrap_or(true) {
+            return None;
+        }
+        read_lossy(&file)
+    };
+    let waived = read("spec.md")
+        .and_then(|spec| markdown_section(&spec, "Acceptance criteria"))
+        .is_some_and(|criteria| NO_SCREENSHOTS.search(&criteria).is_some());
+    if waived {
+        return Ok(None);
+    }
+    let mut lines = match read("build.md") {
+        Some(build) => missing_screenshots(folder, &build),
+        None => vec!["build.md is missing.".into()],
+    };
+    if !lines.is_empty() {
+        lines.push(format!("UI path: {hit}"));
+        lines.push("Fix: add a \"Before\" and \"After\" table under \"## Screenshots\" in build.md and save each linked image in the job folder.".into());
+    }
+    Ok(Some(lines))
+}
+
 /// The raw id of the job's batched-into ref, as Python's `lead_of` returns it.
 fn lead_value(j: &Value) -> Option<Value> {
     j.get("refs")?
@@ -3606,6 +3745,10 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
     } else {
         fetch_base(&wt, &budget_base, &repo)
     };
+    let changed = match budget_reason {
+        Some(_) => None,
+        None => budget_ref.as_deref().and_then(|r| diff_numstat(&wt, r)),
+    };
     let mut checks = Vec::new();
     let spec = folder.join("spec.md");
     let mut paths = Vec::new();
@@ -3622,15 +3765,13 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         why = "spec.md has no task Files paths";
     } else if budget_reason.is_some() {
         why = "the base could not be fetched";
-    } else if {
-        numstat = budget_ref.as_deref().and_then(|r| diff_numstat(&wt, r));
-        numstat.is_none()
-    } {
+    } else if changed.is_none() {
         why = "the branch diff could not be read";
     } else {
         why = "";
+        numstat = changed.as_deref();
     }
-    let budget = match &numstat {
+    let budget = match numstat {
         Some(numstat) => diff_budget(&paths, numstat),
         None => {
             json!({"result": "none", "files": 0, "lines": 0, "expected_files": 0, "expected_lines": 0,
@@ -3644,13 +3785,18 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         }
     }
     let head_text = head.clone().unwrap_or_else(|| "None".into());
-    if let Some(reason) = reason {
+    let shots = match &changed {
+        Some(changed) => screenshot_check(&project_file, &folder, changed)?,
+        None => None,
+    };
+    let shots_failed = shots.as_ref().is_some_and(|lines| !lines.is_empty());
+    if let Some(reason) = reason.as_ref().filter(|_| !shots_failed) {
         write_file(
             &out_file,
             &format!(
                 "PRE-REVIEW: NONE\n\nHead: {head_text}\n{}\nReason: {}\n",
                 budget_line(&budget),
-                printable_line(&reason, 300)
+                printable_line(reason, 300)
             ),
         )?;
         let out = json!({"result": "none", "head": head, "checks": [], "reason": reason, "round": round_n,
@@ -3669,6 +3815,10 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         ));
     }
     mkdir_private(&logs).map_err(|e| fail(os_error(&e, Some(&logs)), 1))?;
+    write_file(
+        &out_file,
+        &format!("{PRE_REVIEW_RUNNING}\n\nHead: {head_text}\n"),
+    )?;
     let mut results: Vec<(String, CheckExit, i64, Option<&str>, bool)> = Vec::new();
     for (name, run) in &checks {
         let log = logs.join(format!("{name}.log"));
@@ -3682,6 +3832,24 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         }
         results.push((name.clone(), code, seconds, kind, retried));
     }
+    if let Some(lines) = &shots {
+        let (code, kind) = if lines.is_empty() {
+            (0, None)
+        } else {
+            write_file(
+                &logs.join(format!("{SCREENSHOT_CHECK}.log")),
+                &(lines.join("\n") + "\n"),
+            )?;
+            (1, Some("deterministic"))
+        };
+        results.push((
+            SCREENSHOT_CHECK.into(),
+            CheckExit::Code(code),
+            0,
+            kind,
+            false,
+        ));
+    }
     let failed: Vec<&(String, CheckExit, i64, Option<&str>, bool)> = results
         .iter()
         .filter(|r| r.1 != CheckExit::Code(0))
@@ -3692,7 +3860,10 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
         String::new(),
         format!("Head: {head_text}"),
         budget_line(&budget),
-        format!("Checks: origin/{base}:{CHECKS_FILE} at {checks_sha}"),
+        match &reason {
+            Some(reason) => format!("Checks: none ({})", printable_line(reason, 300)),
+            None => format!("Checks: origin/{base}:{CHECKS_FILE} at {checks_sha}"),
+        },
         format!("Logs: {}", logs.display()),
         String::new(),
         "| Check | Exit | Seconds | Class |".into(),
@@ -3824,7 +3995,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
             json!({"name": name, "exit": code.value(), "seconds": seconds, "class": kind, "retried": retried})
         })
         .collect();
-    let out = json!({"result": result, "head": head, "checks": checks_out, "reason": null, "round": round_n,
+    let out = json!({"result": result, "head": head, "checks": checks_out, "reason": reason, "round": round_n,
                      "repeats": repeats, "budget": budget});
     writeln!(o.out, "{}", dumps(&out, DEFAULT)).unwrap();
     if !failed.is_empty() {
@@ -7989,6 +8160,197 @@ mod tests {
             let text = f.text();
             assert!(text.starts_with("PRE-REVIEW: NONE\n\n"));
             assert!(text.contains("Reason: origin/main has no .factory/checks.json"));
+        }
+
+        const NO_EVIDENCE: &str = "build.md has no Before and After table row with an image under After, and no after- image on its own line.";
+        const UI_PATH: &str = "UI path: web/dashboard.html matches *.html";
+        const SHOT_FIX: &str = "Fix: add a \"Before\" and \"After\" table under \"## Screenshots\" in build.md and save each linked image in the job folder.";
+
+        /// A branch that changes web/dashboard.html, with a build.md that has no screenshots.
+        fn ui_job(name: &str, checks: Option<Value>) -> Fix {
+            let f = Fix::new(name);
+            match checks {
+                Some(checks) => f.base(Some(checks), None),
+                None => {
+                    f.git(&["push", "-q", "origin", "HEAD:refs/heads/main"]);
+                }
+            }
+            f.write(&[("web/dashboard.html", 1)]);
+            fs::write(f.folder.join("build.md"), "## Run 1\n\nBuilt.\n").unwrap();
+            f
+        }
+
+        fn saved_shots(f: &Fix) {
+            fs::write(f.folder.join("after-board.png"), "png").unwrap();
+            fs::write(
+                f.folder.join("build.md"),
+                "## Run 1\n\n![after](after-board.png)\n",
+            )
+            .unwrap();
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn screenshot_check_fails_without_evidence() {
+            let f = ui_job("pre-shot-miss", Some(json!([check("lint", "pass")])));
+            let (code, out, err) = f.gate();
+            assert_eq!((code, err.as_str()), (1, ""));
+            assert_eq!(out["result"], "fail");
+            assert_eq!(
+                out["checks"][1],
+                json!({"name": "screenshots", "exit": 1, "seconds": 0, "class": "deterministic", "retried": false})
+            );
+            let text = f.text();
+            assert!(text.starts_with("PRE-REVIEW: FAIL\n\n"));
+            assert!(text.contains("| screenshots | 1 | 0 | deterministic |\n"));
+            assert!(text.ends_with(&format!(
+                "## screenshots\n\n~~~text\n{NO_EVIDENCE}\n{UI_PATH}\n{SHOT_FIX}\n~~~\n"
+            )));
+            fs::remove_file(f.folder.join("build.md")).unwrap();
+            f.gate();
+            assert!(f.text().contains(&format!(
+                "~~~text\nbuild.md is missing.\n{UI_PATH}\n{SHOT_FIX}\n~~~\n"
+            )));
+            saved_shots(&f);
+            let (code, out, _) = f.gate();
+            assert_eq!((code, &out["checks"][1]["exit"]), (0, &json!(0)));
+            assert!(f.text().contains("| screenshots | 0 | 0 | - |\n"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn missing_screenshots_table() {
+            let folder = temp_dir("pre-shot-table");
+            for name in ["before-board.png", "after-board.png", "after-upper.PNG"] {
+                fs::write(folder.join(name), "png").unwrap();
+            }
+            fs::write(folder.join("after-empty.png"), "").unwrap();
+            fs::write(folder.join("after-notes.txt"), "txt").unwrap();
+            fs::write(folder.parent().unwrap().join("after-outside.png"), "png").unwrap();
+            std::os::unix::fs::symlink("after-board.png", folder.join("after-link.png")).unwrap();
+            std::os::unix::fs::symlink(".", folder.join("linked")).unwrap();
+            let table = |before: &str, after: &str| {
+                format!("## Run 1\n\n| View | before | AFTER |\n| --- | --- | --- |\n| board | {before} | {after} |\n")
+            };
+            let shot = |name: &str| format!("![shot]({name})");
+            let bad = |run: &str, name: &str| {
+                format!("build.md {run}links {name}, which is not an image file in the job folder.")
+            };
+            let none = vec![NO_EVIDENCE.to_string()];
+            let pair = table(&shot("before-board.png"), &shot("after-board.png"));
+            let mut rows: Vec<(String, Vec<String>)> = vec![
+                ("## Run 1\n\nBuilt.\n".into(), none.clone()),
+                (pair.clone(), vec![]),
+                (
+                    table(&shot("before-board.png"), &shot("after-gone.png")),
+                    vec![bad("Run 1 ", "after-gone.png")],
+                ),
+                (table("none", &shot("after-board.png")), vec![]),
+                (table("", &shot("after-board.png")), none.clone()),
+                (table(&shot("before-board.png"), "none"), none.clone()),
+                ("![after](after-board.png)\n".into(), vec![]),
+                ("![after](after-upper.PNG)\n".into(), vec![]),
+                ("See ![after](after-board.png)\n".into(), none.clone()),
+                (format!("{pair}\n## Run 2\n\nNo images.\n"), vec![]),
+                (
+                    format!("{pair}\n## Run 2\n\n![after](after-gone.png)\n"),
+                    vec![bad("Run 2 ", "after-gone.png")],
+                ),
+                (
+                    "![after](after-gone.png)\n".into(),
+                    vec![bad("", "after-gone.png")],
+                ),
+            ];
+            for name in [
+                "../after-outside.png",
+                "/after-board.png",
+                "https://example.test/after-board.png",
+                "after-link.png",
+                "linked/after-board.png",
+                "after-empty.png",
+                "after-notes.txt",
+            ] {
+                rows.push((table("none", &shot(name)), vec![bad("Run 1 ", name)]));
+            }
+            for (build, expected) in rows {
+                assert_eq!(missing_screenshots(&folder, &build), expected, "{build}");
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn screenshot_check_does_not_apply() {
+            let f = ui_job("pre-shot-na", Some(json!([check("lint", "pass")])));
+            let project = f.home.join("projects/sample.md");
+            let run = |path: &str| {
+                screenshot_check(&project, &f.folder, &[(path.to_string(), 1)]).unwrap()
+            };
+            assert_eq!(run("tools/a.py"), None);
+            let spec = f.folder.join("spec.md");
+            let waiver = "1. No screenshots: nothing visible changes.\n";
+            fs::write(&spec, format!("## Acceptance criteria\n\n{waiver}")).unwrap();
+            assert_eq!(run("web/dashboard.html"), None);
+            fs::write(
+                &spec,
+                format!("## Design\n\n{waiver}\n## Acceptance criteria\n\n1. Works.\n"),
+            )
+            .unwrap();
+            assert!(!run("web/dashboard.html").unwrap().is_empty());
+            let (code, out, _) = f.run_gate(
+                None,
+                json!({"branch": "factory/001-sample-job", "base": "dev/never-pushed"}),
+            );
+            assert_eq!((code, Fix::names(&out)), (0, vec!["lint".to_string()]));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn screenshot_check_runs_without_checks_file() {
+            let f = ui_job("pre-shot-no-checks", None);
+            let reason = "origin/main has no .factory/checks.json";
+            let (code, out, err) = f.gate();
+            assert_eq!((code, err.as_str()), (1, ""));
+            assert_eq!(
+                (&out["result"], &out["reason"], Fix::names(&out)),
+                (
+                    &json!("fail"),
+                    &json!(reason),
+                    vec!["screenshots".to_string()]
+                )
+            );
+            assert!(f.text().contains(&format!("\nChecks: none ({reason})\n")));
+            saved_shots(&f);
+            let (code, out, _) = f.gate();
+            assert_eq!(
+                (code, &out["result"], &out["checks"]),
+                (0, &json!("none"), &json!([]))
+            );
+            assert!(f.text().starts_with("PRE-REVIEW: NONE\n\n"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn screenshot_check_repeats() {
+            let f = ui_job("pre-shot-repeat", None);
+            let (_, out, _) = f.gate();
+            assert_eq!(out["repeats"], json!([]));
+            let (_, out, _) = f.run_gate(Some(1), json!({}));
+            assert_eq!(out["repeats"], json!(["screenshots"]));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn pre_review_marks_running() {
+            let f = Fix::new("pre-running");
+            let read = format!(
+                "import pathlib, sys\nsys.exit(0 if pathlib.Path({:?}).read_text().startswith('PRE-REVIEW: RUNNING\\n\\nHead: ') else 1)",
+                f.out.display().to_string()
+            );
+            f.base(Some(json!([check("running", &read)])), None);
+            fs::write(&f.out, "PRE-REVIEW: FAIL\n").unwrap();
+            let (code, _, err) = f.gate();
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert!(f.text().starts_with("PRE-REVIEW: PASS\n\n"));
         }
 
         #[cfg(unix)]
