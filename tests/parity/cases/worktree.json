@@ -1139,14 +1139,7 @@
             "code": 0
           },
           {
-            "argv": [
-              "-C",
-              "checkout",
-              "rev-parse",
-              "--verify",
-              "-q",
-              "refs/heads/Develop"
-            ],
+            "argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/Develop"],
             "stdout": "1111111111111111111111111111111111111111\n",
             "stderr": "",
             "code": 0
@@ -1158,14 +1151,7 @@
             "code": 0
           },
           {
-            "argv": [
-              "-C",
-              "checkout",
-              "merge-base",
-              "--is-ancestor",
-              "refs/heads/Develop",
-              "HEAD"
-            ],
+            "argv": ["-C", "checkout", "merge-base", "--is-ancestor", "refs/heads/Develop", "HEAD"],
             "stdout": "",
             "stderr": "",
             "code": 0
