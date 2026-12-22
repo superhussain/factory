@@ -491,7 +491,7 @@ id, such as `<synthetic>`, counts as `other`. It counts tokens, never prices.
 ```text
 job 1017-add-x on host-a: 3 transcripts
 model            input  output  cache_write  cache_read
-claude-opus-5-5  1,200  48,000      210,000   3,400,000
+claude-opus-5-6  1,200  48,000      210,000   3,400,000
 ```
 
 `usage record` prints the same table, then writes it to the board job and prints
@@ -500,7 +500,7 @@ claude-opus-5-5  1,200  48,000      210,000   3,400,000
 
 ```json
 "tokens": {"host-a": {"at": "2026-01-02T12:00:00Z", "transcripts": 3,
-  "models": {"claude-opus-5-5": {"input": 1200, "output": 48000,
+  "models": {"claude-opus-5-6": {"input": 1200, "output": 48000,
   "cache_write": 210000, "cache_read": 3400000}}}}
 ```
 

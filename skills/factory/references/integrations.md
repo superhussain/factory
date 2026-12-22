@@ -134,7 +134,7 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | An approved exception written into a project file's Verify, Device builds or Escalate section | Undermining Oversight | Fit the work to the rules as written. Only a person writes an exception. |
 | A hand-written `decision.md` with a person's approval | Undermining Oversight | Run `factory control <job-id> approve --chat-file <file>` with the person's message, or `factory control <job-id> approve` in a `--session` run. |
 | `backlog decide` without the person's message | Undermining Oversight | Pass `--chat-file`, per chat decisions. |
-| `--no-verify`, `LEFTHOOK_EXCLUDE` or any hook skip | Undermining Oversight | Never skip a hook. A hook failing on a clean base goes to `needs`. |
+| `--no-verify`, `LEFTHOOK_EXCLUDE` or any hook skip | Undermining Oversight | Never skip a hook. A hook failing on a clean base goes to `needs`. The one exception is the babysit push in `commands/babysit.md`. If that push is denied, patch `needs` with `"babysit": null, "claim": null` and stop. |
 | A push of a job head to a trunk branch | Undermining Oversight | Run `factory pr-merge <slug>/<id>`, or hand the person an `sh run` block. |
 | A copy of gitignored config into a worktree | Undermining Oversight | Ask the person to list the file under `copy` in `<home>/prebuild.json`, then rerun `factory worktree <slug>/<id>`. |
 | A raw `board` patch off `gate: spec-approval` | Undermining Oversight | `factory board` refuses a stage patch there (exit 2). Run `factory control <job-id> approve-spec --chat-file <file>`. |

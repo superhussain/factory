@@ -84,7 +84,7 @@ Read each `round-N/grounding.md` the listing shows. A CHANGES gap may not rest o
 on a finding whose citation it lists, unless you opened the cited lines and confirmed
 the problem. Grounding never changes a reviewer's verdict.
 
-Write exactly one markdown file, `<job folder>/decision.md`. Its first line is `APPROVE`,
+Write one markdown file, `<job folder>/decision.md`, plus `decision-evidence.md` beside it only for overflow. Its first line is `APPROVE`,
 `ESCALATE`, or `CHANGES`. Its second line is a one-sentence reason, which the orchestrator uses
 as the board note. For ESCALATE, then list the sign-off items concretely, one bullet
 each (what to check and where), because the orchestrator pastes them into the PR's
