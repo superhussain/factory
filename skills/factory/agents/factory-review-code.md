@@ -20,8 +20,11 @@ claimed in build.md. Look for correctness bugs, unhandled edge cases, type
 holes (`any`, unchecked casts), scope creep beyond the spec, needless complexity,
 and anything the project file's Code section calls out. Items build.md lists under
 `### Absorbed` are allowed when they meet the absorb bar below. So is a
-`Spec correction:` item, when the spec's detail really was wrong and no acceptance
-criterion or check changed. Flag any other as scope creep. Read `<job folder>/pre-review.md`. When its first line is
+`Spec correction:` item that the spec's own text, code the job did not change, or a named
+spec task proves. It must leave every acceptance criterion, its check command, the
+behavior its test proves and any `## Repro` expected result as they were, and touch no
+auth, secret, data, protocol, storage, dependency, workflow or permission. Flag any other
+as scope creep. Read `<job folder>/pre-review.md`. When its first line is
 `PRE-REVIEW: PASS` and its `Head:` line equals `git rev-parse factory/<id>`, cite it
 as the check result and run a command only to confirm a specific finding. Otherwise
 you may re-run the project file's Verify commands in the worktree. When

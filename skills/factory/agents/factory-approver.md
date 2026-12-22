@@ -47,7 +47,7 @@ a `## Full review` heading, so the next round runs every reviewer on the default
 CHANGES sends the job back to the builder for one more fix round. Use it for gaps
 the builder can close:
 a UI change with no screenshots, a criterion that is only claimed when it could be
-shown, or drift from the spec. List each gap as a bullet.
+shown, or drift from the spec (a `Spec correction:` item the code review accepted is not drift). List each gap as a bullet.
 Check the diff's test files yourself. An existing test that is
 weakened, skipped, deleted or special-cased to pass, with no entry under build.md's
 `### Tests changed` that names the spec task behind it, is a CHANGES gap even when

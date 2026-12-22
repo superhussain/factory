@@ -42,12 +42,19 @@ Don't add files, names, behavior, or copy the spec didn't ask for, and don't pic
 between approaches it left open.
 
 When the intent is clear and only a detail is wrong, make the smallest correction and
-go on. A wrong detail is a typo, a wrong expected string in a test the spec supplies, or
-an existing test or fixture the task plainly forces you to update. Check the detail
-against the code or real output first, never against your own change. List it under
-`### Absorbed` as `Spec correction: <what, and how you know>`. An existing test also
-goes under `### Tests changed`. Never change an acceptance criterion or its check this
-way.
+go on. A wrong detail is a typo, a mistyped literal in a test the spec supplies, or an
+existing test or fixture the task plainly forces you to update.
+
+- Prove a typo or literal wrong from the spec's own text or from code this job does not
+  change. For an existing test or fixture, name the spec task that requires the new value.
+- When the code's behavior disagrees with what the spec intends, that is a block, not a
+  wrong detail. Never change the expected result of a `## Repro` test.
+- Never change an acceptance criterion, its check command, or the behavior its test
+  proves.
+- Block when the correction touches auth, secrets, data, protocol, storage,
+  dependencies, workflows or permissions.
+- List it under `### Absorbed` as `Spec correction: <what, how you know, commit>`. An
+  existing test or fixture also goes under `### Tests changed` with its spec task.
 
 Otherwise, when a task is ambiguous, contradicts the code, or can't be done as
 written, stop there. Right after this run's routing record, write
