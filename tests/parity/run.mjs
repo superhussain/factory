@@ -756,7 +756,7 @@ export function feedOrder(cases) {
   return [...slow, ...Array.from(cases.keys()).filter((i) => !slow.includes(i))];
 }
 
-// The shortest time limit a case can lose to is the binary's 10 s wait on the Paseo socket.
+// The binary's Paseo socket wait. A failure faster than this is not rerun, even if a shorter limit caused it.
 const SLOW_FAILURE_MS = 10_000;
 // More slow failures than this are a real hang, not load, so the rest fail at once.
 const MAX_RETRIES = 20;
