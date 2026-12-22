@@ -6,6 +6,9 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde_json::{json, Value};
+use tungstenite::{Message, WebSocket};
+
 const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark-mode","project":"sample","stage":"merged"}]}"#;
 
 fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
@@ -116,13 +119,9 @@ fn setup(name: &str) -> Fixture {
     let paseo_home = tmp.join("paseo");
     fs::create_dir_all(paseo_home.join("projects")).unwrap();
     fs::write(paseo_home.join("server-id"), "srv_1\n").unwrap();
-    fs::write(
-        paseo_home.join("projects/workspaces.json"),
-        r#"[{"workspaceId": "wks_0a1b"}]"#,
-    )
-    .unwrap();
     let bin = tmp.join("bin");
     fs::create_dir(&bin).unwrap();
+    serve_paseo(&bin, true, json!({"workspace": {}}));
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -139,16 +138,93 @@ fn setup(name: &str) -> Fixture {
     }
 }
 
+/// Points the fake `paseo status --json` at `listen`.
+fn paseo_status(bin: &Path, listen: &str) {
+    fs::write(
+        bin.join("status.json"),
+        json!({"listen": listen}).to_string(),
+    )
+    .unwrap();
+}
+
+/// The next client's WebSocket, past its `hello`.
+fn accept_hello(listener: &TcpListener) -> WebSocket<std::net::TcpStream> {
+    let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+    let hello: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(hello["type"], "hello");
+    ws
+}
+
+fn send(ws: &mut WebSocket<std::net::TcpStream>, kind: &str, payload: Value) {
+    let frame = json!({"type": "session", "message": {"type": kind, "payload": payload}});
+    ws.send(Message::text(frame.to_string())).unwrap();
+}
+
+/// A Paseo daemon answering `fetch_workspace_request` with `reply`: the response fields, or
+/// {"rpc_error": text}.
+fn serve_paseo(bin: &Path, labels_feature: bool, reply: Value) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    paseo_status(bin, &listener.local_addr().unwrap().to_string());
+    std::thread::spawn(move || loop {
+        let mut ws = accept_hello(&listener);
+        send(
+            &mut ws,
+            "status",
+            json!({"status": "server_info", "features": {"workspaceLabels": labels_feature}}),
+        );
+        if !labels_feature {
+            let _ = ws.read();
+            continue;
+        }
+        let ask: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(ask["message"]["type"], "fetch_workspace_request");
+        assert_eq!(ask["message"]["workspaceId"], "wks_0a1b");
+        let id = ask["message"]["requestId"].clone();
+        send(&mut ws, "status", json!({"status": "unrelated"}));
+        if let Some(error) = reply.get("rpc_error") {
+            send(
+                &mut ws,
+                "rpc_error",
+                json!({"requestId": id, "error": error}),
+            );
+        } else {
+            let mut payload = reply.clone();
+            payload["requestId"] = id;
+            payload["error"] = Value::Null;
+            send(&mut ws, "fetch_workspace_response", payload);
+        }
+        let _ = ws.read();
+    });
+}
+
+/// The file Paseo stopped writing in 0.22.
+fn old_store(f: &Fixture, text: &str) {
+    fs::write(f.paseo_home.join("projects/workspaces.json"), text).unwrap();
+}
+
+/// The JSON line `archive-workspace` printed.
+fn result_line(out: &std::process::Output) -> Value {
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout
+        .lines()
+        .find_map(|l| serde_json::from_str(l).ok())
+        .unwrap_or_else(|| panic!("{stdout}"))
+}
+
 /// A fake paseo that logs every call to `calls`. `archive` is the shell body run for `workspace archive`.
 fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool, agent_code: i32) {
     use std::os::unix::fs::PermissionsExt;
     let paseo = bin.join("paseo");
     let wt_text = wt.to_str().unwrap();
     let calls = calls.to_str().unwrap();
+    let status = bin.join("status.json");
+    let status = status.to_str().unwrap();
     fs::write(
         &paseo,
         format!(
             "#!/bin/sh\n[ \"$1\" = --home ] && shift 2\necho \"$*\" >> {calls}\ncase \"$1 $2\" in\n\
+             \"status --json\") cat {status} ;;\n\
              \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}}}' ;;\n\
              \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
              \"workspace archive\") {archive} ;;\n\
@@ -255,6 +331,93 @@ fn archive_workspace_saves_leftovers() {
     );
 
     fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn archive_workspace_archives_unlabelled_in_paseo() {
+    let f = setup("unlabelled");
+    old_store(&f, "[]");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    let line = result_line(&archive_workspace(&f));
+    assert_eq!(line["archived"], "wks_0a1b", "{line}");
+    wait_for(&calls, "workspace archive wks_0a1b");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_workspace_keeps_labelled_in_paseo() {
+    let f = setup("labelled");
+    old_store(&f, r#"[{"workspaceId": "wks_0a1b"}]"#);
+    serve_paseo(
+        &f.bin,
+        true,
+        json!({"workspace": {"labels": ["Persistent"]}}),
+    );
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    let line = result_line(&archive_workspace(&f));
+    assert_eq!(line["reason"], "workspace wks_0a1b is labeled Persistent");
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(!seen.contains("workspace archive"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_workspace_keeps_when_labels_unread() {
+    let f = setup("unread");
+    old_store(&f, r#"[{"workspaceId": "wks_0a1b"}]"#);
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    let status = f.bin.join("status.json");
+    let keeps = |cause: &str| {
+        let line = result_line(&archive_workspace(&f));
+        assert_eq!(line["archived"], Value::Null, "{line}");
+        assert_eq!(
+            line["reason"],
+            format!("workspace wks_0a1b labels unknown: {cause}")
+        );
+    };
+
+    fs::write(&status, "not json").unwrap();
+    keeps("paseo status failed");
+    fs::write(&status, r#"{"listen": null}"#).unwrap();
+    keeps("the Paseo daemon is not running");
+    paseo_status(&f.bin, "/run/paseo.sock");
+    keeps("the Paseo daemon has no TCP address");
+
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    paseo_status(&f.bin, &closed.to_string());
+    keeps("cannot connect to the Paseo daemon");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    paseo_status(&f.bin, &listener.local_addr().unwrap().to_string());
+    std::thread::spawn(move || drop(accept_hello(&listener)));
+    keeps("the Paseo daemon closed the connection");
+
+    serve_paseo(&f.bin, false, json!({}));
+    keeps("this Paseo does not report workspace labels");
+    for (reply, cause) in [
+        (json!({"workspace": null}), "Paseo has no such workspace"),
+        (
+            json!({"rpc_error": "sample failure"}),
+            "Paseo could not read the workspace",
+        ),
+        (
+            json!({"workspace": {"labels": "persistent"}}),
+            "labels is not an array",
+        ),
+    ] {
+        serve_paseo(&f.bin, true, reply);
+        keeps(cause);
+    }
+
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(!seen.contains("workspace archive"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
 }
 
 #[test]
