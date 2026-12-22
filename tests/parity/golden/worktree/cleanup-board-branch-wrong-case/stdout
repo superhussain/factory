@@ -1,0 +1,8 @@
+{
+  "removed": [
+    "prompts {home}/prompts/sample/001-test"
+  ],
+  "left": [
+    "branch Develop: kept because no local branch has exactly this name"
+  ]
+}
