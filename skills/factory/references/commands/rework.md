@@ -9,7 +9,12 @@ Rework also recovers a job stuck at `build` or `review` after a session died. Wr
 the note to `$JOBS/<id>/rework-N.md` (the next free N), set stage `build`, and
 reset the round cap. Step zero's `worktree` recreates a missing worktree. Dispatch
 `builder-<id>` per Rules, reassessing the builder tier before resuming or respawning it.
-Point it at the rework file, then continue the loop from step 4 with the next round
+When the job has an open `pr`, run `"$RUNTIME" pr-state "$SLUG/<id>"` once before the
+patch that sets stage `build`. When `stacked` is false and `board_base` is not `base`,
+reviewers read a smaller diff than the PR now merges: add `"base": null` and
+`"automerge": false` to that patch. `review-plan` and `carry` then drop every verdict
+planned against the old base. On a non-zero exit, leave both fields alone.
+Point the builder at the rework file, then continue the loop from step 4 with the next round
 number. When recovering from a dead session, say so
 in the rework file and list what the worktree holds (commits since `$BASE`,
 uncommitted files), so the builder knows to finish rather than fix findings.

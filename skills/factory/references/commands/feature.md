@@ -149,7 +149,8 @@ feature.
    each reviewer that did not ask for changes. It copies the review with an audit line
    and records its verdict. Never copy a review file or write a verdict by hand. When
    `carry` exits non-zero, spawn that reviewer too. A disputed-only round skips
-   `review-plan`.
+   `review-plan`. When the job's base changed since the newest `round-K/review-plan.json`,
+   run step 4 in full instead, even when the head didn't move.
 6. Every verdict PASS or SKIPPED: set stage `approve` and spawn `factory-approver`
    with `Rounds left: <n>`, the review rounds this build cycle still allows, or 0 when the approver already
    returned CHANGES this cycle. It writes `decision.md`.
