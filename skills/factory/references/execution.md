@@ -242,7 +242,11 @@ branch left for cleanup or already merged still means merged. `enqueued`: leave 
 `pr-open` with note `queued: <detail>`. Exit 6: the conflict goes back to the
 builder as a rework. Exit 3: run `checks` again, then `pr-merge`, under the same
 cap. Exit 1: move the job to `needs-human` with `detail` as the note. Exits 4, 5,
-7 and 8 act as they do for `checks`. A failing check or a merge conflict goes back
+7 and 8 act as they do for `checks`, except an exit 4 that names the board base: the PR
+targets another branch than the one reviewers diffed against. Nothing merged. Patch
+{"base": null, "automerge": false, "stage": "review", "note": "base cleared: reviewing again"},
+then run loop step 4 as the next review round and the approver again. Merge only
+after a new APPROVE. A failing check or a merge conflict goes back
 to the builder as a rework with the log. A second failure moves the job to
 `needs-human`.
 
