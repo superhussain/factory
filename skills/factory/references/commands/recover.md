@@ -5,14 +5,15 @@ handed-off job and refuses stale claims, `recover` runs under the claim `stuck` 
 `factory stuck`, and `factory pickup` runs it after a stalled-session takeover and for a job Tracer scope approval moved to `build`, and for a job moved to, or rerun on, this host from the dashboard, has claimed the job under `<tag>`, so pass `--session <tag>` to
 `hold` and every `board` call, and the claim stays this session's. Run step zero for
 an existing job, but run `worktree` only where the table says. If `hold` exits 6,
-stop. If `worktree` exits 6 with a line starting `unsafe checkout:`, patch
+stop. If `worktree` exits 6 with a line starting `unsafe checkout:` or saying
+`checked out, but the board says`, patch
 `{"stage": "needs-human", "note": "<that line>"}` and stop. Never fall back to cutting
 from `$BASE`. If the job isn't at spec, build, review, or approve, at `pr-open` with
 `automerge` true, or at `needs-human` with a current answer, report its stage and stop.
 
 | Stage | Action |
 | --- | --- |
-| spec | Run `worktree`. On exit 4 (no branch here or on origin), run `git -C "$REPO_PATH" worktree add "$WT" -b <branch> "$BASE"`, where `<branch>` is the row's `branch`, or `factory/<id>`. If `spec.md` exists, go to loop step 3. Otherwise spawn the spec writer with the job's `idea` field, else its `title`, as in loop step 2. If the job has neither, move it to `needs-human` with that reason and stop. When `batch <project>/<id>` prints any `riders`, append them to the feature text as `/factory idea` step 6 describes. |
+| spec | Run `worktree`. On exit 4 (no branch here or on origin), run `git -C "$REPO_PATH" worktree add "$WT" -b <branch> "$BASE"`, where `<branch>` is the row's `branch` (`factory/<id>` when it has none). If `spec.md` exists, go to loop step 3. Otherwise spawn the spec writer with the job's `idea` field, else its `title`, as in loop step 2. If the job has neither, move it to `needs-human` with that reason and stop. When `batch <project>/<id>` prints any `riders`, append them to the feature text as `/factory idea` step 6 describes. |
 | build, note `spec approved in Tracer` | Run `worktree`, with the spec row's exit 4 fallback. If `spec.md` is missing or `build.md` exists (one whose last run's first line is still the `SCAFFOLD_ROUTING` placeholder counts as no `build.md`), move the job to `needs-human` with that reason and stop. Patch `{"note": "building after Tracer approval"}`, then spawn the builder as loop step 3 describes without its gate check, and continue the loop. |
 | build, note `spec approved on the dashboard` | Run `worktree`, with the spec row's exit 4 fallback. If `spec.md` is missing or `build.md` exists (one whose last run's first line is still the `SCAFFOLD_ROUTING` placeholder counts as no `build.md`), move the job to `needs-human` with that reason and stop. Patch `{"note": "building after dashboard approval"}`, then spawn the builder as loop step 3 describes without its gate check, and continue the loop. |
 | build | Run `worktree`, then rework's dead-session path. Run `"$RUNTIME" stop "$WT"` and write `rework-N.md`. It says this is a recovery after the session stopped (scheduled resume, attempt `resumes.count`) and lists the subjects from `git -C "$WT" log --oneline $BASE..HEAD` and the paths from `git -C "$WT" status --porcelain`. Run `push "$SLUG/<id>"`, set stage `build`, reset the round cap, dispatch `builder-<id>` per Rules on the rework file, and run `build-landed "$SLUG/<id>"` when it finishes. Continue from loop step 4 with the next round. |
