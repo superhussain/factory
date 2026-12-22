@@ -241,6 +241,31 @@ mod tests {
         assert!(held >= wait, "gave up {held:?} after the holder changed");
     }
 
+    /// Holding TEST_ENV_HOLDER stops a taker right where it would write its stamp. If the lock is
+    /// taken while the stamp cannot change, a waiter can blame the previous holder.
+    #[test]
+    fn env_lock_wait_never_sees_a_stale_stamp() {
+        let guard = test_env_lock();
+        let stamp = TEST_ENV_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
+        let next = std::thread::spawn(|| drop(test_env_lock()));
+        drop(guard);
+        let start = Instant::now();
+        let mut stale = false;
+        while !stale && start.elapsed() < Duration::from_millis(500) {
+            std::thread::sleep(Duration::from_millis(10));
+            stale = matches!(
+                TEST_ENV_LOCK.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            );
+        }
+        drop(stamp);
+        next.join().unwrap();
+        assert!(
+            !stale,
+            "TEST_ENV_LOCK was taken before its stamp was written"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn path_without_hides_one_tool() {
