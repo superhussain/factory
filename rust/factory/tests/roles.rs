@@ -762,7 +762,7 @@ fn checks_are_sized_to_the_change() {
             "| `base-mismatch` |",
             "--merge --delete-branch --match-head-commit <head>`",
             "--auto --merge --match-head-commit <head>` once",
-            "run /factory rework <id> read the whole diff against <base>.",
+            "A rework clears base and starts a full review: run /factory rework <id> read the whole diff against <base>\"",
             "Exit 4 whose stderr names `the board base` uses the `base-mismatch` row's patch.",
             "Never clear or change the job's `base` here.",
             "gh pr update-branch failed: <its first stderr line>",

@@ -247,8 +247,8 @@ targets another branch than the one reviewers diffed against. Nothing merged. Ev
 reviewer must read the whole diff in a new round N+1, which counts in the current cycle.
 At the round cap, leave `base` set, patch `automerge` false, and move the job to
 `needs-human` instead, with the note `board base mismatch: PR #<n> targets <branch>, reviewed against <base>`,
-its values taken from the stderr line, and `needs` `run /factory rework
-<id> read the whole diff: it clears base and starts a full review`.
+its values taken from the stderr line, and `needs` `a rework clears base and
+starts a full review: run /factory rework <id> read the whole diff`.
 Below the cap, create `round-<N+1>/`, then in one patch set `base` null, `automerge`
 false, `stage` `review`, `round` N+1 and `note` `base cleared: reviewing again`, and
 append the all-`pending` entry to `rounds`.

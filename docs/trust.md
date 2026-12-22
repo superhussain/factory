@@ -76,8 +76,11 @@ so neither command merges a review of a smaller diff. `pr-state` and `watch --pr
 `base-mismatch` for such a PR in place of `update` or `merge`, so babysit stops and asks
 for a rework. Babysit's own `gh pr merge`, used when the repo has no merge queue, runs only
 on a `merge` reading and pins that reading's head with `--match-head-commit`. A retarget
-between the reading and the merge is not caught. All of them read the row at merge time,
-so clearing `base` and merging without a new review round is not caught either.
+between the reading and the merge is not caught. A PR already in the merge queue or with
+auto-merge armed reads `wait`, so a mismatch there is not caught. `pr-merge` and
+`pr-queue` read the row at merge time. `pr-state` and `watch --pr` read it once when they
+start, so a `base` change during a watch is not caught. Clearing `base` and merging
+without a new review round is not caught by any of them.
 
 Every base read names `refs/remotes/origin/<base>` in full, so a tag or branch
 called `origin/<base>` cannot stand in for it. Those reads run git with
