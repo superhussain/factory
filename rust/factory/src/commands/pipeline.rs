@@ -16,10 +16,10 @@ use crate::shared::board::{
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{
-    tag_lookalike, BABYSIT_SENTENCE, BACKLOG_LINE, BACKLOG_PICK, BATCH_REF, IDEA, JOB_ID, JOB_REL,
-    MAX_CANDIDATES, MAX_RIDERS, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS, NOTE_TAG,
-    PASEO_ID, PIPELINE_GATES, PIPELINE_STAGES, PREFERENCES_SENTENCE, PROJECT_SLUG,
-    REVIEW_ROUTE_KEYS, ROUTE_EFFORTS, ROUTE_MODEL, SLUG, TERMINAL,
+    tag_lookalike, BABYSIT_SENTENCE, BACKLOG_LINE, BACKLOG_PICK, BATCH_REF, BRANCH_NAME, IDEA,
+    JOB_ID, JOB_REL, MAX_CANDIDATES, MAX_RIDERS, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES,
+    NOTE_SECRETS, NOTE_TAG, PASEO_ID, PIPELINE_GATES, PIPELINE_STAGES, PREFERENCES_SENTENCE,
+    PROJECT_SLUG, REVIEW_ROUTE_KEYS, ROUTE_EFFORTS, ROUTE_MODEL, SLUG, TERMINAL,
 };
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{
@@ -2399,7 +2399,6 @@ static TIER_LINE: Pattern = Pattern::new(
 static BACKTICK: Pattern = Pattern::new(r"`([^`\n]+)`", Flags::NONE);
 static SECTION_END: Pattern = Pattern::new(r"^##\s", Flags::NONE);
 static PROJECT_REPO: Pattern = Pattern::new(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z", Flags::ASCII);
-static BASE_NAME: Pattern = Pattern::new(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", Flags::NONE);
 const SKIPPABLE_REVIEWERS: [&str; 2] = ["ux", "ui"];
 const REVIEW_PLAN_USAGE: &str = "usage: review-plan <project-slug>/<job-id> <round>";
 const REVIEW_FLOOR_USAGE: &str = "usage: review-floor <project-slug>/<job-id>";
@@ -2639,7 +2638,7 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
     if base.starts_with("factory/") {
         return Some(format!("base {base} is a factory branch"));
     }
-    if !BASE_NAME.is_full(base) || base.contains("..") {
+    if !BRANCH_NAME.is_full(base) || base.contains("..") {
         return Some(format!("base {base} is not a safe branch name"));
     }
     if !PROJECT_REPO.is_full(repo) || repo.contains("..") {

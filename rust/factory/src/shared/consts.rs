@@ -7,6 +7,8 @@ pub static SLUG: Pattern = Pattern::new(r"[\w-]+", Flags::NONE);
 pub static PROJECT_SLUG: Pattern = Pattern::new("[A-Za-z0-9_-]+", Flags::NONE);
 pub static BACKLOG_LINE: Pattern = Pattern::new(r"^- \[ \] ([\w-]+): (\S.*)$", Flags::NONE);
 pub static JOB_ID: Pattern = Pattern::new(r"\w[\w.-]*", Flags::ASCII);
+/// A git branch name that is safe in a refspec and a prompt line. Callers also refuse `..`.
+pub static BRANCH_NAME: Pattern = Pattern::new(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", Flags::NONE);
 pub static BACKLOG_PICK: Pattern = Pattern::new("backlog:[0-9a-f]{12}", Flags::NONE);
 pub static NEW_JOB_ID: Pattern = Pattern::new("[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*", Flags::NONE);
 pub static JOB_REL: Pattern = Pattern::new(
@@ -118,6 +120,7 @@ mod tests {
             &SLUG,
             &BACKLOG_LINE,
             &JOB_ID,
+            &BRANCH_NAME,
             &BACKLOG_PICK,
             &NEW_JOB_ID,
             &JOB_REL,

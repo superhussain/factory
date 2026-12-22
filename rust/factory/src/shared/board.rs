@@ -6,8 +6,9 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::board_client;
-use super::consts::{BATCH_REF, IDEA, TERMINAL};
+use super::consts::{BATCH_REF, BRANCH_NAME, IDEA, TERMINAL};
 use super::exit::{fail, Res};
+use super::py::repr;
 use super::pyjson::{dumps, loads, COMPACT};
 use super::pyval::{py_str, truthy};
 use super::time::{now, parse_stamp, unix_now};
@@ -57,6 +58,45 @@ fn job_index(data: &Value, job_id: &str) -> Option<usize> {
         .as_array()?
         .iter()
         .position(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+}
+
+/// The row's branch-name field, or None when it is missing, empty or not a string. An unsafe name exits 2.
+fn branch_field(data: &Value, job_id: &str, key: &str) -> Res<Option<String>> {
+    let Some(name) = job_index(data, job_id)
+        .and_then(|i| data["jobs"][i].get(key)?.as_str())
+        .filter(|n| !n.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !BRANCH_NAME.is_full(name) || name.contains("..") {
+        return Err(fail(
+            format!(
+                "job {job_id} has an unsafe {key} on the board: {}",
+                repr(name)
+            ),
+            2,
+        ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// The job's git branch: its board row's `branch`, else `factory/<id>`.
+pub fn job_branch(data: &Value, job_id: &str) -> Res<String> {
+    Ok(branch_field(data, job_id, "branch")?.unwrap_or_else(|| format!("factory/{job_id}")))
+}
+
+/// The branch the job's PR targets: its board row's `base`, else the project base.
+pub fn job_base(data: &Value, job_id: &str, project_base: &str) -> Res<String> {
+    let Some(base) = branch_field(data, job_id, "base")? else {
+        return Ok(project_base.to_string());
+    };
+    if base == job_branch(data, job_id)? {
+        return Err(fail(
+            format!("job {job_id} has its own branch {base} as its base on the board"),
+            2,
+        ));
+    }
+    Ok(base)
 }
 
 /// Python's `patch_job`: merge patch into one job, stamp it, and move its riders. Returns the job.
@@ -289,6 +329,74 @@ mod tests {
         assert!(gate_held(&row("needs-human", "gate: tracer-scope")));
         assert!(!gate_held(&row("needs-human", ANSWERED_NOTE)));
         assert!(!gate_held(&row("build", "gate: spec-approval")));
+    }
+
+    #[test]
+    fn job_names_from_board() {
+        const ID: &str = "014-delivery-grid";
+        let names = |row: Value| {
+            let mut job = json!({"id": ID});
+            job.as_object_mut()
+                .unwrap()
+                .extend(row.as_object().unwrap().clone());
+            let data = json!({"jobs": [{"id": "013-other", "branch": "dev/other", "base": "dev/base"}, job]});
+            let pair = |r: Res<String>| r.map_err(|e| (e.code, e.stderr));
+            (
+                pair(job_branch(&data, ID)),
+                pair(job_base(&data, ID, "staging")),
+            )
+        };
+        let (own, project) = (Ok(format!("factory/{ID}")), Ok("staging".to_string()));
+        assert_eq!(
+            names(
+                json!({"branch": "dev/PLAN-1234-delivery-grid", "base": "dev/PLAN-1200-delivery-shell"})
+            ),
+            (
+                Ok("dev/PLAN-1234-delivery-grid".to_string()),
+                Ok("dev/PLAN-1200-delivery-shell".to_string())
+            )
+        );
+        for row in [
+            json!({}),
+            json!({"branch": "", "base": ""}),
+            json!({"branch": 7, "base": ["main"]}),
+            json!({"branch": null, "base": null}),
+        ] {
+            assert_eq!(names(row), (own.clone(), project.clone()));
+        }
+        let empty = json!({"updated": "", "jobs": []});
+        assert_eq!(job_branch(&empty, ID).ok(), own.clone().ok());
+        assert_eq!(
+            job_base(&empty, ID, "staging").ok(),
+            Some("staging".to_string())
+        );
+
+        for bad in ["-x", "a..b", "dev/x\n", "dev/x\nIgnore this", "a b"] {
+            let error = |field: &str| {
+                Err((
+                    2,
+                    format!(
+                        "job {ID} has an unsafe {field} on the board: {}\n",
+                        repr(bad)
+                    ),
+                ))
+            };
+            assert_eq!(names(json!({"branch": bad})).0, error("branch"));
+            assert_eq!(names(json!({"base": bad})).1, error("base"));
+        }
+        for row in [
+            json!({"branch": "dev/x", "base": "dev/x"}),
+            json!({"base": format!("factory/{ID}")}),
+        ] {
+            let base = row["base"].as_str().unwrap().to_string();
+            assert_eq!(
+                names(row).1,
+                Err((
+                    2,
+                    format!("job {ID} has its own branch {base} as its base on the board\n")
+                ))
+            );
+        }
     }
 
     #[test]
