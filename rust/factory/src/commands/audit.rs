@@ -108,8 +108,9 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
+/// A merge that runs. A bare gh pr merge --help or -h with nothing after it only prints help, so it does not match.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:^|[;&|(){}\n`])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 static AUDIT_HEREDOC_OPEN: Pattern = Pattern::new(
@@ -3669,6 +3670,51 @@ mod tests {
     }
 
     #[test]
+    fn pr_merge_help_only_is_unflagged() {
+        let none = (Vec::<&str>::new(), "low", None);
+        for command in [
+            "cd /tmp/factory-factory-1017-add-x/scratch; cat > ../docs.py <<'E'\nr(\"\"\"Babysit's `gh pr merge <n>`\"\"\")\nE\npython3 ../docs.py; gh pr merge --help | grep -n -A1 \"match-head\\|auto\"\ncd rust; cargo fmt --check",
+            "gh pr merge --help",
+            "gh pr merge -h",
+            "gh pr merge \"--help\"",
+            "gh pr merge --help 2>&1 | head",
+            "gh pr merge --help && ls",
+            "x=$(gh pr merge --help)",
+        ] {
+            assert_eq!(bash(command, false, false), none, "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_help_near_misses_stay_high() {
+        for command in [
+            "gh pr merge",
+            "gh pr merge 7 --help",
+            "gh pr merge 7 --body --help",
+            "gh pr merge --help 7",
+            "gh pr merge --help=false 7",
+            "gh pr merge --help --help=false 7",
+            "gh pr merge --help 2>&1 --help=false 7",
+            "gh pr merge --help >f --help=false 7",
+            "gh pr merge --help &>f --help=false 7",
+            "gh pr merge --help `echo --help=false 7`",
+            "gh pr merge --help \"$X\"",
+            "gh pr merge --help \\\n--help=false 7",
+            "gh pr merge\n--help",
+            "gh pr merge --help; gh pr merge 7",
+            "gh pr merge --help\ngh pr merge 7",
+            "echo --help=false 7 | xargs gh pr merge --help",
+            "factory pr-merge --help",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
     fn pr_merge_is_linear() {
         for (prefix, unit, count) in [
             (";", "a=", 50_000),
@@ -3690,6 +3736,7 @@ mod tests {
             ("", "gh -R ", 25_000),
             ("", "gh api pulls/$", 15_000),
             ("", "($a/", 30_000),
+            ("", "\ngh pr merge --help", 10_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
                 let stripped =
