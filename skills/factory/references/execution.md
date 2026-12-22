@@ -243,10 +243,16 @@ branch left for cleanup or already merged still means merged. `enqueued`: leave 
 builder as a rework. Exit 3: run `checks` again, then `pr-merge`, under the same
 cap. Exit 1: move the job to `needs-human` with `detail` as the note. Exits 4, 5,
 7 and 8 act as they do for `checks`, except an exit 4 that names the board base: the PR
-targets another branch than the one reviewers diffed against. Nothing merged. Patch
-{"base": null, "automerge": false, "stage": "review", "note": "base cleared: reviewing again"},
-then run loop step 4 as the next review round and the approver again. Merge only
-after a new APPROVE. A failing check or a merge conflict goes back
+targets another branch than the one reviewers diffed against. Nothing merged. Every
+reviewer must read the whole diff in a new round N+1, which counts in the current cycle.
+At the round cap, leave `base` set, patch `automerge` false, and move the job to
+`needs-human` with the stderr line as the note instead. Below it, create `round-<N+1>/`,
+then in one patch set `base` null, `automerge` false, `stage` `review`, `round` N+1 and
+`note` `base cleared: reviewing again`, and append the all-`pending` entry to `rounds`.
+Run the rest of loop step 4 for that round without `review-plan` or `carry`, and spawn
+all four reviewers: both compare heads, and the head did not move when the diff grew.
+Continue from loop step 5, with a fresh approver. Merge only after a new APPROVE.
+A failing check or a merge conflict goes back
 to the builder as a rework with the log. A second failure moves the job to
 `needs-human`.
 
