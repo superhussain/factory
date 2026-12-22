@@ -115,7 +115,8 @@ pub(crate) fn assert_linear(
     );
 }
 
-/// Takes TEST_ENV_LOCK, or panics naming its holder after 300 s.
+/// Takes TEST_ENV_LOCK, or panics naming its holder once one test has held it for 300 s of this
+/// wait. Each new holder restarts the 300 s, so a slow queue that still moves never times out.
 #[cfg(test)]
 pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
     test_env_lock_from(
@@ -135,12 +136,12 @@ fn test_env_lock_from(
             Ok(guard) => guard,
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
             Err(TryLockError::WouldBlock) => {
-                if start.elapsed() > wait {
-                    let holder = TEST_ENV_HOLDER
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone();
-                    let name = holder.map_or("unknown".to_string(), |(name, _)| name);
+                let holder = TEST_ENV_HOLDER
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let (name, taken) = holder.unwrap_or(("unknown".to_string(), start));
+                if start.max(taken).elapsed() > wait {
                     panic!("TEST_ENV_LOCK still held after {wait:?} by {name}");
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
