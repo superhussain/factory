@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::build_landed::run_unfinished;
+use crate::commands::pipeline::PRE_REVIEW_RUNNING;
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
@@ -28,10 +29,11 @@ use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_eq, truthy};
 
 static WAIT_ARTIFACT: Pattern = Pattern::new(
-    r"spec\.md|spec-evidence\.md|build\.md|decision\.md|walkthrough\.html|build\.walkthrough\.html|(spec|build|decision)\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.(md|html)",
+    r"spec\.md|spec-evidence\.md|build\.md|decision\.md|pre-review\.md|walkthrough\.html|build\.walkthrough\.html|(spec|build|decision)\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.(md|html)",
     Flags::NONE,
 );
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
+const WAIT_NAMES: &str = "Names: spec, build, decision (each reads its .md file), spec.md, spec-evidence.md, build.md, decision.md, pre-review.md, walkthrough.html, build.walkthrough.html, spec.html, build.html, decision.html, round-<N>/review-<security|ux|ui|code>.md or .html.";
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
     "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]";
@@ -100,6 +102,16 @@ fn stopped(row: Option<&Value>) -> bool {
     })
 }
 
+/// The file a wait or watch argument names, or None.
+fn artifact_name(arg: &str) -> Option<&str> {
+    match arg {
+        "spec" => Some("spec.md"),
+        "build" => Some("build.md"),
+        "decision" => Some("decision.md"),
+        _ => Some(arg).filter(|a| WAIT_ARTIFACT.is_full(a)),
+    }
+}
+
 /// True when line is a finished first line for artifact.
 fn wait_valid(artifact: &str, line: &str) -> bool {
     if artifact.ends_with(".html") {
@@ -110,6 +122,9 @@ fn wait_valid(artifact: &str, line: &str) -> bool {
     }
     if artifact == "decision.md" {
         return ["APPROVE", "ESCALATE", "CHANGES"].contains(&line) || line.starts_with("CLOSED: ");
+    }
+    if artifact == "pre-review.md" {
+        return ["PRE-REVIEW: PASS", "PRE-REVIEW: FAIL", "PRE-REVIEW: NONE"].contains(&line);
     }
     if line == "VERDICT: SKIPPED" {
         return SKIPPED_REVIEW.is_full(artifact);
@@ -126,6 +141,8 @@ fn file_state<'a>(artifact: &str, line: Option<&'a str>) -> &'a str {
         "malformed"
     } else if artifact == "decision.md" {
         line.split(':').next().unwrap_or(line)
+    } else if artifact == "pre-review.md" {
+        line.strip_prefix("PRE-REVIEW: ").unwrap_or(line)
     } else {
         line.strip_prefix("VERDICT: ")
             .filter(|_| artifact.starts_with("round-") && artifact.ends_with(".md"))
@@ -186,6 +203,10 @@ fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, Str
         if path.is_file() {
             let line =
                 first_line(artifact, &path).map_err(|e| fail(os_error(&e, Some(&path)), 1))?;
+            // A running pre-review has no verdict yet, so it reads as missing.
+            if *artifact == "pre-review.md" && line == PRE_REVIEW_RUNNING {
+                continue;
+            }
             lines.insert(artifact.to_string(), line);
         }
     }
@@ -232,12 +253,12 @@ fn wait_run(
                 _ => return Err(fail("--timeout takes one value from 0 to 600 seconds", 2)),
             }
             i += 2;
-        } else if WAIT_ARTIFACT.is_full(&args[i]) {
-            artifacts.push(args[i].as_str());
+        } else if let Some(name) = artifact_name(&args[i]) {
+            artifacts.push(name);
             i += 1;
         } else {
             return Err(fail(
-                format!("bad artifact {}. {WAIT_USAGE}", repr(&args[i])),
+                format!("bad artifact {}. {WAIT_NAMES} {WAIT_USAGE}", repr(&args[i])),
                 2,
             ));
         }
@@ -534,12 +555,15 @@ fn watch_run(
                 _ => return Err(bad_server(WATCH_USAGE)),
             }
             i += 2;
-        } else if WAIT_ARTIFACT.is_full(&args[i]) {
-            artifacts.push(args[i].as_str());
+        } else if let Some(name) = artifact_name(&args[i]) {
+            artifacts.push(name);
             i += 1;
         } else {
             return Err(fail(
-                format!("bad artifact {}. {WATCH_USAGE}", repr(&args[i])),
+                format!(
+                    "bad artifact {}. {WAIT_NAMES} {WATCH_USAGE}",
+                    repr(&args[i])
+                ),
                 2,
             ));
         }
@@ -1995,6 +2019,57 @@ mod tests {
             status_line("pr", "sample/042-sample-export", &[("pr", "merge")]),
             "status: pr sample/042-sample-export pr=merge\n"
         );
+    }
+
+    #[test]
+    fn artifact_name_table() {
+        let rows = [
+            ("spec", Some("spec.md")),
+            ("build", Some("build.md")),
+            ("decision", Some("decision.md")),
+            ("pre-review.md", Some("pre-review.md")),
+            ("round-2/review-ui.html", Some("round-2/review-ui.html")),
+            ("pre-review", None),
+            ("spec-evidence", None),
+            ("notes.md", None),
+        ];
+        for (arg, name) in rows {
+            assert_eq!(artifact_name(arg), name, "{arg}");
+        }
+    }
+
+    #[test]
+    fn pre_review_artifact() {
+        for verdict in ["PASS", "FAIL", "NONE"] {
+            let line = format!("PRE-REVIEW: {verdict}");
+            assert!(wait_valid("pre-review.md", &line));
+            assert_eq!(file_state("pre-review.md", Some(&line)), verdict);
+        }
+        for line in ["", "PRE-REVIEW: DONE", "VERDICT: PASS"] {
+            assert!(!wait_valid("pre-review.md", line), "{line:?}");
+        }
+        let (home, folder) = home("wait-pre-review", "001-sample-job");
+        fs::write(
+            folder.join("pre-review.md"),
+            format!("{PRE_REVIEW_RUNNING}\n\nHead: abc\n"),
+        )
+        .unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        let e = wait(&home, &["pre-review.md", "--timeout", "0"], &io).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (3, "still missing: pre-review.md\n")
+        );
+        fs::write(folder.join("pre-review.md"), "PRE-REVIEW: PASS\n").unwrap();
+        assert_eq!(
+            wait(&home, &["pre-review.md"], &io).unwrap(),
+            "pre-review.md: PRE-REVIEW: PASS\n"
+        );
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

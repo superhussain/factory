@@ -403,7 +403,7 @@ pub(crate) fn open_stacked(data: &Value, lead_id: &str) -> Vec<Value> {
         .filter(|r| get_str(r, "pr").is_some_and(|p| !p.is_empty()))
         .filter(|r| get_str(r, "project").is_some_and(|p| SLUG.is_full(p)))
         .filter(|r| !is_one_of(r.get("stage"), TERMINAL))
-        .map(|r| json!({"id": or_null(r.get("id")), "project": or_null(r.get("project")), "pr": or_null(r.get("pr"))}))
+        .map(|r| json!({"id": or_null(r.get("id")), "project": or_null(r.get("project")), "pr": or_null(r.get("pr")), "branch": or_null(r.get("branch"))}))
         .collect()
 }
 

@@ -428,7 +428,8 @@ pub(super) fn cleaned_here(j: &Value, device: &str, key: &str) -> bool {
 }
 
 /// Run cleanup once per host on each dashboard-closed job, and each job pickup synced as merged,
-/// whose worktree or branch this host still holds, and record what it left.
+/// whose worktree or board branch this host still holds, and record what it left. A refused board branch
+/// removes nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn close_cleanup_pass(
     io: &mut Io,
@@ -462,18 +463,24 @@ pub(super) fn close_cleanup_pass(
         }
         let repo = lookup(paths, project).unwrap();
         let wt = home.join("worktrees").join(project).join(job_id);
-        let branch = format!("factory/{job_id}");
+        let branch = project_base(home, project)
+            .and_then(|base| {
+                own_branch(&json!({"jobs": [j]}), job_id, &base, "nothing was removed")
+            })
+            .map_err(|e| e.stderr.trim_end().to_string());
         if !wt.exists()
-            && git(
-                Path::new(repo),
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "-q",
-                    &format!("refs/heads/{branch}"),
-                ],
-            )
-            .is_empty()
+            && branch.as_ref().map_or(true, |branch| {
+                git(
+                    Path::new(repo),
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "-q",
+                        &format!("refs/heads/{branch}"),
+                    ],
+                )
+                .is_empty()
+            })
         {
             continue;
         }
@@ -490,7 +497,10 @@ pub(super) fn close_cleanup_pass(
         let merged_head = c
             .and_then(|c| get_str(c, "head"))
             .filter(|h| key == "github" && COMMIT.is_full(h));
-        let (_, left) = cleanup_job(repo, &wt, &branch, true, merged_head);
+        let left = match branch {
+            Ok(branch) => cleanup_job(repo, &wt, &branch, true, merged_head).1,
+            Err(reason) => vec![reason],
+        };
         let done = cas(home, "/api/board", |text| {
             let mut board = load_board(text)?;
             ops::board_jobs(&board)?;

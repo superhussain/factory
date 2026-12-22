@@ -4986,6 +4986,208 @@
       "exit": 0
     },
     {
+      "id": "claims/board-stacked-close-board-branch",
+      "argv": ["--home", "{home}", "board", "{home}", "001-lead"],
+      "home": "claims-stacked",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "pr",
+              "view",
+              "https://github.com/example/sample/pull/2",
+              "--json",
+              "state,isCrossRepository,headRefName",
+              "--jq",
+              ".state + \" \" + (.isCrossRepository | tostring) + \" \" + .headRefName"
+            ],
+            "stdout": "OPEN false dev/PLAN-1235-delivery-filter\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "close",
+              "https://github.com/example/sample/pull/2",
+              "--comment",
+              "> 🤖 **Agent-authored report** — written by factory on the owner's behalf, posted automatically. Tests not run.\n\nThis pull request was stacked on factory job `001-lead`, which closed without merging, so this pull request will not merge. Factory job `002-rider` went back to the ideas column."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "stdin": "{\"stage\": \"closed\"}",
+      "routes": {
+        "GET /api/board": [
+          [
+            200,
+            {
+              "updated": "",
+              "jobs": [
+                {
+                  "id": "001-lead",
+                  "project": "sample",
+                  "stage": "build",
+                  "updated": "2026-11-01T00:00:00Z"
+                },
+                {
+                  "id": "002-rider",
+                  "project": "sample",
+                  "stage": "build",
+                  "stacked": true,
+                  "pr": "https://github.com/example/sample/pull/2",
+                  "refs": [
+                    {
+                      "id": "001-lead",
+                      "kind": "batched-into"
+                    }
+                  ],
+                  "updated": "2026-11-01T00:00:00Z",
+                  "branch": "dev/PLAN-1235-delivery-filter"
+                }
+              ]
+            }
+          ],
+          [
+            200,
+            {
+              "updated": "",
+              "jobs": [
+                {
+                  "id": "001-lead",
+                  "project": "sample",
+                  "stage": "closed",
+                  "updated": "2026-11-01T00:00:00Z"
+                },
+                {
+                  "id": "002-rider",
+                  "project": "sample",
+                  "stage": "build",
+                  "stacked": true,
+                  "pr": "https://github.com/example/sample/pull/2",
+                  "refs": [
+                    {
+                      "id": "001-lead",
+                      "kind": "batched-into"
+                    }
+                  ],
+                  "updated": "2026-11-01T00:00:00Z",
+                  "note": "unbatched: 001-lead closed; stacked PR https://github.com/example/sample/pull/2 is still open",
+                  "branch": "dev/PLAN-1235-delivery-filter"
+                }
+              ]
+            }
+          ]
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "claims/board-stacked-close-unsafe-branch",
+      "argv": ["--home", "{home}", "board", "{home}", "001-lead"],
+      "home": "claims-stacked",
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "pr",
+              "view",
+              "https://github.com/example/sample/pull/2",
+              "--json",
+              "state,isCrossRepository,headRefName",
+              "--jq",
+              ".state + \" \" + (.isCrossRepository | tostring) + \" \" + .headRefName"
+            ],
+            "stdout": "OPEN false -x\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "close",
+              "https://github.com/example/sample/pull/2",
+              "--comment",
+              "> 🤖 **Agent-authored report** — written by factory on the owner's behalf, posted automatically. Tests not run.\n\nThis pull request was stacked on factory job `001-lead`, which closed without merging, so this pull request will not merge. Factory job `002-rider` went back to the ideas column."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "stdin": "{\"stage\": \"closed\"}",
+      "routes": {
+        "GET /api/board": [
+          [
+            200,
+            {
+              "updated": "",
+              "jobs": [
+                {
+                  "id": "001-lead",
+                  "project": "sample",
+                  "stage": "build",
+                  "updated": "2026-11-01T00:00:00Z"
+                },
+                {
+                  "id": "002-rider",
+                  "project": "sample",
+                  "stage": "build",
+                  "stacked": true,
+                  "pr": "https://github.com/example/sample/pull/2",
+                  "refs": [
+                    {
+                      "id": "001-lead",
+                      "kind": "batched-into"
+                    }
+                  ],
+                  "updated": "2026-11-01T00:00:00Z",
+                  "branch": "-x"
+                }
+              ]
+            }
+          ],
+          [
+            200,
+            {
+              "updated": "",
+              "jobs": [
+                {
+                  "id": "001-lead",
+                  "project": "sample",
+                  "stage": "closed",
+                  "updated": "2026-11-01T00:00:00Z"
+                },
+                {
+                  "id": "002-rider",
+                  "project": "sample",
+                  "stage": "build",
+                  "stacked": true,
+                  "pr": "https://github.com/example/sample/pull/2",
+                  "refs": [
+                    {
+                      "id": "001-lead",
+                      "kind": "batched-into"
+                    }
+                  ],
+                  "updated": "2026-11-01T00:00:00Z",
+                  "note": "unbatched: 001-lead closed; stacked PR https://github.com/example/sample/pull/2 is still open",
+                  "branch": "-x"
+                }
+              ]
+            }
+          ]
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
       "id": "claims/board-stacked-close-already-merged",
       "argv": ["--home", "{home}", "board", "{home}", "001-lead"],
       "home": "claims-stacked",

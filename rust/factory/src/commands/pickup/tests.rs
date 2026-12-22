@@ -5946,6 +5946,34 @@ mod orphan_pickup_scan_test {
     }
 
     #[test]
+    fn scan_uses_board_branches() {
+        let fx = Fx::new();
+        job_worktree(&fx);
+        let origin = fx.home.join("origin.git").display().to_string();
+        git_in(&fx.repo_a, &["init", "-q", "--bare", &origin]);
+        git_in(&fx.repo_a, &["remote", "add", "origin", &origin]);
+        let (done, open) = (
+            "dev/PLAN-1234-delivery-grid",
+            "dev/PLAN-1235-delivery-filter",
+        );
+        for branch in ["main", done, open] {
+            let spec = format!("main:refs/heads/{branch}");
+            git_in(&fx.repo_a, &["push", "-q", "origin", &spec]);
+        }
+        fx.jobs(json!([
+            {"id": "014-delivery-grid", "project": "alpha", "stage": "merged", "branch": done},
+            {"id": "015-delivery-filter", "project": "alpha", "stage": "build", "branch": open},
+        ]));
+        let (orphans, _) = orphan_scan(&fx.home).unwrap();
+        let branches: Vec<_> = orphans
+            .iter()
+            .filter(|o| o.kind == "branch")
+            .map(|o| o.name.as_deref())
+            .collect();
+        assert_eq!(branches, [Some(done)]);
+    }
+
+    #[test]
     fn stopped_scan_costs_one_line_and_waits() {
         let home = crate::shared::fs::temp_dir("orphan-stopped");
         let calls = scan_fake(true);
@@ -7109,7 +7137,9 @@ mod close_test {
             *log.borrow(),
             [(
                 "042-sample-export".to_string(),
-                vec![json!({"id": "043-sample-schema", "project": "alpha", "pr": RIDER_PR})]
+                vec![
+                    json!({"id": "043-sample-schema", "project": "alpha", "pr": RIDER_PR, "branch": null})
+                ]
             )]
         );
         let board_put = fx
@@ -7725,6 +7755,53 @@ mod close_cleanup_test {
         assert!(!wt.exists());
         assert!(!branch_exists(&fx));
         assert_eq!(left(&fx), json!([]));
+    }
+
+    #[test]
+    fn test_cleanup_uses_the_board_branch() {
+        let (fx, wt, _) = setup();
+        let branch = "dev/PLAN-1234-delivery-grid";
+        git_in(&wt, &["branch", "-m", branch]);
+        git_in(
+            &fx.repo_a,
+            &[&ID[..], &["merge", "-q", "--no-ff", "-m", "merge", branch]].concat(),
+        );
+        fx.jobs(json!([with(closed(json!({})), json!({"branch": branch}))]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "cleaned up 042-sample-export alpha\n", "")
+        );
+        assert!(!wt.exists());
+        assert_eq!(git_in(&fx.repo_a, &["branch", "--list", branch]), "");
+        assert_eq!(left(&fx), json!([]));
+    }
+
+    #[test]
+    fn test_cleanup_refuses_a_base_branch_once() {
+        let (fx, wt, _) = setup();
+        let no_worktree = json!({"id": "043-sample-import", "branch": "main"});
+        fx.jobs(json!([
+            with(closed(json!({})), json!({"branch": "main"})),
+            with(closed(json!({})), no_worktree),
+        ]));
+        let reason = "branch main on the board is a base branch; nothing was removed";
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("cleaned up 042-sample-export alpha, left: {reason}\n"),
+                ""
+            )
+        );
+        assert!(wt.exists());
+        assert!(branch_exists(&fx));
+        assert_eq!(left(&fx), json!([reason]));
+        assert!(fx.job("043-sample-import")["close"]
+            .get("cleanup")
+            .is_none());
+        fx.clear_calls();
+        fx.assert_silent(fx.pickup(&[]));
+        assert!(wt.exists());
     }
 
     /// stop_pids gives None when lsof is missing. worktree.rs prints the "lsof not found" line

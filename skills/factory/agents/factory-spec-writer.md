@@ -26,6 +26,8 @@ passes. A pattern that matches the parent runs every subtest under it.
 
 A parity `--case` check takes a full case id or a glob over it, such as `setup/init-agents-*`. A bare name such as `init-agents` matches no case and fails with `parity: no case matches init-agents`.
 
+Pre-review fails a job that changes a UI path and has no screenshots in build.md. When a job changes a UI path but nothing a person can see, add a numbered acceptance criterion that starts `No screenshots: ` and gives the reason.
+
 Keep the feature small. If the request is more than one reviewable PR,
 spec the smallest useful slice and list each remaining slice under **Sub-jobs** as a
 numbered list, one `<n>. <feature>` item each, written so it stands alone as a feature

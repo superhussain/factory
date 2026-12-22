@@ -100,6 +100,86 @@ pub fn job_base(data: &Value, job_id: &str, project_base: &str) -> Res<String> {
     Ok(base)
 }
 
+/// The job's branch, refusing a base branch in any ASCII case with exit 4 and `outcome` as the result.
+pub fn own_branch(data: &Value, job_id: &str, project_base: &str, outcome: &str) -> Res<String> {
+    let branch = job_branch(data, job_id)?;
+    let base = job_base(data, job_id, project_base)?;
+    if [project_base, &base, "main", "master"]
+        .iter()
+        .any(|b| branch.eq_ignore_ascii_case(b))
+    {
+        return Err(fail(
+            format!("branch {branch} on the board is a base branch; {outcome}"),
+            4,
+        ));
+    }
+    Ok(branch)
+}
+
+fn finished(job: &Value) -> bool {
+    get_str(job, "stage").is_some_and(|s| TERMINAL.contains(&s))
+}
+
+/// The id of the project's job that owns the branch `name`, an open job first. None for a base branch, an open
+/// job's base, and a branch that is not the factory's.
+pub fn branch_owner(
+    jobs: &[Value],
+    project: &str,
+    project_base: &str,
+    name: &str,
+) -> Option<String> {
+    if [project_base, "main", "master"]
+        .iter()
+        .any(|b| name.eq_ignore_ascii_case(b))
+    {
+        return None;
+    }
+    let rows = || {
+        jobs.iter()
+            .filter(|j| get_str(j, "project") == Some(project))
+    };
+    if rows().any(|j| !finished(j) && get_str(j, "base") == Some(name)) {
+        return None;
+    }
+    let default_id = name.strip_prefix("factory/");
+    let mut owner = None;
+    for job in rows() {
+        let Some(id) = get_str(job, "id") else {
+            continue;
+        };
+        // Compared before own_branch, which needs a copy of the row.
+        let named = match get_str(job, "branch").filter(|b| !b.is_empty()) {
+            Some(branch) => branch == name,
+            None => default_id == Some(id),
+        };
+        if !named || own_branch(&json!({"jobs": [job]}), id, project_base, "").is_err() {
+            continue;
+        }
+        if !finished(job) {
+            return Some(id.to_string());
+        }
+        owner = owner.or(Some(id));
+    }
+    owner.or(default_id).map(String::from)
+}
+
+/// The `git ls-remote` patterns that cover the project's job branches: none, so every branch, once a finished
+/// job's branch is outside `factory/`.
+pub fn branch_patterns(jobs: &[Value], project: &str) -> &'static [&'static str] {
+    let custom = |j: &Value| {
+        get_str(j, "project") == Some(project)
+            && finished(j)
+            && get_str(j, "id").is_some_and(|id| {
+                job_branch(&json!({"jobs": [j]}), id).is_ok_and(|b| !b.starts_with("factory/"))
+            })
+    };
+    if jobs.iter().any(custom) {
+        &[]
+    } else {
+        &["refs/heads/factory/*"]
+    }
+}
+
 /// Exits 4 unless the worktree has the job's board branch checked out. The default branch is not checked.
 pub fn on_job_branch(wt: &Path, job_id: &str, branch: &str) -> Res<()> {
     if branch == format!("factory/{job_id}") {
@@ -446,6 +526,82 @@ mod tests {
                 ))
             );
         }
+    }
+
+    #[test]
+    fn own_branch_refuses_bases() {
+        const ID: &str = "014-delivery-grid";
+        let own = |row: Value| {
+            let mut job = json!({"id": ID});
+            job.as_object_mut()
+                .unwrap()
+                .extend(row.as_object().unwrap().clone());
+            own_branch(
+                &json!({"jobs": [job]}),
+                ID,
+                "staging",
+                "nothing was removed",
+            )
+            .map_err(|e| (e.code, e.stderr))
+        };
+        assert_eq!(
+            own(json!({"branch": "dev/PLAN-1234-delivery-grid"})),
+            Ok("dev/PLAN-1234-delivery-grid".to_string())
+        );
+        assert_eq!(own(json!({})), Ok(format!("factory/{ID}")));
+        let refused = |branch: &str| {
+            Err((
+                4,
+                format!("branch {branch} on the board is a base branch; nothing was removed\n"),
+            ))
+        };
+        for branch in ["staging", "main", "master", "Main"] {
+            assert_eq!(own(json!({"branch": branch})), refused(branch));
+        }
+        assert_eq!(
+            own(json!({"branch": "dev/Shell", "base": "dev/shell"})),
+            refused("dev/Shell")
+        );
+        for row in [
+            json!({"branch": "dev/shell", "base": "dev/shell"}),
+            json!({"branch": "-x"}),
+        ] {
+            assert_eq!(own(row).unwrap_err().0, 2);
+        }
+    }
+
+    #[test]
+    fn branch_owner_prefers_open_jobs() {
+        let row = |id: &str, project: &str, stage: &str, branch: &str| json!({"id": id, "project": project, "stage": stage, "branch": branch});
+        let mut filter = row("016-filter", "sample", "build", "dev/filter");
+        filter["base"] = json!("dev/shell");
+        let jobs = [
+            row("014-grid", "sample", "merged", "dev/grid"),
+            row("015-grid-rework", "sample", "build", "dev/grid"),
+            filter,
+            row("013-shell", "sample", "merged", "dev/shell"),
+            row("012-banner", "sample", "merged", "dev/banner"),
+            row("011-base", "sample", "merged", "staging"),
+            row("010-other", "other", "merged", "dev/other"),
+            json!({"id": "009-plain", "project": "plain", "stage": "merged"}),
+            row("008-open", "plain", "build", "dev/open"),
+        ];
+        let owner = |name: &str| branch_owner(&jobs, "sample", "staging", name);
+        for (name, id) in [
+            ("dev/grid", Some("015-grid-rework")),
+            ("dev/filter", Some("016-filter")),
+            ("dev/banner", Some("012-banner")),
+            ("factory/999-gone", Some("999-gone")),
+            ("staging", None),
+            ("main", None),
+            ("dev/shell", None),
+            ("dev/other", None),
+            ("feature/x", None),
+        ] {
+            assert_eq!(owner(name).as_deref(), id, "{name}");
+        }
+        assert!(branch_patterns(&jobs, "sample").is_empty());
+        assert_eq!(branch_patterns(&jobs, "plain"), ["refs/heads/factory/*"]);
     }
 
     #[test]

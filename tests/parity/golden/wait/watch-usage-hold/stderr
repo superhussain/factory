@@ -1,1 +1,1 @@
-bad artifact '--hold'. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]
+bad artifact '--hold'. Names: spec, build, decision (each reads its .md file), spec.md, spec-evidence.md, build.md, decision.md, pre-review.md, walkthrough.html, build.walkthrough.html, spec.html, build.html, decision.html, round-<N>/review-<security|ux|ui|code>.md or .html. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]
