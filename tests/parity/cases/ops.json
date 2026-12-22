@@ -237,6 +237,96 @@
       "exit": 0
     },
     {
+      "id": "ops/orphans-board-branch",
+      "argv": ["--home", "{home}", "orphans"],
+      "home": "ops-orphans",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "home/checkout", "ls-remote", "--heads", "origin"],
+            "code": 0,
+            "stdout": "0000000000000000000000000000000000000000\trefs/heads/dev/PLAN-1234-delivery-grid\n0000000000000000000000000000000000000000\trefs/heads/dev/PLAN-1200-delivery-shell\n0000000000000000000000000000000000000000\trefs/heads/dev/PLAN-1235-delivery-filter\n0000000000000000000000000000000000000000\trefs/heads/factory/2031-stale-banner\n0000000000000000000000000000000000000000\trefs/heads/main\n0000000000000000000000000000000000000000\trefs/heads/master\n0000000000000000000000000000000000000000\trefs/heads/feature/not-factory\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "home/checkout",
+              "ls-remote",
+              "--heads",
+              "origin",
+              "refs/heads/factory/*"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "gh": [
+          {
+            "argv": [
+              "pr",
+              "list",
+              "-R",
+              "example/factory",
+              "--state",
+              "open",
+              "--json",
+              "number,headRefName,url",
+              "--limit",
+              "500"
+            ],
+            "code": 0,
+            "stdout": "[{\"number\":7,\"headRefName\":\"dev/PLAN-1234-delivery-grid\",\"url\":\"https://github.com/example/factory/pull/7\"},{\"number\":8,\"headRefName\":\"dev/PLAN-1235-delivery-filter\",\"url\":\"https://github.com/example/factory/pull/8\"},{\"number\":9,\"headRefName\":\"feature/not-factory\",\"url\":\"https://github.com/example/factory/pull/9\"}]",
+            "stderr": ""
+          }
+        ],
+        "paseo": [
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[]",
+            "stderr": ""
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "2060-old-grid",
+                "project": "factory",
+                "stage": "merged",
+                "branch": "dev/PLAN-1234-delivery-grid"
+              },
+              {
+                "id": "2061-shell",
+                "project": "factory",
+                "stage": "merged",
+                "branch": "dev/PLAN-1200-delivery-shell"
+              },
+              {
+                "id": "2062-filter",
+                "project": "factory",
+                "stage": "build",
+                "branch": "dev/PLAN-1235-delivery-filter",
+                "base": "dev/PLAN-1200-delivery-shell"
+              },
+              {
+                "id": "2031-stale-banner",
+                "project": "factory",
+                "stage": "merged"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
       "id": "ops/orphans-skips",
       "argv": ["--home", "{home}", "orphans"],
       "home": "ops-orphans",

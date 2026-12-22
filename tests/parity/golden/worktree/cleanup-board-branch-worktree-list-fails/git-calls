@@ -1,0 +1,4 @@
+{"argv": ["-C", "checkout", "worktree", "prune"]}
+{"argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/develop"]}
+{"argv": ["-C", "checkout", "for-each-ref", "--format=%(refname)", "refs/heads"]}
+{"argv": ["-C", "checkout", "worktree", "list", "--porcelain"]}

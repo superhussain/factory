@@ -27,9 +27,9 @@ mod unicode_printable;
 #[cfg(test)]
 static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// When the last test to take TEST_ENV_LOCK took it, and that test's libtest thread name.
+/// The libtest thread name of the last test to take TEST_ENV_LOCK, and when it took it.
 #[cfg(test)]
-static TEST_ENV_HOLDER: std::sync::Mutex<Option<(std::time::Instant, String)>> =
+static TEST_ENV_HOLDER: std::sync::Mutex<Option<(String, std::time::Instant)>> =
     std::sync::Mutex::new(None);
 
 /// Runs the test `module::name` again alone in a child test process. Returns true in that child,
@@ -115,54 +115,46 @@ pub(crate) fn assert_linear(
     );
 }
 
-/// Takes TEST_ENV_LOCK, or panics naming the test that has held it for 300 s.
+/// Takes TEST_ENV_LOCK, or panics naming its holder once one test has held it for 300 s of this
+/// wait. Each new holder restarts the 300 s, so a slow queue that still moves never times out.
 #[cfg(test)]
 pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
-    test_env_lock_within(std::time::Duration::from_secs(300))
+    test_env_lock_from(
+        std::time::Instant::now(),
+        std::time::Duration::from_secs(300),
+    )
 }
 
-/// Takes lock and stamps holder, or returns the holder's name once it has held lock longer than
-/// wait at `now`, or None before that. Keeps holder locked throughout, so a stamp always belongs
-/// to the current holder.
 #[cfg(test)]
-fn try_env_lock<'a>(
-    lock: &'a std::sync::Mutex<()>,
-    holder: &std::sync::Mutex<Option<(std::time::Instant, String)>>,
-    now: std::time::Instant,
-    wait: std::time::Duration,
-) -> Result<std::sync::MutexGuard<'a, ()>, Option<String>> {
-    use std::sync::TryLockError;
-    let mut holder = holder.lock().unwrap_or_else(|e| e.into_inner());
-    let guard = match lock.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::Poisoned(e)) => e.into_inner(),
-        Err(TryLockError::WouldBlock) => {
-            return Err(holder
-                .as_ref()
-                .filter(|(taken, _)| now.duration_since(*taken) > wait)
-                .map(|(_, name)| name.clone()));
-        }
-    };
-    let name = std::thread::current()
-        .name()
-        .unwrap_or("unnamed")
-        .to_string();
-    *holder = Some((now, name));
-    Ok(guard)
-}
-
-/// The wait counts one holder's time, so a long queue of short holders never fails.
-#[cfg(test)]
-pub(crate) fn test_env_lock_within(
+fn test_env_lock_from(
+    start: std::time::Instant,
     wait: std::time::Duration,
 ) -> std::sync::MutexGuard<'static, ()> {
+    use std::sync::TryLockError;
     loop {
-        let now = std::time::Instant::now();
-        match try_env_lock(&TEST_ENV_LOCK, &TEST_ENV_HOLDER, now, wait) {
-            Ok(guard) => return guard,
-            Err(Some(holder)) => panic!("TEST_ENV_LOCK still held after {wait:?} by {holder}"),
-            Err(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
-        }
+        let guard = match TEST_ENV_LOCK.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                let holder = TEST_ENV_HOLDER
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let (name, taken) = holder.unwrap_or(("unknown".to_string(), start));
+                if start.max(taken).elapsed() > wait {
+                    panic!("TEST_ENV_LOCK still held after {wait:?} by {name}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+        };
+        let name = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        *TEST_ENV_HOLDER.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((name, std::time::Instant::now()));
+        return guard;
     }
 }
 
@@ -194,14 +186,14 @@ pub(crate) fn path_without(
 mod tests {
     use super::*;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    #[test]
-    fn env_lock_wait_names_the_holder() {
+    /// A named thread that holds TEST_ENV_LOCK until the sender fires.
+    fn hold_env_lock(name: &str) -> (std::thread::JoinHandle<()>, mpsc::Sender<()>) {
         let (taken_tx, taken_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let holder = std::thread::Builder::new()
-            .name("holder-test".to_string())
+            .name(name.to_string())
             .spawn(move || {
                 let _guard = test_env_lock();
                 taken_tx.send(()).unwrap();
@@ -209,8 +201,16 @@ mod tests {
             })
             .unwrap();
         taken_rx.recv().unwrap();
-        let waited = std::panic::catch_unwind(|| test_env_lock_within(Duration::from_millis(200)));
-        release_tx.send(()).unwrap();
+        (holder, release_tx)
+    }
+
+    #[test]
+    fn env_lock_wait_names_the_holder() {
+        let (holder, release) = hold_env_lock("holder-test");
+        let waited = std::panic::catch_unwind(|| {
+            test_env_lock_from(Instant::now(), Duration::from_millis(200))
+        });
+        release.send(()).unwrap();
         holder.join().unwrap();
         let message = *waited.unwrap_err().downcast::<String>().unwrap();
         assert_eq!(
@@ -219,26 +219,26 @@ mod tests {
         );
     }
 
+    /// The wait began long before this holder took the lock, so only the holder's own time counts.
+    /// The bound is a minimum, so a slow host cannot fail it.
     #[test]
-    fn env_lock_wait_restarts_with_each_holder() {
-        let (lock, holder) = (std::sync::Mutex::new(()), std::sync::Mutex::new(None));
-        let wait = Duration::from_secs(300);
-        let start = std::time::Instant::now();
-        let at = |secs| start + Duration::from_secs(secs);
-        let me = std::thread::current().name().map(str::to_string);
-        let first = try_env_lock(&lock, &holder, at(0), wait).unwrap();
-        assert_eq!(
-            try_env_lock(&lock, &holder, at(300), wait).unwrap_err(),
-            None
-        );
-        assert_eq!(try_env_lock(&lock, &holder, at(301), wait).unwrap_err(), me);
-        drop(first);
-        let _second = try_env_lock(&lock, &holder, at(301), wait).unwrap();
-        assert_eq!(
-            try_env_lock(&lock, &holder, at(601), wait).unwrap_err(),
-            None
-        );
-        assert_eq!(try_env_lock(&lock, &holder, at(602), wait).unwrap_err(), me);
+    fn env_lock_wait_restarts_at_a_new_holder() {
+        let wait = Duration::from_millis(200);
+        let start = Instant::now();
+        std::thread::sleep(wait * 2);
+        let (holder, release) = hold_env_lock("second-holder");
+        let taken = TEST_ENV_HOLDER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .unwrap()
+            .1;
+        let waited = std::panic::catch_unwind(|| test_env_lock_from(start, wait));
+        let held = taken.elapsed();
+        release.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(waited.is_err());
+        assert!(held >= wait, "gave up {held:?} after the holder changed");
     }
 
     #[cfg(unix)]
