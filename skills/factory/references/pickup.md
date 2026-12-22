@@ -536,7 +536,9 @@ the job at `build` or `review`. Recover with `/factory rework`, or
   run `push` after writing.
 - When a file changed both here and in R2, `push`, `pull`, `sync`, and `hold` keep
   the local file, save R2's copy beside it as `<file>.remote`, and exit 6 naming
-  each file; `push` refuses it while the `.remote` waits. Diff the two. If every
+  each file; `push` refuses it while the `.remote` waits. A `.remote`
+  byte-identical to its local file has nothing to merge, so the next of these
+  commands deletes it. Diff the two. If every
   difference is text you wrote, or you never edited the file, run `"$RUNTIME"
   keep-remote "$SLUG/<id>" <file>` to save R2's copy, then delete the
   `.remote` or move it over the file you never edited, then push.
