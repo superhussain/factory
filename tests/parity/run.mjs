@@ -477,12 +477,22 @@ function signalCode(signal) {
   return -(osConstants.signals[signal] ?? 0);
 }
 
-// Wait up to 15 s for a stub call log to reach n lines, so a detached child's calls land before the snapshot.
-async function settleCalls(log, n) {
-  const deadline = Date.now() + 15_000;
+// Wait for a stub call log to reach n lines, so a detached child's calls land before the snapshot. Gives up 15 s
+// after the log last grew, so a slow child gets time and a stuck one still fails.
+export async function settleCalls(log, n) {
   const lines = () =>
     existsSync(log) ? readFileSync(log, "latin1").split("\n").filter(Boolean).length : 0;
-  while (lines() < n && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  let seen = 0;
+  let deadline = Date.now() + 15_000;
+  for (;;) {
+    const count = lines();
+    if (count > seen) {
+      seen = count;
+      deadline = Date.now() + 15_000;
+    }
+    if (count >= n || Date.now() >= deadline) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 function execute(command, args, env, cwd, stdin) {

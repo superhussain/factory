@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -27,6 +28,7 @@ import {
   runSide,
   runTags,
   selectCases,
+  settleCalls,
 } from "./run.mjs";
 import { paseoFixture } from "./paseo-daemon.mjs";
 import { launcher } from "./stub.mjs";
@@ -159,6 +161,26 @@ test("only a slow or killed failure may have timed out", () => {
   assert.equal(mayHaveTimedOut(lines, 10_000), true);
   assert.equal(mayHaveTimedOut([...lines.slice(0, 4), "-0", "+-9"], 1), true);
   assert.equal(mayHaveTimedOut([], 60_000), false);
+});
+
+test("settleCalls gives up 15 s after the last call, not the first", async (t) => {
+  const log = join(temp(t), "paseo.calls.jsonl");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const tick = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((r) => setImmediate(r));
+  };
+  let settled = false;
+  const wait = settleCalls(log, 3).then(() => (settled = true));
+  for (let i = 0; i < 2; i++) {
+    await tick(14_000);
+    appendFileSync(log, "{}\n");
+  }
+  await tick(14_000);
+  assert.equal(settled, false);
+  await tick(15_000);
+  assert.equal(settled, true);
+  await wait;
 });
 
 test("--case narrows an --ids run to the named cases", { skip: windows }, (t) => {
