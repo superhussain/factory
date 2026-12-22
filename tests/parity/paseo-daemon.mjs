@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 
 // A Paseo daemon that answers one client socket: hello, then fetch_workspace_request.
 // `reply` is the fetch_workspace_response payload, or {"rpc_error": text}. `reply.hosts` maps the
-// server ids it routes to, each to one agent or null.
+// server ids it routes to, each to one agent or null. Like Paseo, a routed host hides the agent, with no
+// error, from a hello that lacks either capability.
 export async function paseoFixture(reply) {
   const sockets = new Set();
   const server = createServer();
@@ -25,6 +26,7 @@ export async function paseoFixture(reply) {
     };
     const features = { workspaceLabels: true, ...(reply.hosts && { connectedHosts: true }) };
     let host;
+    let shown = false;
     const routed = (type, payload) =>
       send("hosts.route.frame", {
         subscriptionId: "route-1",
@@ -32,10 +34,15 @@ export async function paseoFixture(reply) {
         data: JSON.stringify({ type: "session", message: { type, payload } }),
       });
     const inner = (frame) => {
-      if (frame.type === "hello") return routed("status", { status: "server_info" });
+      if (frame.type === "hello") {
+        const { all_providers, projectless_workspaces } = frame.capabilities ?? {};
+        shown = all_providers === true && projectless_workspaces === true;
+        return routed("status", { status: "server_info" });
+      }
       const { type, requestId } = frame.message;
       if (type !== "fetch_agent_request") return socket.destroy();
-      return routed("fetch_agent_response", { requestId, agent: reply.hosts[host], error: null });
+      const agent = shown ? reply.hosts[host] : null;
+      return routed("fetch_agent_response", { requestId, agent, error: null });
     };
     const answer = (frame) => {
       if (frame.type === "hello") return send("status", { status: "server_info", features });

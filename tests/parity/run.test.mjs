@@ -447,11 +447,11 @@ test("the Paseo fixture routes to a connected host", async () => {
   };
   await answer(hello);
   assert.equal((await open("srv_far")).payload.routeId, "route-1");
+  const fetch = session({ type: "fetch_agent_request", requestId: "agent", agentId: "agent-1" });
   assert.equal((await frame(hello)).payload.status, "server_info");
-  const fetched = await frame(
-    session({ type: "fetch_agent_request", requestId: "agent", agentId: "agent-1" }),
-  );
-  assert.equal(fetched.payload.agent.status, "idle");
+  assert.equal((await frame(fetch)).payload.agent, null);
+  await frame({ ...hello, capabilities: { all_providers: true, projectless_workspaces: true } });
+  assert.equal((await frame(fetch)).payload.agent.status, "idle");
   assert.equal((await open("srv_nope")).payload.code, "host_unknown");
   ws.close();
   await paseo.close();

@@ -267,7 +267,12 @@ fn ask_agent(listen: &str, server: &str, agent: &str, limit: Duration) -> Res<Op
                 }
                 Some("hosts.route.open.response") if payload["requestId"] == "route" => {
                     route = payload["routeId"].clone();
-                    daemon.send(&framed(&route, &hello(&client)))?;
+                    // Without these, Paseo answers as if it had no agent whose provider it does not
+                    // name itself, or whose workspace has no project.
+                    let mut hello = hello(&client);
+                    hello["capabilities"] =
+                        json!({"all_providers": true, "projectless_workspaces": true});
+                    daemon.send(&framed(&route, &hello))?;
                 }
                 Some("hosts.route.closed") if payload["subscriptionId"] == route => {
                     return Err(CLOSED.into());
@@ -359,11 +364,13 @@ mod tests {
         assert_eq!(routed(Some("srv_b"), Some("srv_a")), Some("srv_b"));
     }
 
-    /// A daemon that plays one routed read of agent; refuse is the route's rpc_error code.
+    /// A daemon that plays one routed read of agent; refuse is the route's rpc_error code. Like
+    /// Paseo, it hides agent from a routed hello without both capabilities.
     fn routing_daemon(connected: bool, refuse: Option<&'static str>, agent: Value) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let listen = listener.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
+            let mut shown = false;
             let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
             let outer = |kind: &str, payload: Value| {
                 let frame =
@@ -396,9 +403,22 @@ mod tests {
                     json!({"requestId": "agent", "agent": agent, "error": null}),
                 ),
             ];
-            for (at, reply) in replies.into_iter().enumerate() {
-                if ws.read().is_err() {
+            for (at, mut reply) in replies.into_iter().enumerate() {
+                let Ok(sent) = ws.read() else {
                     return;
+                };
+                if at == 2 {
+                    let sent: Value = serde_json::from_str(sent.to_text().unwrap()).unwrap();
+                    let hello = sent["message"]["data"].as_str().unwrap();
+                    let hello: Value = serde_json::from_str(hello).unwrap();
+                    shown = hello["capabilities"]
+                        == json!({"all_providers": true, "projectless_workspaces": true});
+                }
+                if at == 3 && !shown {
+                    reply = inner(
+                        "fetch_agent_response",
+                        json!({"requestId": "agent", "agent": null, "error": null}),
+                    );
                 }
                 if at == 1 {
                     let _ = ws.send(outer("agent_stream", json!({"agentId": "agent-2"})));
