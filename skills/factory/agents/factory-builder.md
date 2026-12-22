@@ -123,7 +123,11 @@ surrounding code, so judge it on the code. A finding
 whose fix needs a design decision that neither the spec nor the finding makes counts
 as blocked, as above. When the orchestrator resumes you with `pre-review.md` instead,
 fix each check it marks failed, reading the full log at its `Logs:` path, then verify
-and commit as below.
+and commit as below. A failed `screenshots` check means build.md lacks a saved after
+shot. Capture the shots it names and add them under `## Screenshots`. Take a missing
+before shot from a detached worktree of the base branch. When the view looks the same,
+save the unchanged pair. This fix needs no code commit. When you cannot capture, end
+the run with `BLOCKED-ENV:`.
 
 **Steering notes.** Your prompt may carry notes a person added to this running job on
 the dashboard, each in an operator-preferences envelope with a `steer:` source. Add a
