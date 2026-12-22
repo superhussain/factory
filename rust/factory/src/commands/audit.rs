@@ -139,7 +139,7 @@ static AUDIT_DATA_C: Pattern = Pattern::new(
 );
 /// Something in the call that may run its quoted text without a `-c` of its own.
 static AUDIT_MAY_RUN: Pattern = Pattern::new(
-    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\|[ \t]*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
+    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\|&?[ \t]*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
     Flags::NONE,
 );
 /// Double-quoted text that runs a command, which the quote readers cannot pair up when it holds quotes.
@@ -4257,6 +4257,7 @@ mod tests {
             "trap '@' EXIT",
             "echo '@' | sh",
             "echo '@' | $SHELL",
+            "echo '@' |& $SHELL",
             "echo '@' | at now",
             "echo '@' > s; . ./s",
             "echo '@' > s; chmod +x s; ./s",
