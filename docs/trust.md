@@ -69,6 +69,10 @@ gives `PRE-REVIEW: NONE` and reviewers work as before. The board's `base` field
 (`job_base`) moves the diff budget, the visible-file diff, grounding, and the
 base branch and `Branch diff:` command in prompts, so it decides which commits
 reviewers read. Checks and the `protected` list always use the project file's base.
+`pr-merge` and `pr-queue` exit 4 when the PR targets another branch than that `base`,
+so neither command merges a review of a smaller diff. Babysit's bare `gh pr merge`,
+used when the repo has no merge queue, skips this check. The two commands read the row
+at merge time, so clearing `base` without a new review is not caught.
 
 Every base read names `refs/remotes/origin/<base>` in full, so a tag or branch
 called `origin/<base>` cannot stand in for it. Those reads run git with
