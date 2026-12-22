@@ -1,1 +1,1 @@
-branch main on the board is a base branch; nothing was removed
+branch main on the board is a base branch; nothing was removed; set the job's own branch on the board, then run factory cleanup for it
