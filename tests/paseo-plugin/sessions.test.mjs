@@ -9,6 +9,9 @@ const ROW = (id, server, agent) => ({ id, project: "sample", title: "", server, 
 const HOSTS = [
   { serverId: "host-1", label: "Host One", status: "online" },
   { serverId: "host-2", label: "Host Two", status: "offline" },
+  { serverId: "host-3", label: "Host Three", status: "connecting" },
+  { serverId: "host-4", label: "Host Four", status: "error" },
+  { serverId: "host-5", label: "Host Five", status: "idle" },
 ];
 
 test("sessions default to none and reject a bad agent id", () => {
@@ -39,6 +42,33 @@ test("openableSessions marks rows on an offline host", () => {
     [true, false],
   );
   assert.equal(sessionDetail(rows[1]), "415-sample-offline on Host Two (offline)");
+});
+
+test("openableSessions labels each host state", () => {
+  const rows = openableSessions(
+    ["host-1", "host-2", "host-3", "host-4", "host-5"].map((h) => ROW("1-" + h, h, "agt-1")),
+    HOSTS,
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.state, r.online]),
+    [
+      ["online", true],
+      ["offline", false],
+      ["connecting", false],
+      ["error", false],
+      ["offline", false],
+    ],
+  );
+  assert.deepEqual(
+    rows.map((r) => sessionDetail(r)),
+    [
+      "1-host-1 on Host One",
+      "1-host-2 on Host Two (offline)",
+      "1-host-3 on Host Three (connecting)",
+      "1-host-4 on Host Four (unreachable)",
+      "1-host-5 on Host Five (offline)",
+    ],
+  );
 });
 
 test("the inbox store keeps the latest sessions", () => {

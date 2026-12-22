@@ -63,6 +63,20 @@ const SESSIONS = [
     server: "host-2",
     agent: "agt-415",
   },
+  {
+    id: "416-sample-connecting",
+    project: "sample",
+    title: "Sample connecting",
+    server: "host-3",
+    agent: "agt-416",
+  },
+  {
+    id: "417-sample-error",
+    project: "sample",
+    title: "Sample error",
+    server: "host-4",
+    agent: "agt-417",
+  },
 ];
 
 const Screen = dashboardScreen(
