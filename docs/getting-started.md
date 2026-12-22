@@ -104,6 +104,7 @@ The second route is New idea on the board, then `/factory idea <id>` or automati
 | Open the board inside Paseo | `paseo plugin install <checkout>/paseo-plugin`, then Paseo Settings, Plugins, Factory, then, for Paseo web only, `embed_origins` and an `up` rerun | [integrations.md](integrations.md#paseo-plugin) |
 | Make a job wait for another job or a time | `Depends on:` backlog lines, `depends-on` refs, `not_before` | [autonomy.md](autonomy.md#waiting-on-other-jobs) |
 | Wait for a PR, a commit or a Paseo agent outside a job | `factory wait --pr <url>`, `--commit <url>` or `--agent <id>` | `factory` usage text |
+| Wait inside a job for disk space, a service or another condition | `factory wait <project-slug>/<job-id> --until '<command>'` | `factory` usage text |
 | Let agents manage the instance, such as Access settings or an `up` rerun | `CLOUDFLARE_API_TOKEN` in the factory home `.env` | [cloudflare.md](cloudflare.md#device-token) |
 | Upgrade later | `factory catch-up` on each host | [upgrade.md](upgrade.md) |
 
