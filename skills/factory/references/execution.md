@@ -247,14 +247,14 @@ targets another branch than the one reviewers diffed against. Nothing merged. Ev
 reviewer must read the whole diff in a new round N+1, which counts in the current cycle.
 At the round cap, leave `base` set, patch `automerge` false, and move the job to
 `needs-human` instead, with the note `board base mismatch: PR #<n> targets <branch>, reviewed against <base>`,
-its values taken from the stderr line, and `needs` `run /factory rework
-<id> <note> and leave base set: the next merge attempt then starts a full review`.
+its values taken from the stderr line, and `needs` `a rework clears base and
+starts a full review: run /factory rework <id> read the whole diff`.
 Below the cap, create `round-<N+1>/`, then in one patch set `base` null, `automerge`
 false, `stage` `review`, `round` N+1 and `note` `base cleared: reviewing again`, and
 append the all-`pending` entry to `rounds`.
 Then run `pre-review` again as loop step 4 says, since its diff budget used the old base.
-Run the rest of loop step 4 for that round without `review-plan` or `carry`, and spawn
-all four reviewers: both compare heads, and the head did not move when the diff grew.
+Run the rest of loop step 4 for that round in full. `review-plan` reads the whole diff
+against the new base, and `carry` refuses each verdict planned against the old one.
 Continue from loop step 5, with a fresh approver. Merge only after a new APPROVE.
 A failing check or a merge conflict goes back
 to the builder as a rework with the log. A second failure moves the job to
@@ -270,3 +270,21 @@ such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses 
 agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
 The `tail -n 3` rule in `SKILL.md` does not apply to `wait --pr` and `wait --commit`. Read
 their whole output, which has one line per check that did not pass.
+
+## Waiting on a condition
+
+Wait for a condition no other wait covers, such as free disk space, a service or a test
+slot, with `"$RUNTIME" wait "$SLUG/<id>" --until '<command>'`, using the Bash tool's
+`run_in_background` and its timeout at 7200000 ms. It runs the command with `sh -c` every
+30 seconds, holds the claim first and every 600 seconds, and ends once the command exits 0.
+Never write a loop of `sleep` and `hold`.
+
+- Run the command once by itself first. A typo fails like a condition that is not met yet,
+  so the wait lasts until its timeout.
+- Give it a command that only reads and ends within 30 seconds. A longer run is stopped and
+  counts as a failure.
+- Never use it to run a command that was denied.
+- Read the whole output, not `tail -n 3`. It has the last 10 lines of the last run, then
+  `status: check <target> exit=0` or `status: timeout <target> exit=<code>`. Exit 3 means a
+  timeout, and 6 means another session holds the job. Any other exit has no `status:` line
+  and shows the error, such as a failed hold. Fix that, then run the wait again.

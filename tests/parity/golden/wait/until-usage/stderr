@@ -1,0 +1,1 @@
+--until does not take '--hold'; it always holds first. usage: wait <project-slug>/<job-id> --until <command> [--timeout S]
