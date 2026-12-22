@@ -5,7 +5,8 @@
 // --case narrows the run to matching cases, inside the --ids cases when both are given.
 //
 // Each case runs in its own temp root with its own home, stub folder and HTTP port, so cases run in a pool of
-// worker threads. The slow cases start first, and results print in case order. --shard K/N keeps every Nth case
+// worker processes. The slow cases start first, and results print in case order. A case that may have failed on a
+// time limit prints RETRY and runs once more, alone, after the others. --shard K/N keeps every Nth case
 // starting at the Kth, for a CI matrix. --record writes each selected case's normalized output to tests/parity/golden/<case-id>/ instead of
 // comparing it.
 //
@@ -745,6 +746,16 @@ export function feedOrder(cases) {
   return [...slow, ...Array.from(cases.keys()).filter((i) => !slow.includes(i))];
 }
 
+// The shortest time limit a case can lose to is the binary's 10 s wait on the Paseo socket.
+const SLOW_FAILURE_MS = 10_000;
+// More slow failures than this are a real hang, not load, so the rest fail at once.
+const MAX_RETRIES = 20;
+
+// Whether a case's failure lines may come from a time limit: it ran long, or SIGKILL ended it.
+export function mayHaveTimedOut(lines, ms) {
+  return lines.length > 0 && (ms >= SLOW_FAILURE_MS || lines.at(-1) === "+-9");
+}
+
 function usage(message) {
   console.error(message);
   return 2;
@@ -798,51 +809,63 @@ async function main(argv) {
   // Worker processes, each running one case at a time, so the harness's own file work overlaps too.
   // Processes, not threads: a thread's half-written copy of the binary can be open in another
   // thread's forked child, and exec then fails with ETXTBSY.
-  const results = Array.from({ length: cases.length });
-  let printed = 0;
-  let failed = 0;
-  let next = 0;
-  const order = feedOrder(cases);
-  const flush = () => {
-    while (printed < cases.length && results[printed] !== undefined) {
-      const lines = results[printed];
-      console.log(lines.length ? lines.join("\n") : `PASS ${cases[printed].id}`);
-      if (lines.length) failed += 1;
-      printed += 1;
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(jobs, cases.length) }, () => {
-      const worker = fork(fileURLToPath(import.meta.url), [
-        "--worker",
-        JSON.stringify({ command, record: args.record }),
-      ]);
-      return new Promise((done, fail) => {
-        const feed = () => {
-          if (next >= cases.length) {
-            worker.disconnect();
-            return done();
-          }
-          const i = order[next++];
-          worker.send([i, cases[i].id]);
-        };
-        worker.on("message", ([i, lines]) => {
-          results[i] = lines;
-          flush();
+  const runPool = (order, size, finish) => {
+    let next = 0;
+    let finished = 0;
+    return Promise.all(
+      Array.from({ length: Math.min(size, order.length) }, () => {
+        const worker = fork(fileURLToPath(import.meta.url), [
+          "--worker",
+          JSON.stringify({ command, record: args.record }),
+        ]);
+        return new Promise((done, fail) => {
+          const feed = () => {
+            if (next >= order.length) {
+              worker.disconnect();
+              return done();
+            }
+            const i = order[next++];
+            worker.send([i, cases[i].id]);
+          };
+          worker.on("message", ([i, lines, ms]) => {
+            finished += 1;
+            finish(i, lines, ms);
+            feed();
+          });
+          worker.on("error", fail);
+          worker.on("exit", (code) => {
+            if (finished < order.length) fail(new Error(`parity: a worker exited ${code}`));
+          });
           feed();
         });
-        worker.on("error", fail);
-        worker.on("exit", (code) => {
-          if (next < cases.length || results.includes(undefined))
-            fail(new Error(`parity: a worker exited ${code}`));
-        });
-        feed();
-      });
-    }),
-  );
-  flush();
+      }),
+    );
+  };
+  const results = Array.from({ length: cases.length });
+  const retries = [];
+  let printed = 0;
+  let failed = 0;
+  await runPool(feedOrder(cases), jobs, (i, lines, ms) => {
+    if (!args.record && retries.length < MAX_RETRIES && mayHaveTimedOut(lines, ms)) {
+      retries.push(i);
+      const first = lines[0].replace("FAIL", "RETRY");
+      lines = [`${first} after ${Math.round(ms / 1000)} s`, ...lines.slice(1)];
+    }
+    results[i] = lines;
+    while (printed < cases.length && results[printed] !== undefined) {
+      const out = results[printed];
+      console.log(out.length ? out.join("\n") : `PASS ${cases[printed].id}`);
+      if (out[0]?.startsWith("FAIL")) failed += 1;
+      printed += 1;
+    }
+  });
+  await runPool(retries, 1, (i, lines) => {
+    console.log(lines.length ? lines.join("\n") : `PASS ${cases[i].id} (retried)`);
+    if (lines.length) failed += 1;
+  });
+  const retried = retries.length ? `, ${retries.length} retried` : "";
   console.log(
-    `parity: ${cases.length - failed} ${args.record ? "recorded" : "passed"}, ${failed} failed`,
+    `parity: ${cases.length - failed} ${args.record ? "recorded" : "passed"}, ${failed} failed${retried}`,
   );
   return failed ? 1 : 0;
 }
@@ -852,7 +875,9 @@ if (process.argv[2] === "--worker") {
   const { command, record } = JSON.parse(process.argv[3]);
   const cases = new Map(loadCases().map((c) => [c.id, c]));
   process.on("message", async ([i, id]) => {
-    process.send([i, await runCase(cases.get(id), command, record)]);
+    const start = performance.now();
+    const lines = await runCase(cases.get(id), command, record);
+    process.send([i, lines, performance.now() - start]);
   });
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));

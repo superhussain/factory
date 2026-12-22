@@ -20,6 +20,7 @@ import {
   feedOrder,
   httpFixture,
   loadCases,
+  mayHaveTimedOut,
   readIds,
   requestLines,
   runCase,
@@ -143,6 +144,21 @@ test("a case killed twice fails, and at most 20 cases run again", { skip: window
   assert.ok(n > 20);
   const many = run(["--bin", always, "--case", "arity/*"])[1];
   assert.equal(many.trimEnd().split("\n").at(-1), `parity: 0 passed, ${n} failed, 20 retried`);
+});
+
+test("only a slow or killed failure may have timed out", () => {
+  const lines = [
+    "FAIL main/x: stdout differs",
+    "--- golden",
+    "+++ bin",
+    "@@ line 1 @@",
+    "-a",
+    "+b",
+  ];
+  assert.equal(mayHaveTimedOut(lines, 9_999), false);
+  assert.equal(mayHaveTimedOut(lines, 10_000), true);
+  assert.equal(mayHaveTimedOut([...lines.slice(0, 4), "-0", "+-9"], 1), true);
+  assert.equal(mayHaveTimedOut([], 60_000), false);
 });
 
 test("--case narrows an --ids run to the named cases", { skip: windows }, (t) => {
