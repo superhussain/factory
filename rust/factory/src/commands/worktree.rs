@@ -1226,6 +1226,27 @@ fn merged_head_error(
     }
 }
 
+/// Why a board branch stays when git resolves it but lists no ref with exactly that name. On a case-insensitive disk
+/// Develop resolves to develop, and git's checked-out checks miss it. None for the default factory/<id>.
+fn inexact_branch_error(repo: &str, wt: &Path, branch: &str) -> Option<String> {
+    let id = wt.file_name().unwrap_or_default().to_string_lossy();
+    if branch.strip_prefix("factory/") == Some(&*id) {
+        return None;
+    }
+    let args = ["for-each-ref", "--format=%(refname)", "refs/heads"];
+    match git_out(repo, &args, Some(git_timeout())) {
+        Err(e) => Some(e),
+        Ok(refs)
+            if refs
+                .lines()
+                .any(|r| r.strip_prefix("refs/heads/") == Some(branch)) =>
+        {
+            None
+        }
+        Ok(_) => Some("kept because no local branch has exactly this name".to_string()),
+    }
+}
+
 /// `cleanup_job` once `stop_pids` gave alive.
 fn cleanup_after_stop(
     repo: &str,
@@ -1272,6 +1293,9 @@ fn cleanup_after_stop(
         );
         let mut error = if code.is_none() { Some(err) } else { None };
         if code == Some(0) {
+            error = inexact_branch_error(repo, wt, branch);
+        }
+        if code == Some(0) && error.is_none() {
             error = match run_git(
                 repo,
                 &["merge-base", "--is-ancestor", &r, "HEAD"],

@@ -7779,7 +7779,11 @@ mod close_cleanup_test {
     #[test]
     fn test_cleanup_refuses_a_base_branch_once() {
         let (fx, wt, _) = setup();
-        fx.jobs(json!([with(closed(json!({})), json!({"branch": "main"}))]));
+        let no_worktree = json!({"id": "043-sample-import", "branch": "main"});
+        fx.jobs(json!([
+            with(closed(json!({})), json!({"branch": "main"})),
+            with(closed(json!({})), no_worktree),
+        ]));
         let reason = "branch main on the board is a base branch; nothing was removed";
         assert_eq!(
             fx.pickup(&[]),
@@ -7792,6 +7796,9 @@ mod close_cleanup_test {
         assert!(wt.exists());
         assert!(branch_exists(&fx));
         assert_eq!(left(&fx), json!([reason]));
+        assert!(fx.job("043-sample-import")["close"]
+            .get("cleanup")
+            .is_none());
         fx.clear_calls();
         fx.assert_silent(fx.pickup(&[]));
         assert!(wt.exists());
