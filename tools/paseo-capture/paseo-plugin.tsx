@@ -14,6 +14,8 @@ export const useWorkspaces = () => [
 export const useHosts = () => [
   { serverId: "host-1", label: "host-1", status: "online" },
   { serverId: "host-2", label: "host-2", status: "offline" },
+  { serverId: "host-3", label: "host-3", status: "connecting" },
+  { serverId: "host-4", label: "host-4", status: "error" },
 ];
 
 export const openExternalUrl = async () => {};

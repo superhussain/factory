@@ -7,7 +7,21 @@ export type JobSession = {
   server: string;
   agent: string;
 };
-export type SessionRow = JobSession & { host: string; online: boolean };
+export type SessionRow = JobSession & { host: string; online: boolean; state: HostState };
+
+export type HostState = "online" | "connecting" | "error" | "offline";
+
+// Paseo 0.22.x host status: "idle" | "connecting" | "online" | "offline" | "error".
+function hostState(status: string): HostState {
+  return status === "online" || status === "connecting" || status === "error" ? status : "offline";
+}
+
+const STATE_NOTE: Record<HostState, string> = {
+  online: "",
+  connecting: " (connecting)",
+  error: " (unreachable)",
+  offline: " (offline)",
+};
 
 export const SESSIONS_TITLE = "Job sessions";
 export const OPEN_SESSION = "Open session";
@@ -20,12 +34,14 @@ export function openableSessions(
 ): SessionRow[] {
   return sessions.flatMap((session) => {
     const host = hosts.find((h) => h.serverId === session.server);
-    return host ? [{ ...session, host: host.label, online: host.status === "online" }] : [];
+    if (!host) return [];
+    const state = hostState(host.status);
+    return [{ ...session, host: host.label, online: state === "online", state }];
   });
 }
 
 export function sessionDetail(row: SessionRow): string {
-  return (row.title || row.id) + " on " + row.host + (row.online ? "" : " (offline)");
+  return (row.title || row.id) + " on " + row.host + STATE_NOTE[row.state];
 }
 
 export function sessionLabel(id: string): string {
