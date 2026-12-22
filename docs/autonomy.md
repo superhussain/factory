@@ -749,7 +749,7 @@ Loop step 5 runs `factory repeats <slug>/<job-id> <round>` below the round cap a
 
 ## Diff budget
 
-`factory pre-review` compares the size the spec's Tasks `- Files:` lines imply with the branch's diff against `origin/<base>`. It writes a `Budget:` line after `Head:` and a `budget` object in its JSON line. When the branch is over, `pre-review.md` gets a `## Diff budget` section the code reviewer must judge. The budget only warns: it never changes the exit code or the stage.
+`factory pre-review` compares the size the spec's Tasks `- Files:` lines imply with the branch's diff against `origin/<base>`. `<base>` is the board row's `base` when set, else the project base (`job_base`). It writes a `Budget:` line after `Head:` and a `budget` object in its JSON line. When the branch is over, `pre-review.md` gets a `## Diff budget` section the code reviewer must judge. The budget only warns: it never changes the exit code or the stage.
 
 | Measure | Rule |
 | --- | --- |
@@ -762,7 +762,7 @@ Loop step 5 runs `factory repeats <slug>/<job-id> <round>` below the round cap a
 - The result is `over` when files exceed the file limit or lines exceed the line limit, otherwise `within`.
 - A token with `*` is an `fnmatch` glob, and a token ending in `/` covers everything under it. Absolute paths and `..` never count.
 - Binary files count 0 lines. The section lists up to 20 changed paths no token covers.
-- A stacked rider measures from the merge base with its lead's local branch `factory/<lead>`, so the lead's commits do not count. Without that branch the budget is `none`.
+- A stacked rider measures from the merge base with its lead's local branch, the lead row's `branch` or `factory/<lead>`, so the lead's commits do not count. Without that branch the budget is `none`.
 
 | Case | Budget |
 | --- | --- |

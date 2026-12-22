@@ -31,6 +31,7 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "project": "the project slug",
   "title": "Rate limiting on the sync API",
   "branch": "factory/003-rate-limiting",
+  "base": "optional branch the PR targets, when it is not the project base",
   "stage": "idea | spec | build | review | approve | needs-human | pr-open | merged | closed",
   "idea": "the feature as typed, set only on dashboard-added jobs",
   "goal": "the spec Goal paragraph, at most 300 characters; set and cleared only by factory push",
@@ -71,6 +72,8 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "done": "2026-10-15T12:30:00Z"
 }
 ```
+
+`branch` is the job's git branch. `factory start` sets `factory/<id>`; patch it when the project uses another format. `base` is set only when the PR targets a branch other than the project base. `build-landed`, `prompt`, `pre-review`, `review-plan` and `grounding` read both. An unsafe name exits 2.
 
 `pr` is set once the PR is open and kept when the job moves to `merged` or `closed`. The
 dashboard links only exact `https://github.com/<repo>/pull/<n>` URLs for the
