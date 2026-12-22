@@ -1,0 +1,7 @@
+{
+  "removed": [
+    "branch dev/PLAN-1234-delivery-grid",
+    "prompts {home}/prompts/sample/001-test"
+  ],
+  "left": []
+}

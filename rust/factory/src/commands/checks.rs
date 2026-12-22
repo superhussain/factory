@@ -10,7 +10,9 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
-use crate::shared::board::{dump_board, escalated, load_board, patch_job, read_board};
+use crate::shared::board::{
+    dump_board, escalated, job_base, job_branch, load_board, patch_job, read_board,
+};
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{PROJECT_SLUG, SLUG};
 use crate::shared::exit::{exit, fail, Res};
@@ -244,8 +246,18 @@ pub(crate) fn sibling_repo(home: &Path, repo: &str) -> bool {
 /// another project's repo with the same owner, or, when read_only is true, in its archive repo or
 /// any repo with the project repo's owner.
 pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, read_only: bool) -> Res<String> {
-    let data = read_board(home)?;
-    let pr = match find_job(&data, job_id).and_then(|j| j.get("pr")) {
+    pr_on_board(&read_board(home)?, home, slug, job_id, read_only)
+}
+
+/// board_pr on a board already read.
+fn pr_on_board(
+    data: &Value,
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    read_only: bool,
+) -> Res<String> {
+    let pr = match find_job(data, job_id).and_then(|j| j.get("pr")) {
         Some(Value::String(pr)) if !pr.is_empty() => pr.clone(),
         _ => return Err(fail(format!("{job_id} has no pr on the board"), 4)),
     };
@@ -1676,6 +1688,17 @@ fn unchecked_detail(number: &str, head: &str, checked: Option<&str>) -> String {
     }
 }
 
+/// Exit 4 when the PR targets a branch other than the board base that review prompts diff against.
+fn check_board_base(number: &str, target: &str, board_base: &str) -> Res<()> {
+    if target == board_base {
+        return Ok(());
+    }
+    Err(fail(
+        format!("PR #{number} targets {target}, but the board base is {board_base}, so reviewers may have missed commits: clear base on the board and review again. Nothing merges."),
+        4,
+    ))
+}
+
 /// One enqueuePullRequest call: Ok holds `position N` (or nothing), Err why the call did not queue the PR.
 fn enqueue_once(h: &mut dyn Host, id: &str, sha_arg: &str) -> Result<String, String> {
     let Some(GhOut {
@@ -1745,6 +1768,7 @@ fn pr_queue_run(
     h: &mut dyn Host,
     pr: &str,
     base: &str,
+    board_base: &str,
     number: &str,
     expect: Option<&str>,
     out: &mut dyn Write,
@@ -1777,6 +1801,7 @@ fn pr_queue_run(
             4,
         ));
     }
+    check_board_base(number, base, board_base)?;
     let parts: Vec<&str> = pr.split('/').collect();
     let path = format!("repos/{}/{}/pulls/{number}/merge-async", parts[3], parts[4]);
     let done = |out: &mut dyn Write, status: &str, detail: String, code: i32| {
@@ -1875,12 +1900,22 @@ fn pr_queue_run(
 
 pub fn pr_queue_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
-    let pr = board_pr(&home, &slug, &job_id, false)?;
+    let data = read_board(&home)?;
+    let pr = pr_on_board(&data, &home, &slug, &job_id, false)?;
     let meta = project_meta(&home, &slug)?;
     let mut host = System::new();
     let base = pr_base(&mut host, &meta, &pr)?;
+    let board_base = job_base(&data, &job_id, &base)?;
     let number = pr.split('/').nth(6).unwrap();
-    pr_queue_run(&mut host, &pr, &base, number, None, &mut io::stdout())
+    pr_queue_run(
+        &mut host,
+        &pr,
+        &base,
+        &board_base,
+        number,
+        None,
+        &mut io::stdout(),
+    )
 }
 
 /// Read the PR's mergeability, again while GitHub still computes it, then merge pinned to the head checks
@@ -1889,6 +1924,7 @@ fn pr_merge_run(
     h: &mut dyn Host,
     pr: &str,
     base: &str,
+    board_base: &str,
     checked: Option<&str>,
     out: &mut dyn Write,
 ) -> Res<()> {
@@ -1955,6 +1991,7 @@ fn pr_merge_run(
             4,
         ));
     }
+    check_board_base(number, &target, board_base)?;
     let done = |out: &mut dyn Write, status: &str, detail: String, code: i32| {
         pr_status(out, number, status, detail, code)
     };
@@ -1974,7 +2011,7 @@ fn pr_merge_run(
         return done(out, "conflict", detail, 6);
     }
     if view.get("isMergeQueueEnabled") == Some(&Value::Bool(true)) {
-        return pr_queue_run(h, pr, base, number, checked, out);
+        return pr_queue_run(h, pr, base, board_base, number, checked, out);
     }
     if unknown {
         let detail =
@@ -2049,11 +2086,19 @@ pub fn pr_merge_cmd(call: &Call) -> Res<()> {
     let mut host = System::new();
     let base = pr_base(&mut host, &meta, &pr)?;
     let data = read_board(&home)?;
+    let board_base = job_base(&data, &job_id, &base)?;
     let checked = find_job(&data, &job_id)
         .and_then(|j| j.get("checked_head"))
         .and_then(Value::as_str)
         .filter(|s| COMMIT.is_full(s));
-    pr_merge_run(&mut host, &pr, &base, checked, &mut io::stdout())
+    pr_merge_run(
+        &mut host,
+        &pr,
+        &base,
+        &board_base,
+        checked,
+        &mut io::stdout(),
+    )
 }
 
 const CI_FAILED: &[&str] = &[
@@ -2407,7 +2452,14 @@ pub(crate) fn close_stacked_prs(
     for r in riders {
         let (job_id, pr) = (py_str(&r["id"]), py_str(&r["pr"]));
         let mut rider = r.clone();
-        rider["branch"] = Value::from(format!("factory/{job_id}"));
+        match job_branch(&json!({"jobs": [r]}), &job_id) {
+            Ok(branch) => rider["branch"] = Value::from(branch),
+            Err(e) => {
+                let why = e.stderr.trim_end();
+                eprintln!("leaves stacked pull request {pr} of {job_id} open: {why}");
+                continue;
+            }
+        }
         let comment = STACKED_CLOSE_COMMENT
             .replace("{lead}", lead_id)
             .replace("{id}", &job_id);
@@ -3824,8 +3876,12 @@ mod tests {
 
     /// (exit code, stdout, stderr) of pr_queue_run.
     fn run_queue(fake: &mut Fake) -> (i32, String, String) {
+        run_queue_board_base(fake, "main")
+    }
+
+    fn run_queue_board_base(fake: &mut Fake, board_base: &str) -> (i32, String, String) {
         let mut out = Vec::new();
-        let (code, err) = match pr_queue_run(fake, SPR, "main", "44", None, &mut out) {
+        let (code, err) = match pr_queue_run(fake, SPR, "main", board_base, "44", None, &mut out) {
             Ok(()) => (0, String::new()),
             Err(e) => (e.code, e.stderr),
         };
@@ -4043,8 +4099,16 @@ mod tests {
     }
 
     fn run_merge_checked(fake: &mut Fake, checked: Option<&str>) -> (i32, String, String) {
+        run_merge_board_base(fake, "main", checked)
+    }
+
+    fn run_merge_board_base(
+        fake: &mut Fake,
+        board_base: &str,
+        checked: Option<&str>,
+    ) -> (i32, String, String) {
         let mut out = Vec::new();
-        let (code, err) = match pr_merge_run(fake, PR, "main", checked, &mut out) {
+        let (code, err) = match pr_merge_run(fake, PR, "main", board_base, checked, &mut out) {
             Ok(()) => (0, String::new()),
             Err(e) => (e.code, e.stderr),
         };
@@ -4389,6 +4453,57 @@ mod tests {
         let err = "PR #42 targets factory/041-parent, not main: it waits for its parent\n";
         assert_eq!(run_merge(&mut fake), got(4, "", err));
         assert_eq!(merges(&fake), 0);
+    }
+
+    const BOARD_PARENT: &str = "dev/PLAN-1200-delivery-shell";
+
+    #[test]
+    fn board_base_mismatch_exits_4() {
+        let why = |n: u8| {
+            format!("PR #{n} targets main, but the board base is {BOARD_PARENT}, so reviewers may have missed commits: clear base on the board and review again. Nothing merges.\n")
+        };
+        for queue in [false, true] {
+            let read = with(
+                mergeability("MERGEABLE", "CLEAN"),
+                "isMergeQueueEnabled",
+                queue.into(),
+            );
+            let mut fake = merge_fake(vec![read], ok(""));
+            assert_eq!(
+                run_merge_board_base(&mut fake, BOARD_PARENT, Some(MERGE_HEAD)),
+                got(4, "", &why(42))
+            );
+            assert_eq!(fake.calls.len(), 1);
+        }
+        let mut fake = queue_fake(vec![miss()], pending_put(), vec![]);
+        assert_eq!(
+            run_queue_board_base(&mut fake, BOARD_PARENT),
+            got(4, "", &why(44))
+        );
+        assert_eq!(fake.calls.len(), 1);
+    }
+
+    #[test]
+    fn board_base_keeps_stacked_and_merged_answers() {
+        let read = with(
+            mergeability("MERGEABLE", "CLEAN"),
+            "baseRefName",
+            BOARD_PARENT.into(),
+        );
+        let mut fake = merge_fake(vec![read], ok(""));
+        let err = format!("PR #42 targets {BOARD_PARENT}, not main: it waits for its parent\n");
+        assert_eq!(
+            run_merge_board_base(&mut fake, BOARD_PARENT, Some(MERGE_HEAD)),
+            got(4, "", &err)
+        );
+        assert_eq!(merges(&fake), 0);
+        let read = with(mergeability("UNKNOWN", "UNKNOWN"), "state", "MERGED".into());
+        let mut fake = merge_fake(vec![read], ok(""));
+        let detail = "head a1a1a1a1a1a1; already merged";
+        assert_eq!(
+            run_merge_board_base(&mut fake, BOARD_PARENT, Some(MERGE_HEAD)),
+            got(0, &line("merged", detail), "")
+        );
     }
 
     #[test]

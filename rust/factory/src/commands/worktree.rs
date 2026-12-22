@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
-use crate::shared::board::{job_branch, on_job_branch, read_board};
+use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
@@ -1172,28 +1172,35 @@ fn pushed_tip_error(repo: &str, branch: &str) -> Option<String> {
     delete_unless_checked_out(repo, branch, &tip)
 }
 
-/// None after deleting the branch, guarded by tip, unless a worktree has it checked out.
-fn delete_unless_checked_out(repo: &str, branch: &str, tip: &str) -> Option<String> {
-    let listed = run_git(
-        repo,
-        &["worktree", "list", "--porcelain"],
-        Some(git_timeout()),
-    )
-    .1;
+/// Which worktree has the branch checked out, or git's error when it cannot list them. Ignores ASCII case, because on a
+/// case-insensitive disk HEAD can say Develop while the ref is develop.
+fn checked_out_error(repo: &str, branch: &str) -> Option<String> {
+    let args = ["worktree", "list", "--porcelain"];
+    let listed = match git_out(repo, &args, Some(git_timeout())) {
+        Err(e) => return Some(e),
+        Ok(listed) => listed,
+    };
     let checked_out = format!("branch refs/heads/{branch}");
     let mut path = None;
     for line in crate::shared::py::splitlines(&listed, false) {
         if let Some(rest) = line.strip_prefix("worktree ") {
             path = Some(rest);
-        } else if line == checked_out {
+        } else if line.eq_ignore_ascii_case(&checked_out) {
             return Some(format!("checked out in {}", path.unwrap_or("None")));
         }
     }
-    first_error(
-        repo,
-        &["update-ref", "-d", &format!("refs/heads/{branch}"), tip],
-        Some(git_timeout()),
-    )
+    None
+}
+
+/// None after deleting the branch, guarded by tip, unless a worktree has it checked out.
+fn delete_unless_checked_out(repo: &str, branch: &str, tip: &str) -> Option<String> {
+    checked_out_error(repo, branch).or_else(|| {
+        first_error(
+            repo,
+            &["update-ref", "-d", &format!("refs/heads/{branch}"), tip],
+            Some(git_timeout()),
+        )
+    })
 }
 
 /// None after deleting a branch whose tip merged_head contains, else the reason it stays.
@@ -1223,6 +1230,27 @@ fn merged_head_error(
         pushed_tip_error(repo, branch)
     } else {
         Some(not_merged(repo, None))
+    }
+}
+
+/// Why a board branch stays before any merge check: no ref has exactly its name, or a worktree has it checked out. On a
+/// case-insensitive disk git resolves Develop to develop, and its own checks miss both. None for the default factory/<id>.
+fn board_branch_error(repo: &str, wt: &Path, branch: &str) -> Option<String> {
+    let id = wt.file_name().unwrap_or_default().to_string_lossy();
+    if branch.strip_prefix("factory/") == Some(&*id) {
+        return None;
+    }
+    let args = ["for-each-ref", "--format=%(refname)", "refs/heads"];
+    match git_out(repo, &args, Some(git_timeout())) {
+        Err(e) => Some(e),
+        Ok(refs)
+            if refs
+                .lines()
+                .any(|r| r.strip_prefix("refs/heads/") == Some(branch)) =>
+        {
+            checked_out_error(repo, branch)
+        }
+        Ok(_) => Some("kept because no local branch has exactly this name".to_string()),
     }
 }
 
@@ -1272,6 +1300,9 @@ fn cleanup_after_stop(
         );
         let mut error = if code.is_none() { Some(err) } else { None };
         if code == Some(0) {
+            error = board_branch_error(repo, wt, branch);
+        }
+        if code == Some(0) && error.is_none() {
             error = match run_git(
                 repo,
                 &["merge-base", "--is-ancestor", &r, "HEAD"],
@@ -1432,26 +1463,25 @@ fn board_jobs(home: &Path) -> Result<Vec<Value>, String> {
     }
 }
 
-/// The board's github.head for a merged job, else its merged pull request's head from GitHub, or None. An
-/// unreadable board warns and returns None.
-fn board_merged_head(home: &Path, slug: &str, job_id: &str) -> Res<Option<String>> {
+/// The project's board row for job_id, or None. An unreadable board warns and returns None.
+fn board_row(home: &Path, slug: &str, job_id: &str) -> Option<Value> {
     let jobs = match board_jobs(home) {
         Ok(jobs) => jobs,
         Err(reason) => {
             eprintln!(
                 "cleanup could not read the board ({reason}), so it keeps a branch HEAD does not contain"
             );
-            return Ok(None);
+            return None;
         }
     };
+    let is = |j: &Value, k: &str, v: &str| j.get(k).and_then(Value::as_str) == Some(v);
+    jobs.into_iter()
+        .find(|j| is(j, "id", job_id) && is(j, "project", slug))
+}
+
+/// The row's github.head for a merged job, else its merged pull request's head from GitHub, or None.
+fn row_merged_head(home: &Path, slug: &str, job: &Value) -> Res<Option<String>> {
     let str_of = |j: &Value, k: &str| j.get(k).and_then(Value::as_str).map(String::from);
-    let Some(job) = jobs.iter().find(|j| {
-        j.is_object()
-            && str_of(j, "id").as_deref() == Some(job_id)
-            && str_of(j, "project").as_deref() == Some(slug)
-    }) else {
-        return Ok(None);
-    };
     let merged = str_of(job, "stage").as_deref() == Some("merged");
     if let Some(github) = job.get("github").filter(|g| g.is_object()) {
         let head = str_of(github, "head");
@@ -1624,7 +1654,7 @@ pub(crate) fn save_patch(
     Ok(Some(format!("{} applies to {head}", file.display())))
 }
 
-/// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or factory/<id> branch this host still holds, with one skipped entry per project with no checkout.
+/// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or board branch this host still holds, with one skipped entry per project with no checkout. A job whose board branch is a base branch or an unsafe name keeps everything and is listed in left.
 fn cleanup_all_jobs(
     home: &Path,
     jobs: &[Value],
@@ -1652,7 +1682,23 @@ fn cleanup_all_jobs(
             continue;
         };
         let wt = home.join("worktrees").join(&project).join(&job_id);
-        let branch = format!("factory/{job_id}");
+        let branch = project_base(home, &project).and_then(|base| {
+            own_branch(
+                &json!({"jobs": [job]}),
+                &job_id,
+                &base,
+                "nothing was removed",
+            )
+        });
+        let branch = match branch {
+            Ok(branch) => branch,
+            Err(e) => {
+                if wt.exists() {
+                    left.push(format!("{project}/{job_id}: {}", e.stderr.trim_end()));
+                }
+                continue;
+            }
+        };
         let head_ref = format!("refs/heads/{branch}");
         if !wt.exists()
             && git(Path::new(repo), &["rev-parse", "--verify", "-q", &head_ref]).is_empty()
@@ -1747,15 +1793,19 @@ pub fn cleanup(call: &Call) -> Res<()> {
         e
     })?;
     let repo = checkout_of(&home, &slug)?;
-    let merged_head = board_merged_head(&home, &slug, &job_id)?;
+    let row = board_row(&home, &slug, &job_id);
+    let branch = own_branch(
+        &json!({"jobs": row.iter().collect::<Vec<_>>()}),
+        &job_id,
+        &project_base(&home, &slug)?,
+        "nothing was removed",
+    )?;
+    let merged_head = match &row {
+        Some(job) => row_merged_head(&home, &slug, job)?,
+        None => None,
+    };
     let wt = home.join("worktrees").join(&slug).join(&job_id);
-    let (mut removed, mut left) = cleanup_job(
-        &repo,
-        &wt,
-        &format!("factory/{job_id}"),
-        false,
-        merged_head.as_deref(),
-    );
+    let (mut removed, mut left) = cleanup_job(&repo, &wt, &branch, false, merged_head.as_deref());
     cleanup_prompts(&home, &slug, &job_id, &mut removed, &mut left)?;
     cleanup_port(&home, &job_id, &mut removed, &mut left);
     println!(
@@ -2886,6 +2936,56 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_all_uses_board_branch() {
+        let t = Checkout::new("wt-all-board-branch");
+        t.merge();
+        let branch = "dev/PLAN-1234-delivery-grid";
+        sh_git(&t.wt, &["branch", "-m", branch]);
+        let jobs =
+            [json!({"id": "001-test", "project": "sample", "stage": "merged", "branch": branch})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        assert_eq!(
+            cleanup_all_jobs(&t.home, &jobs, &paths).unwrap(),
+            (
+                vec![t.shown_wt(), format!("branch {branch}")],
+                vec![],
+                vec![],
+                vec![]
+            )
+        );
+        assert!(!t.wt.exists());
+        assert_eq!(sh_git(&t.repo, &["branch", "--list", branch]), "");
+    }
+
+    #[test]
+    fn cleanup_all_keeps_a_base_branch() {
+        let t = Checkout::new("wt-all-base-branch");
+        fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
+        sh_git(&t.repo, &["branch", "dev/next", "main"]);
+        let row = |id: &str, branch: &str| json!({"id": id, "project": "sample", "stage": "merged", "branch": branch});
+        let jobs = [
+            row("001-test", "main"),
+            row("002-next", "dev/next"),
+            row("003-gone", "main"),
+        ];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        assert_eq!(
+            cleanup_all_jobs(&t.home, &jobs, &paths).unwrap(),
+            (
+                vec!["branch dev/next".to_string()],
+                vec![],
+                vec!["sample/001-test: branch main on the board is a base branch; nothing was removed".to_string()],
+                vec![]
+            )
+        );
+        assert_eq!(
+            fs::read_to_string(t.wt.join("work.txt")).unwrap(),
+            "changed\n"
+        );
+        assert!(t.branch_exists());
+    }
+
+    #[test]
     fn cleanup_all_saves_a_dirty_closed_job() {
         let t = Checkout::new("wt-all-dirty");
         fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
@@ -3481,13 +3581,19 @@ mod tests {
                 &t.repo,
                 &["worktree", "add", "-q", &text(&elsewhere), BRANCH],
             );
-            let (removed, left) = t.clean(true, Some(&merged));
-            assert_eq!((removed.len(), left.len()), (0, 1));
-            assert_eq!(
-                left[0],
-                format!("branch {BRANCH}: checked out in {}", elsewhere.display())
-            );
-            assert!(t.branch_exists());
+            for head in [BRANCH, "Factory/001-Test"] {
+                sh_git(
+                    &elsewhere,
+                    &["symbolic-ref", "HEAD", &format!("refs/heads/{head}")],
+                );
+                let (removed, left) = t.clean(true, Some(&merged));
+                assert_eq!((removed.len(), left.len()), (0, 1), "{head}");
+                assert_eq!(
+                    left[0],
+                    format!("branch {BRANCH}: checked out in {}", elsewhere.display())
+                );
+                assert!(t.branch_exists());
+            }
         }
 
         #[test]
