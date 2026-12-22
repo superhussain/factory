@@ -2886,6 +2886,28 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_all_uses_board_branch() {
+        let t = Checkout::new("wt-all-board-branch");
+        t.merge();
+        let branch = "dev/PLAN-1234-delivery-grid";
+        sh_git(&t.wt, &["branch", "-m", branch]);
+        let jobs =
+            [json!({"id": "001-test", "project": "sample", "stage": "merged", "branch": branch})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        assert_eq!(
+            cleanup_all_jobs(&t.home, &jobs, &paths).unwrap(),
+            (
+                vec![t.shown_wt(), format!("branch {branch}")],
+                vec![],
+                vec![],
+                vec![]
+            )
+        );
+        assert!(!t.wt.exists());
+        assert_eq!(sh_git(&t.repo, &["branch", "--list", branch]), "");
+    }
+
+    #[test]
     fn cleanup_all_saves_a_dirty_closed_job() {
         let t = Checkout::new("wt-all-dirty");
         fs::write(t.wt.join("work.txt"), "changed\n").unwrap();
