@@ -2769,18 +2769,32 @@ fn round_changed_files(wt: &Path, head: &str) -> Option<Vec<String>> {
     Some(nul_paths(&diff.stdout))
 }
 
-/// (K, head) from the newest round-K/review-plan.json with K below n, or None.
-fn previous_head(folder: &Path, n: usize) -> Option<(usize, String)> {
+/// (K, head) from the newest round-K/review-plan.json with K below n, or why its verdicts do not
+/// count against base. A plan that records no usable base never counts.
+fn previous_head(folder: &Path, n: usize, base: &str) -> Result<(usize, String), String> {
+    let none = || format!("no round below {n} has a review-plan.json head");
     for k in (1..n).rev() {
-        let path = folder.join(format!("round-{k}")).join("review-plan.json");
-        if path.is_file()
-            && !is_link(&path).unwrap_or(true)
-            && !is_link(path.parent()?).unwrap_or(true)
-        {
-            return plan_head(&path).map(|head| (k, head));
+        let round = folder.join(format!("round-{k}"));
+        let path = round.join("review-plan.json");
+        if !path.is_file() || is_link(&path).unwrap_or(true) || is_link(&round).unwrap_or(true) {
+            continue;
         }
+        let head = plan_head(&path).ok_or_else(none)?;
+        let plan = read_text(&path).ok().and_then(|text| loads(&text).ok());
+        let planned = plan
+            .as_ref()
+            .and_then(|p| p.get("base"))
+            .and_then(Value::as_str)
+            .filter(|b| BRANCH_NAME.is_full(b))
+            .ok_or_else(|| format!("round-{k}/review-plan.json records no usable base"))?;
+        if planned != base {
+            return Err(format!(
+                "round-{k}/review-plan.json was planned against {planned}, and the job's base is now {base}"
+            ));
+        }
+        return Ok((k, head));
     }
-    None
+    Err(none())
 }
 
 fn floor_record(floor: &Floor) -> String {
@@ -2888,7 +2902,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         None
     };
     let prev = if head.is_some() {
-        previous_head(&folder, n)
+        previous_head(&folder, n, &job_base).ok()
     } else {
         None
     };
@@ -2979,7 +2993,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
             std::fs::create_dir(&round_folder)
                 .map_err(|e| fail(os_error(&e, Some(&round_folder)), 1))?;
         }
-        let plan = json!({"round": n, "head": head, "protected": protected, "tier": tier, "routes": routes});
+        let plan = json!({"round": n, "head": head, "base": job_base, "protected": protected, "tier": tier, "routes": routes});
         write_file(&plan_file, &(dumps(&plan, DEFAULT) + "\n"))?;
         write_file(&floor_file, &(floor_record(&floor) + "\n"))?;
     }
@@ -3136,11 +3150,15 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
             "a full review is on record in decision.md or review-floor.json".into(),
         ));
     }
-    let Some((k, head)) = previous_head(&folder, n) else {
-        return Err(refuse(format!(
-            "no round below {n} has a review-plan.json head"
-        )));
-    };
+    let project_file = project_files(home, slug)?.0;
+    let meta = frontmatter(&project_file)
+        .map_err(|e| fail(os_error(&e, Some(&project_file)), 1))?
+        .0;
+    let base = fm_get(&meta, "base")
+        .filter(|b| !b.is_empty())
+        .unwrap_or("main");
+    let base = job_base(&data, job_id, base)?;
+    let (k, head) = previous_head(&folder, n, &base).map_err(&refuse)?;
     let wt = review_worktree(home, &data, slug, job_id);
     if !wt.is_dir() {
         return Err(refuse(format!("there is no worktree at {}", wt.display())));
@@ -3152,7 +3170,7 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
     };
     let since = format!("since head {head} from round-{k}/review-plan.json");
     let reason = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
-        let globs = visible_globs(&project_files(home, slug)?.0)?;
+        let globs = visible_globs(&project_file)?;
         if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
             return Err(refuse(r));
         }
