@@ -223,13 +223,13 @@ patch exits non-zero, or for a field's meaning.
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
-| Any other condition | `wait "$SLUG/<id>" --until '<command>'` |
-| A test run or other command | the Bash tool's `run_in_background` |
+| [Any other condition](references/execution.md) | `wait "$SLUG/<id>" --until '<command>'` |
+| A test run or command | the Bash tool's `run_in_background` |
 
-Run each once in the background with the Bash timeout at 7200000 ms. `watch` and `round-wait` end with one `status:` line when the stage
+Run each once in the background, Bash timeout 7200000 ms. `watch` and `round-wait` end with one `status:` line when the stage
 settles or 7080 s pass. Then run `tail -n 3 <output file>` once, in the call
 that reads your next file, never the whole file or `tail -n 1`. A
-failed run shows its error there. Both hold the claim first and every 600 seconds; `watch`
+failed run shows its error there. Both hold the claim first and every 600 s; `watch`
 only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a reread.
 
 ## Rules

@@ -57,7 +57,7 @@ fn skill_has_wait_table() {
 
 #[test]
 fn skill_waits_on_a_condition() {
-    assert!(skill().contains("| Any other condition | `wait \"$SLUG/<id>\" --until '<command>'` |"));
+    assert!(skill().contains("| [Any other condition](references/execution.md) | `wait \"$SLUG/<id>\" --until '<command>'` |"));
     let execution = fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../skills/factory/references/execution.md"
