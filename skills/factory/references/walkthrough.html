@@ -118,6 +118,7 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 .count{font:600 13px var(--mono);color:var(--text-dim);margin-left:auto}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .cols[hidden]{display:none}
+.cols[data-statepane]:not([hidden])~.cols[data-statepane]:not([hidden]){margin-top:18px}
 .cols>*{min-width:0}
 @media(max-width:760px){.cols{grid-template-columns:1fr}}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--text-dim);margin:10px 0 0}
@@ -371,7 +372,7 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
       </div>
     </div>
 
-    <div class="cols" data-statepane="md" style="margin-top:18px">
+    <div class="cols" data-statepane="md">
       <div>
         <div class="lane">State: Markdown</div>
         <div class="mock" role="img" aria-label="Markdown state: bar with Markdown pressed, then markdown and stepper, no frame">
@@ -396,7 +397,7 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
       </div>
     </div>
 
-    <div class="cols" data-statepane="exp" style="margin-top:18px">
+    <div class="cols" data-statepane="exp">
       <div>
         <div class="lane">State: Expand</div>
         <div class="mock exp" role="img" aria-label="Expand state: the frame fills the viewport less 12px a side, button reads Collapse">
