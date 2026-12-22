@@ -1172,28 +1172,35 @@ fn pushed_tip_error(repo: &str, branch: &str) -> Option<String> {
     delete_unless_checked_out(repo, branch, &tip)
 }
 
-/// None after deleting the branch, guarded by tip, unless a worktree has it checked out.
-fn delete_unless_checked_out(repo: &str, branch: &str, tip: &str) -> Option<String> {
-    let listed = run_git(
-        repo,
-        &["worktree", "list", "--porcelain"],
-        Some(git_timeout()),
-    )
-    .1;
+/// Which worktree has the branch checked out, or git's error when it cannot list them. Ignores ASCII case, because on a
+/// case-insensitive disk HEAD can say Develop while the ref is develop.
+fn checked_out_error(repo: &str, branch: &str) -> Option<String> {
+    let args = ["worktree", "list", "--porcelain"];
+    let listed = match git_out(repo, &args, Some(git_timeout())) {
+        Err(e) => return Some(e),
+        Ok(listed) => listed,
+    };
     let checked_out = format!("branch refs/heads/{branch}");
     let mut path = None;
     for line in crate::shared::py::splitlines(&listed, false) {
         if let Some(rest) = line.strip_prefix("worktree ") {
             path = Some(rest);
-        } else if line == checked_out {
+        } else if line.eq_ignore_ascii_case(&checked_out) {
             return Some(format!("checked out in {}", path.unwrap_or("None")));
         }
     }
-    first_error(
-        repo,
-        &["update-ref", "-d", &format!("refs/heads/{branch}"), tip],
-        Some(git_timeout()),
-    )
+    None
+}
+
+/// None after deleting the branch, guarded by tip, unless a worktree has it checked out.
+fn delete_unless_checked_out(repo: &str, branch: &str, tip: &str) -> Option<String> {
+    checked_out_error(repo, branch).or_else(|| {
+        first_error(
+            repo,
+            &["update-ref", "-d", &format!("refs/heads/{branch}"), tip],
+            Some(git_timeout()),
+        )
+    })
 }
 
 /// None after deleting a branch whose tip merged_head contains, else the reason it stays.
@@ -1226,9 +1233,9 @@ fn merged_head_error(
     }
 }
 
-/// Why a board branch stays when git resolves it but lists no ref with exactly that name. On a case-insensitive disk
-/// Develop resolves to develop, and git's checked-out checks miss it. None for the default factory/<id>.
-fn inexact_branch_error(repo: &str, wt: &Path, branch: &str) -> Option<String> {
+/// Why a board branch stays before any merge check: no ref has exactly its name, or a worktree has it checked out. On a
+/// case-insensitive disk git resolves Develop to develop, and its own checks miss both. None for the default factory/<id>.
+fn board_branch_error(repo: &str, wt: &Path, branch: &str) -> Option<String> {
     let id = wt.file_name().unwrap_or_default().to_string_lossy();
     if branch.strip_prefix("factory/") == Some(&*id) {
         return None;
@@ -1241,7 +1248,7 @@ fn inexact_branch_error(repo: &str, wt: &Path, branch: &str) -> Option<String> {
                 .lines()
                 .any(|r| r.strip_prefix("refs/heads/") == Some(branch)) =>
         {
-            None
+            checked_out_error(repo, branch)
         }
         Ok(_) => Some("kept because no local branch has exactly this name".to_string()),
     }
@@ -1293,7 +1300,7 @@ fn cleanup_after_stop(
         );
         let mut error = if code.is_none() { Some(err) } else { None };
         if code == Some(0) {
-            error = inexact_branch_error(repo, wt, branch);
+            error = board_branch_error(repo, wt, branch);
         }
         if code == Some(0) && error.is_none() {
             error = match run_git(
@@ -3574,13 +3581,19 @@ mod tests {
                 &t.repo,
                 &["worktree", "add", "-q", &text(&elsewhere), BRANCH],
             );
-            let (removed, left) = t.clean(true, Some(&merged));
-            assert_eq!((removed.len(), left.len()), (0, 1));
-            assert_eq!(
-                left[0],
-                format!("branch {BRANCH}: checked out in {}", elsewhere.display())
-            );
-            assert!(t.branch_exists());
+            for head in [BRANCH, "Factory/001-Test"] {
+                sh_git(
+                    &elsewhere,
+                    &["symbolic-ref", "HEAD", &format!("refs/heads/{head}")],
+                );
+                let (removed, left) = t.clean(true, Some(&merged));
+                assert_eq!((removed.len(), left.len()), (0, 1), "{head}");
+                assert_eq!(
+                    left[0],
+                    format!("branch {BRANCH}: checked out in {}", elsewhere.display())
+                );
+                assert!(t.branch_exists());
+            }
         }
 
         #[test]
