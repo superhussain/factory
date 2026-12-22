@@ -219,7 +219,7 @@ patch exits non-zero, or for a field's meaning.
 | Waiting on | Command |
 | --- | --- |
 | A job file | `watch "$SLUG/<id>" <artifact>...` |
-| A Paseo worker | the same, plus `--agent <agent-id>` |
+| A Paseo worker | the same, plus `--agent <agent-id>`, and `--server <id>` off-host |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
@@ -275,8 +275,8 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - Run the agents in the background and act on each completion notification. Then read the
   agent's file. While an agent runs and nothing else can move, start
   `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash tool's
-  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage, never a
-  second while one runs. For a Paseo worker, add `--agent <agent-id>`, the id
+  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage.
+  For a Paseo worker, add `--agent <agent-id>`, the id
   `agent record` took, so the watch also ends with `status: agent` once that worker
   stops. Then read its file, and resume or redispatch it when the file is missing. Never
   loop on `paseo ls`. `status: files` means every first line is valid and `build.md`'s

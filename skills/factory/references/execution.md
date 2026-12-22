@@ -269,3 +269,9 @@ such as a Buildkite status. Never loop over `gh pr checks`, a commit's statuses 
 agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
 The `tail -n 3` rule in `SKILL.md` does not apply to `wait --pr` and `wait --commit`. Read
 their whole output, which has one line per check that did not pass.
+
+For an agent on another connected Paseo host, add `--server <server-id>` to `wait --agent` or
+`watch --agent`. `paseo host ls` lists the ids under SERVER. Without it, both look only at
+this host, so `agent=missing` does not mean the agent stopped. Before you redispatch, check
+which host it runs on. Exit 5 with a host message means this host's Paseo cannot reach that
+host.
