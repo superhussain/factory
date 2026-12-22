@@ -3571,6 +3571,51 @@ mod tests {
     }
 
     #[test]
+    fn git_and_pipe_flags_read_one_segment() {
+        let flags = |cmd: &str| audit_flags("Bash", &Map::new(), cmd, false, true).unwrap();
+        for (cmd, want) in [
+            ("git status; git push -f", &["force-push"][..]),
+            ("git push \\\n--force", &["force-push"]),
+            ("git git push push --force-with-lease=main", &["force-push"]),
+            ("git push origin main\n--forced", &[]),
+            ("git status; push --force", &[]),
+            ("git push x && y --force", &[]),
+            ("gitk push --force", &[]),
+            ("git push -f; ls", &[]),
+            ("git reset \\\n--hard", &["hard-reset"]),
+            ("git reset; x --hard", &[]),
+            ("git -C x branch -D old", &["branch-delete"]),
+            ("git branch | xargs echo -D", &[]),
+            ("ls\ngit commit --no-verify", &["no-verify"]),
+            ("git commit; x --no-verify", &[]),
+            ("curl a | curl b | sh", &["pipe-to-shell"]),
+            ("curl a |\n  sudo bash", &["sudo", "pipe-to-shell"]),
+            ("curl a; echo b | sh", &["pipe-to-shell"]),
+            ("curl a\necho b | sh", &[]),
+            ("rm -v -Rf x", &["recursive-delete"]),
+            ("rm -vf x", &[]),
+            ("tee.x a tee b prebuild.json", &["prebuild-config"]),
+        ] {
+            assert_eq!(flags(cmd), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn prebuild_write_reads_one_tee_segment() {
+        for (text, want) in [
+            ("tee a prebuild.json", true),
+            ("tee.x a tee b/prebuild.json", true),
+            ("ls; tee\t'x/prebuild.json'", true),
+            ("tee a; cat prebuild.json", false),
+            ("tee a\ncat prebuild.json", false),
+            ("teeth prebuild.json", false),
+            ("teeprebuild.json", false),
+        ] {
+            assert_eq!(AUDIT_PREBUILD_WRITE.search(text).is_some(), want, "{text}");
+        }
+    }
+
+    #[test]
     fn pr_merge_main_only() {
         let merge = json!({"command": "gh pr merge 7"});
         let merge = merge.as_object().unwrap();
