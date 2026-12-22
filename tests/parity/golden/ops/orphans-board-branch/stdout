@@ -1,0 +1,43 @@
+{
+  "orphans": [
+    {
+      "kind": "branch",
+      "project": "factory",
+      "job": "2060-old-grid",
+      "name": "dev/PLAN-1234-delivery-grid",
+      "reason": "job merged"
+    },
+    {
+      "kind": "branch",
+      "project": "factory",
+      "job": "2031-stale-banner",
+      "name": "factory/2031-stale-banner",
+      "reason": "job merged"
+    },
+    {
+      "kind": "pr",
+      "project": "factory",
+      "job": "2060-old-grid",
+      "name": "https://github.com/example/factory/pull/7",
+      "reason": "job merged"
+    },
+    {
+      "kind": "worktree",
+      "project": "factory",
+      "job": "2031-stale-banner",
+      "name": "{home}/worktrees/factory/2031-stale-banner",
+      "reason": "job merged"
+    },
+    {
+      "kind": "worktree",
+      "project": "factory",
+      "job": "2050-orphan-scan",
+      "name": "{home}/worktrees/factory/2050-orphan-scan",
+      "reason": "no job on the board"
+    }
+  ],
+  "skipped": [
+    "branches bare: git ls-remote failed (exit 127)",
+    "prs bare: the project file names no repo"
+  ]
+}

@@ -5946,6 +5946,34 @@ mod orphan_pickup_scan_test {
     }
 
     #[test]
+    fn scan_uses_board_branches() {
+        let fx = Fx::new();
+        job_worktree(&fx);
+        let origin = fx.home.join("origin.git").display().to_string();
+        git_in(&fx.repo_a, &["init", "-q", "--bare", &origin]);
+        git_in(&fx.repo_a, &["remote", "add", "origin", &origin]);
+        let (done, open) = (
+            "dev/PLAN-1234-delivery-grid",
+            "dev/PLAN-1235-delivery-filter",
+        );
+        for branch in ["main", done, open] {
+            let spec = format!("main:refs/heads/{branch}");
+            git_in(&fx.repo_a, &["push", "-q", "origin", &spec]);
+        }
+        fx.jobs(json!([
+            {"id": "014-delivery-grid", "project": "alpha", "stage": "merged", "branch": done},
+            {"id": "015-delivery-filter", "project": "alpha", "stage": "build", "branch": open},
+        ]));
+        let (orphans, _) = orphan_scan(&fx.home).unwrap();
+        let branches: Vec<_> = orphans
+            .iter()
+            .filter(|o| o.kind == "branch")
+            .map(|o| o.name.as_deref())
+            .collect();
+        assert_eq!(branches, [Some(done)]);
+    }
+
+    #[test]
     fn stopped_scan_costs_one_line_and_waits() {
         let home = crate::shared::fs::temp_dir("orphan-stopped");
         let calls = scan_fake(true);
@@ -7729,36 +7757,6 @@ mod close_cleanup_test {
         assert_eq!(left(&fx), json!([]));
     }
 
-    /// stop_pids gives None when lsof is missing. worktree.rs prints the "lsof not found" line
-    /// itself, so the fake only stands in for that unchecked answer.
-    #[test]
-    fn test_cleanup_without_lsof_still_removes_a_merged_job() {
-        let (fx, wt, _) = setup();
-        git_in(
-            &fx.repo_a,
-            &[
-                &ID[..],
-                &[
-                    "merge",
-                    "-q",
-                    "--no-ff",
-                    "-m",
-                    "merge",
-                    "factory/042-sample-export",
-                ],
-            ]
-            .concat(),
-        );
-        fx.set_fakes(|f| f.stop_pids = Some(Rc::new(|_: &Path| None)));
-        fx.jobs(json!([closed(json!({}))]));
-        assert_eq!(
-            fx.pickup(&[]),
-            out_err(0, "cleaned up 042-sample-export alpha\n", "")
-        );
-        assert!(!wt.exists());
-    }
-
-    /// Rust cleanup_job cannot fail, so Python's raising cleanup_job is a fake that leaves work:
     #[test]
     fn test_cleanup_uses_the_board_branch() {
         let (fx, wt, _) = setup();
@@ -7799,6 +7797,36 @@ mod close_cleanup_test {
         assert!(wt.exists());
     }
 
+    /// stop_pids gives None when lsof is missing. worktree.rs prints the "lsof not found" line
+    /// itself, so the fake only stands in for that unchecked answer.
+    #[test]
+    fn test_cleanup_without_lsof_still_removes_a_merged_job() {
+        let (fx, wt, _) = setup();
+        git_in(
+            &fx.repo_a,
+            &[
+                &ID[..],
+                &[
+                    "merge",
+                    "-q",
+                    "--no-ff",
+                    "-m",
+                    "merge",
+                    "factory/042-sample-export",
+                ],
+            ]
+            .concat(),
+        );
+        fx.set_fakes(|f| f.stop_pids = Some(Rc::new(|_: &Path| None)));
+        fx.jobs(json!([closed(json!({}))]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "cleaned up 042-sample-export alpha\n", "")
+        );
+        assert!(!wt.exists());
+    }
+
+    /// Rust cleanup_job cannot fail, so Python's raising cleanup_job is a fake that leaves work:
     /// pickup records it and still launches.
     #[test]
     fn test_a_cleanup_error_still_launches_ideas() {
