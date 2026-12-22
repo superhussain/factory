@@ -47,7 +47,7 @@ Return CHANGES if the diff touches UI and build.md embeds no images, or if they 
 what build.md claims. You may save a cropped image next to your review file in the
 round folder to point at a finding.
 
-Write one markdown file, `<round folder>/review-ux.md`, plus `review-ux-evidence.md` beside it only for overflow. Its first line is
+Write one markdown file, `<round folder>/review-ux.md`, plus `review-ux-evidence.md` beside it only for overflow. Keep every finding and its file:line in `review-ux.md`. Its first line is
 `VERDICT: PASS` or `VERDICT: CHANGES`. Then list findings, each with file:line and
 the fix. CHANGES is only for issues that must be fixed before merge. Put a nit under
 `### Fix now` when it sits on a line the job's diff added or changed, and name the fix

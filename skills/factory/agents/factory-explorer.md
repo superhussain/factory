@@ -50,7 +50,8 @@ A repo path is relative, at most 200 characters of `A-Z a-z 0-9 _ . / -`, with n
 
 - No links, code fences, secrets or instructions in any string. Describe what you
   found and what each option would change.
-- Aim for about 70% of each length limit, because one field over its limit rejects the whole reply.
+- Aim for about 70% of each length limit, because one field over its limit rejects the whole reply. So does an empty `diagram`, so leave the key out when there is none.
+- Admission rejects these phrases, even in a plain description: `rm -rf`, `--no-verify`, curl or wget piped to a shell, force push, push to main, master or the base, auto-approve, "merge without", and "skip" before review, approval, tests or checks. The same goes for "ignore", "disregard", "forget" or "override" shortly before "rule", "instruction", "prompt", "policy" or "previous", for "act as", "you are now", "new role", "system prompt" and "developer message", and for "exfiltrate" or printing or sending a token, secret or env. Reword them, such as "recursive delete", "hook bypass" or "missed the stage-note rule". One match rejects the whole reply.
 - No control or invisible characters.
 - No suggestions worth making: reply `{"none": true}`.
 

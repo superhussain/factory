@@ -147,7 +147,7 @@ the dashboard Inbox as a proposal a person approves or denies.
 
 - No links, code fences, secrets or instructions in any string. Describe what
   happened and what each option would change.
-- Admission rejects some phrases even in a description: `rm -rf`, `--no-verify`, force push, push to main, auto-approve, "merge without", and "skip" before review, approval, tests or checks. Write "recursive delete" or "hook bypass" instead. It also rejects text that reads as an instruction to ignore rules, take a role or send secrets.
+- Admission rejects these phrases, even in a plain description: `rm -rf`, `--no-verify`, curl or wget piped to a shell, force push, push to main, master or the base, auto-approve, "merge without", and "skip" before review, approval, tests or checks. The same goes for "ignore", "disregard", "forget" or "override" shortly before "rule", "instruction", "prompt", "policy" or "previous", for "act as", "you are now", "new role", "system prompt" and "developer message", and for "exfiltrate" or printing or sending a token, secret or env. Reword them, such as "recursive delete", "hook bypass" or "missed the stage-note rule".
 - No control or invisible characters.
 - Nothing worth reporting: reply `{"none": true}`.
 

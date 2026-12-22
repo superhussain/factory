@@ -16,7 +16,7 @@ which also serves the dashboard. Job folders and worktrees stay on this device u
 and origin the `factory/<id>` branch to other devices. The project repo gets only
 that branch and its worktree. The skill is project agnostic.
 
-Read the project file once per command and follow its Orchestrator and PRs sections. After a compaction, reread this file before acting.
+Read the project file once per command and follow its Orchestrator and PRs sections. After a compaction, reread SKILL.md before acting.
 
 ## Network access
 

@@ -40,7 +40,7 @@ view, state, data and viewport. When they differ, mark the pair `invalid compari
 name what differs, and return CHANGES asking for fresh matched captures of both.
 Judge no visual finding from an invalid pair.
 
-Write one markdown file, `<round folder>/review-ui.md`, plus `review-ui-evidence.md` beside it only for overflow. Its first line is
+Write one markdown file, `<round folder>/review-ui.md`, plus `review-ui-evidence.md` beside it only for overflow. Keep every finding and its file:line in `review-ui.md`. Its first line is
 `VERDICT: PASS` or `VERDICT: CHANGES`. Then list findings, each with file:line and
 the fix. CHANGES is only for issues that must be fixed before merge. Put a nit under
 `### Fix now` when it sits on a line the job's diff added or changed, and name the fix
