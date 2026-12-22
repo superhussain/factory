@@ -4092,6 +4092,182 @@ mod tests {
     }
 
     #[test]
+    fn branch_delete_reads_groups_and_long_flags() {
+        for command in [
+            "git branch -Dr origin/x",
+            "git branch -rD origin/x",
+            "git branch -qD x",
+            "git branch \"-Dr\" origin/x",
+            "bash -c 'git branch -rD origin/x'",
+            "git branch --delete --force x",
+            "git branch --force --delete x",
+            "git branch --delete -f x",
+            "git branch -f --delete x",
+            "git branch --delete x --force",
+            "git branch '--delete' \"--force\" x",
+            "bash -c 'git branch --delete --force x'",
+            "bash -c \"git branch --delete -f\"",
+            "git branch -d -f x",
+            "git branch -df x",
+            "git branch -fd x",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["branch-delete"], "low", None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git branch -d old",
+            "git branch -dr origin/x",
+            "git branch --delete old",
+            "bash -c 'git branch --delete old'",
+            "git branch -f x HEAD",
+            "git branch --force x HEAD",
+            "git branch --format=%D",
+            "git branch --delete old; rm -f x",
+            "git branch --delete old && cp --force a b",
+            "git branch feature-D",
+            "git branch -u origin/D",
+        ] {
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_behind_timeout_nohup_and_nice() {
+        for command in [
+            "timeout 60 gh pr merge 7",
+            "timeout 1.5m gh pr merge 7",
+            "timeout $T gh pr merge 7",
+            "timeout \"${T}\" gh pr merge 7",
+            "timeout -k 5 60 gh pr merge 7",
+            "timeout -s KILL -k5 60 gh pr merge 7",
+            "timeout --signal KILL --kill-after=5 --foreground 60 gh pr merge 7",
+            "nohup gh pr merge 7",
+            "nohup gh pr merge 7 &",
+            "nice gh pr merge 7",
+            "nice -n 10 gh pr merge 7",
+            "nice -n10 gh pr merge 7",
+            "nohup timeout 60 nice gh pr merge 7",
+            "cd x && timeout 60 env A=1 gh pr merge 7",
+            "timeout \"60\" gh \"pr\" merge 7",
+            "bash -c 'timeout 60 gh pr merge 7'",
+            "bash -c \"nohup gh pr merge 7\"",
+            "timeout 60 \"$RUNTIME\" pr-merge factory/1017-add-x",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+        for command in [
+            "timeout 60 gh pr view 7",
+            "timeout 60 echo gh pr merge 7",
+            "echo 'timeout 60 gh pr merge 7'",
+            "git commit -m \"nohup gh pr merge\"",
+            "grep -n nohup gh pr merge",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn wrapped_lines_read_as_one() {
+        for (command, flag, severity) in [
+            ("git push origin x \\\n  --force", "force-push", "high"),
+            ("git push \\\n  origin x --force", "force-push", "high"),
+            ("git \\\n  push \\\n  -f", "force-push", "high"),
+            ("bash -c 'git push x \\\n  --force'", "force-push", "high"),
+            ("git push \\\n  origin x --no-verify", "no-verify", "high"),
+            ("git reset \\\n  --hard", "hard-reset", "low"),
+            ("git branch \\\n  -D x", "branch-delete", "low"),
+            (
+                "git branch \\\n  --delete \\\n  --force x",
+                "branch-delete",
+                "low",
+            ),
+            ("rm \\\n  -rf x", "recursive-delete", "low"),
+            ("curl u | \\\n  sh", "pipe-to-shell", "low"),
+            ("gh \\\n  pr merge 7", "pr-merge", "high"),
+            ("timeout \\\n  60 \\\n  gh pr merge 7", "pr-merge", "high"),
+            ("bash -c \"gh \\\n  pr merge 7\"", "pr-merge", "high"),
+            ("echo 'gh pr merge 7' | \\\n  sh", "pr-merge", "high"),
+            (
+                "cat <<'EOF'\na \\\nEOF\ngh \\\n  pr merge 7",
+                "pr-merge",
+                "high",
+            ),
+            ("# note \\\ngh pr merge 7", "pr-merge", "high"),
+            ("echo a\\\\\ngh pr merge 7", "pr-merge", "high"),
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec![flag], severity, None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git push \\\n  origin x",
+            "git branch \\\n  -d x",
+            "gh \\\n  pr view 7",
+            "echo \\\n  'gh pr merge 7'",
+            "git push origin x\\\\\n  --force",
+            "git push origin x\n  --force",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+        assert_eq!(
+            audit_target("git push \\\n  --force", ""),
+            "git push \\ --force"
+        );
+    }
+
+    /// The patterns this job widened read a 64 KB line within 100 backtracks a byte.
+    #[test]
+    fn widened_patterns_are_linear() {
+        let branch = flag_pattern("branch-delete");
+        for (pattern, prefix, unit) in [
+            (branch, "", "git "),
+            (branch, "", "git branch "),
+            (branch, "", "git branch --delete "),
+            (branch, "", "git branch --force "),
+            (branch, "git branch", " "),
+            (branch, "git branch -", "d"),
+            (branch, "git branch -", "f"),
+            (branch, "git branch -", "D"),
+            (branch, "git branch -", "q"),
+            (branch, "git branch", " -d"),
+            (branch, "git branch", " -f"),
+            (branch, "git branch", " --delete"),
+            (branch, "git branch --delete", " --force-"),
+            (&AUDIT_PR_MERGE, "", "timeout "),
+            (&AUDIT_PR_MERGE, "", "timeout 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 5 "),
+            (&AUDIT_PR_MERGE, "", ";timeout -k "),
+            (&AUDIT_PR_MERGE, "timeout", " -k"),
+            (&AUDIT_PR_MERGE, "timeout", " -k 5"),
+            (&AUDIT_PR_MERGE, "timeout", " -s=5"),
+            (&AUDIT_PR_MERGE, "timeout ", "5"),
+            (&AUDIT_PR_MERGE, "timeout", " "),
+            (&AUDIT_PR_MERGE, "", "nohup "),
+            (&AUDIT_PR_MERGE, "", "nice -n 5 "),
+            (&AUDIT_PR_MERGE, "nice", " -n"),
+        ] {
+            let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
+            let limit = 100 * text.len();
+            crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(limit)));
+            assert!(
+                matches!(pattern.search_or_err(&text), Ok(None)),
+                "{prefix}{unit}: matched, or more than {limit} backtracks"
+            );
+        }
+    }
+
+    #[test]
     fn quotes_to_lines_is_linear() {
         for (prefix, unit, count) in [
             ("", "'", 100_000),
