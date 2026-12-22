@@ -987,3 +987,19 @@ fn parity_case_checks_name_full_ids() {
         "A parity `--case` check takes a full case id or a glob over it, such as `setup/init-agents-*`",
     );
 }
+
+#[test]
+fn screenshot_check_text() {
+    has(
+        &flat("agents/factory-builder.md"),
+        "A failed `screenshots` check means build.md lacks a saved after shot.",
+    );
+    has(
+        &flat("agents/factory-spec-writer.md"),
+        "add a numbered acceptance criterion that starts `No screenshots: ` and gives the reason.",
+    );
+    has(
+        &flat("references/commands/feature.md"),
+        "The built-in `screenshots` check can fail even when the project has no `.factory/checks.json`.",
+    );
+}

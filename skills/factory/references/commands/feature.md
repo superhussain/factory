@@ -81,7 +81,9 @@ feature.
    failing twice. Any other nonzero exit puts its stderr line in the board `note`, and
    the round goes ahead. A disputed-only round skips pre-review, since the head did not
    move. Its JSON `budget` never changes the exit code or the stage. The code reviewer
-   reads it from `pre-review.md`.
+   reads it from `pre-review.md`. The built-in `screenshots` check can fail even when
+   the project has no `.factory/checks.json`. Handle it like any failed check, and give
+   the builder its local stack again before you resume it.
    Review round N: create `round-N/`, set stage `review`, `round` N, and append an
    all-`pending` entry to `rounds`. Before spawning anyone, run
    `"$RUNTIME" review-plan "$SLUG/<id>" <N>` and run

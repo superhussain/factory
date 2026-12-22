@@ -65,7 +65,9 @@ before. Output tails of failing checks go into `pre-review.md` and reach R2,
 capped at 40 lines per check. Before that, every home `.env` value of 12 or more
 characters and every pattern `retro_redact` knows becomes `[redacted]`. The full
 logs stay in the host's job temp folder and never sync. A missing or invalid file
-gives `PRE-REVIEW: NONE` and reviewers work as before. The board's `base` field
+gives `PRE-REVIEW: NONE` and reviewers work as before, unless the built-in
+`screenshots` check fails. That check runs no command. It reads spec.md, build.md
+and the images build.md links in the job folder. The board's `base` field
 (`job_base`) moves the diff budget, the visible-file diff, grounding, and the
 base branch and `Branch diff:` command in prompts, so it decides which commits
 reviewers read. Checks and the `protected` list always use the project file's base.

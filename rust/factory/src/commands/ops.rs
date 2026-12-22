@@ -9,14 +9,14 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::{checks, claims, worktree};
-use crate::shared::board::{dump_board, load_board, read_board};
+use crate::shared::board::{branch_owner, branch_patterns, dump_board, load_board, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PASEO_ID, TERMINAL};
 use crate::shared::exit::{exit, fail, Res, CONFLICT};
 use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
-use crate::shared::paseo::{paseo_home, paseo_session};
+use crate::shared::paseo::{paseo_session, paseo_workspace};
 use crate::shared::proc::{
     capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
 };
@@ -386,7 +386,7 @@ fn workspace_project(cwd: &str, paths: &[(String, String)]) -> Option<String> {
         .map(|(slug, _)| slug)
 }
 
-/// (orphans, skipped): factory branches on origin, open factory PRs, job worktrees and factory-<id>
+/// (orphans, skipped): job branches on origin, open job PRs, job worktrees and factory-<id>
 /// Paseo workspaces that no open board job owns. Only reads.
 pub(crate) fn orphan_scan(home: &Path) -> Res<(Vec<Value>, Vec<String>)> {
     let board = read_board(home)?;
@@ -426,16 +426,11 @@ fn scan(
         if !Path::new(path).is_dir() {
             continue;
         }
+        let base = worktree::project_base(home, slug).unwrap_or_else(|_| "main".into());
+        let mut argv = vec!["git", "-C", path, "ls-remote", "--heads", "origin"];
+        argv.extend(branch_patterns(jobs, slug));
         let listed = capture(
-            &[
-                "git",
-                "-C",
-                path,
-                "ls-remote",
-                "--heads",
-                "origin",
-                "refs/heads/factory/*",
-            ],
+            &argv,
             None,
             &[("GIT_TERMINAL_PROMPT", "0")],
             Some(git_timeout()),
@@ -454,8 +449,8 @@ fn scan(
                 for line in splitlines(&o.stdout, false) {
                     let reference = line.split_once('\t').map_or(line, |(_, r)| r);
                     if let Some(name) = reference.strip_prefix("refs/heads/") {
-                        if let Some(job_id) = name.strip_prefix("factory/") {
-                            add("branch", json!(slug), job_id, json!(name));
+                        if let Some(job_id) = branch_owner(jobs, slug, &base, name) {
+                            add("branch", json!(slug), &job_id, json!(name));
                         }
                     }
                 }
@@ -502,11 +497,11 @@ fn scan(
         };
         for pr in &prs {
             let head = pr.get("headRefName").and_then(Value::as_str);
-            if let Some(job_id) = head.and_then(|h| h.strip_prefix("factory/")) {
+            if let Some(job_id) = head.and_then(|h| branch_owner(jobs, slug, &base, h)) {
                 add(
                     "pr",
                     json!(slug),
-                    job_id,
+                    &job_id,
                     pr.get("url").cloned().unwrap_or(Value::Null),
                 );
             }
@@ -796,14 +791,10 @@ fn orchestrator_reason(
     (!open.is_empty()).then(|| format!("workspace {wks} still has open jobs: {}", open.join(", ")))
 }
 
-/// The persistent or poc label that keeps wks, as stored, from Paseo's workspaces.json entries;
-/// Err when wks has no entry or its labels value is not an array.
-fn protected_label(store: &[Value], wks: &str) -> Result<Option<String>, String> {
-    let entry = store
-        .iter()
-        .find(|w| w.get("workspaceId").and_then(Value::as_str) == Some(wks))
-        .ok_or("no entry in projects/workspaces.json")?;
-    let labels = match entry.get("labels") {
+/// The persistent or poc label on Paseo's workspace record, as stored; Err when its labels value is
+/// not an array.
+fn protected_label(workspace: &Value) -> Result<Option<String>, String> {
+    let labels = match workspace.get("labels") {
         None => return Ok(None),
         Some(Value::Array(a)) => a,
         Some(_) => return Err("labels is not an array".into()),
@@ -974,14 +965,7 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             return Ok(());
         }
     }
-    let store = paseo_home()
-        .and_then(|h| fs::read(h.join("projects").join("workspaces.json")).ok())
-        .ok_or("cannot read projects/workspaces.json".to_string())
-        .and_then(|b| match loads(&String::from_utf8_lossy(&b)) {
-            Ok(Value::Array(store)) => Ok(store),
-            _ => Err("projects/workspaces.json is not a JSON array".to_string()),
-        });
-    let reason = match store.and_then(|s| protected_label(&s, wks)) {
+    let reason = match paseo_workspace(wks).and_then(|w| protected_label(&w)) {
         Ok(None) => None,
         Ok(Some(label)) => Some(format!("workspace {wks} is labeled {label}")),
         Err(cause) => Some(format!("workspace {wks} labels unknown: {cause}")),
@@ -1394,13 +1378,7 @@ mod tests {
 
     #[test]
     fn archive_protected_labels() {
-        let store = |entry: Value| [json!({"workspaceId": "wks_other"}), entry];
-        let label = |labels: Value| {
-            protected_label(
-                &store(json!({"workspaceId": "wks_0a1b", "labels": labels})),
-                "wks_0a1b",
-            )
-        };
+        let label = |labels: Value| protected_label(&json!({ "labels": labels }));
         assert_eq!(label(json!(["Persistent"])), Ok(Some("Persistent".into())));
         assert_eq!(label(json!(["Blue", " POC "])), Ok(Some(" POC ".into())));
         assert_eq!(label(json!(["Blue"])), Ok(None));
@@ -1408,14 +1386,7 @@ mod tests {
         for bad in [json!("persistent"), json!(null), json!({"0": "poc"})] {
             assert_eq!(label(bad), Err("labels is not an array".into()));
         }
-        assert_eq!(
-            protected_label(&store(json!({"workspaceId": "wks_0a1b"})), "wks_0a1b"),
-            Ok(None)
-        );
-        assert_eq!(
-            protected_label(&store(json!({"workspaceId": "wks_0a1b"})), "wks_9z"),
-            Err("no entry in projects/workspaces.json".into())
-        );
+        assert_eq!(protected_label(&json!({})), Ok(None));
     }
 
     #[test]
