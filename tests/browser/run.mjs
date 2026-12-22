@@ -2561,6 +2561,19 @@ async function capture(outdir, referencePath) {
     };
     await view("template-page-1280", 1280, 900, "light", openTemplatePage);
     await view("template-page-390", 390, 844, "dark", openTemplatePage, true);
+    // The kit's UI-state toggle with Markdown picked.
+    const openKitStates = async (page) => {
+      await openTemplatePage(page);
+      const frame = page
+        .frames()
+        .find((f) => f.url().split("#")[0].endsWith("/pre-review.walkthrough.html"));
+      await frame.waitForSelector("[data-st=md]", { timeout: 30000 });
+      await frame.click("[data-st=md]");
+      await frame.$eval("#states figure", (el) =>
+        el.scrollIntoView({ block: "start", behavior: "instant" }),
+      );
+    };
+    await view("kit-states-1280", 1280, 900, "light", openKitStates);
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");
