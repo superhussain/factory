@@ -66,8 +66,9 @@ capped at 40 lines per check. Before that, every home `.env` value of 12 or more
 characters and every pattern `retro_redact` knows becomes `[redacted]`. The full
 logs stay in the host's job temp folder and never sync. A missing or invalid file
 gives `PRE-REVIEW: NONE` and reviewers work as before. The board's `base` field
-(`job_base`) moves only the diff budget, the visible-file diff and grounding.
-Checks and the `protected` list always use the project file's base.
+(`job_base`) moves the diff budget, the visible-file diff, grounding, and the
+base branch and `Branch diff:` command in prompts, so it decides which commits
+reviewers read. Checks and the `protected` list always use the project file's base.
 
 Every base read names `refs/remotes/origin/<base>` in full, so a tag or branch
 called `origin/<base>` cannot stand in for it. Those reads run git with

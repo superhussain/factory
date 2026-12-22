@@ -73,7 +73,7 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
 }
 ```
 
-`branch` is the job's git branch. `factory start` sets `factory/<id>`; patch it when the project uses another format. `base` is set only when the PR targets a branch other than the project base. `build-landed`, `prompt`, `pre-review`, `review-plan` and `grounding` read both. An unsafe name exits 2.
+`branch` is the job's git branch. `factory start` sets `factory/<id>`; patch it when the project uses another format. `base` is set only when the PR targets a branch other than the project base. `build-landed`, `prompt`, `pre-review`, `review-plan` and `grounding` read both. A name must start with a letter or digit, use only letters, digits, `.`, `_`, `/` and `-`, be at most 200 characters, and not contain `..`. An unsafe name, or a `base` equal to the job's branch, exits 2 and nothing is pushed: correct the field with a board patch and run the command again. `build-landed` exits 4 when `branch` is the project base, the job's `base`, `main` or `master`.
 
 `pr` is set once the PR is open and kept when the job moves to `merged` or `closed`. The
 dashboard links only exact `https://github.com/<repo>/pull/<n>` URLs for the

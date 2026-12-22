@@ -769,7 +769,7 @@ Loop step 5 runs `factory repeats <slug>/<job-id> <round>` below the round cap a
 | No `spec.md` in the job folder | `none (the job folder has no spec.md)` |
 | `spec.md` is a link | `none (spec.md is a symlink or junction)` |
 | No usable Files path | `none (spec.md has no task Files paths)` |
-| `fetch_base` failed | `none (the base could not be fetched)` |
+| `fetch_base` failed for the job base, or for the project base on a stacked rider. When only the board's `base` failed, the checks still run | `none (the base could not be fetched)` |
 | Git numstat fails | `none (the branch diff could not be read)` |
 
 ## Rollback
