@@ -13,6 +13,8 @@
       "argv": ["--home", "{home}", "worktree", "other/001-test"],
       "home": "worktree",
       "stubs": {},
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 4,
       "from": "tests/cli/test_cleanup.py::CleanupTest.test_bad_target_and_unknown_project"
     },
     {
@@ -20,6 +22,8 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {},
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 6,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_failed_fetch_leaves_the_url_out"
     },
     {
@@ -43,6 +47,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 6,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_clean_clone_is_safe"
     },
     {
@@ -72,6 +78,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 6,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_missing_local_base"
     },
     {
@@ -138,6 +146,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 6,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_worktree_stops_on_a_foreign_job_branch"
     },
     {
@@ -179,6 +189,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 5,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_worktree_passes_a_clean_clone_to_the_branch_lookup"
     },
     {
@@ -226,6 +238,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 4,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_worktree_passes_a_clean_clone_to_the_branch_lookup"
     },
     {
@@ -298,6 +312,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 1,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_clean_clone_is_safe"
     },
     {
@@ -370,6 +386,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 1,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_clean_clone_is_safe"
     },
     {
@@ -442,6 +460,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 0,
       "from": "tests/cli/test_prebuild.py::PrebuildTest.test_no_file_does_nothing"
     },
     {
@@ -539,7 +559,247 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 1,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_clean_clone_is_safe"
+    },
+    {
+      "id": "worktree/board-branch-from-origin",
+      "argv": ["--home", "{home}", "worktree", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "fetch",
+              "-q",
+              "origin",
+              "+refs/heads/main:refs/remotes/origin/main"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/remotes/origin/main"],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/main"],
+            "stdout": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/heads/main"],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "ls-remote",
+              "origin",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\trefs/heads/dev/PLAN-1234-delivery-grid\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "fetch",
+              "origin",
+              "+refs/heads/dev/PLAN-1234-delivery-grid:refs/remotes/origin/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-parse",
+              "--verify",
+              "-q",
+              "refs/remotes/origin/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "worktree",
+              "add",
+              "-b",
+              "dev/PLAN-1234-delivery-grid",
+              "{home}/worktrees/sample/001-test",
+              "origin/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "rev-list",
+              "--left-right",
+              "--count",
+              "HEAD...origin/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "0\t0\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "build",
+                "branch": "dev/PLAN-1234-delivery-grid"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "worktree/unsafe-board-branch",
+      "argv": ["--home", "{home}", "worktree", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [{ "id": "001-test", "project": "sample", "stage": "build", "branch": "-x" }]
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "worktree/existing-other-branch",
+      "argv": ["--home", "{home}", "worktree", "sample/001-test"],
+      "home": "worktree-existing",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "fetch",
+              "-q",
+              "origin",
+              "+refs/heads/main:refs/remotes/origin/main"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/remotes/origin/main"],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/main"],
+            "stdout": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/heads/main"],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-parse",
+              "--verify",
+              "-q",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-list",
+              "--max-parents=0",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "ls-remote",
+              "origin",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "HEAD"],
+            "stdout": "refs/heads/factory/001-test\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "build",
+                "branch": "dev/PLAN-1234-delivery-grid"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 6
     },
     {
       "id": "worktree/prebuild-skips",
@@ -639,6 +899,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 0,
       "from": "tests/cli/test_prebuild.py::PrebuildTest.test_uncommitted_lockfile_skips"
     },
     {
@@ -711,6 +973,8 @@
           }
         ]
       },
+      "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
+      "exit": 0,
       "from": "tests/cli/test_prebuild.py::PrebuildTest.test_bad_json_says_the_format"
     },
     {

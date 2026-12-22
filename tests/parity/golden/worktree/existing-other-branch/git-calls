@@ -1,0 +1,9 @@
+{"argv": ["-C", "checkout", "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"]}
+{"argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/remotes/origin/main"]}
+{"argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/main"]}
+{"argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/heads/main"]}
+{"argv": ["-C", "checkout", "rev-list", "--max-parents=0", "refs/heads/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "checkout", "ls-remote", "origin", "refs/heads/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/remotes/origin/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "{home}/worktrees/sample/001-test", "symbolic-ref", "HEAD"]}
