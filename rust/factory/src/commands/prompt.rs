@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::cli::Call;
 use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::dev_port::{claim_port, port_range};
-use crate::shared::board::{job_base, job_branch, lead_of, read_board};
+use crate::shared::board::{job_base, job_branch, lead_of, on_job_branch, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
     tag_lookalike, BABYSIT_SENTENCE, NOTE_INVISIBLE, NOTE_LINK, NOTE_PHRASES, NOTE_SECRETS,
@@ -630,6 +630,22 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
     let runtime = runtime_path()?;
     let base = job_base(&data, &job_id, project_base)?;
     let tree_branch = job_branch(&data, &tree_id)?;
+    let rider = stacked
+        .as_ref()
+        .filter(|_| role == "build")
+        .map(|s| Ok((s, job_branch(&data, s)?)))
+        .transpose()?;
+    let checked_out = |id: &str, branch: &str| {
+        let wt = worktrees.join(id);
+        if wt.is_dir() {
+            on_job_branch(&wt, id, branch)?;
+        }
+        Ok(())
+    };
+    checked_out(&tree_id, &tree_branch)?;
+    if let Some((id, branch)) = &rider {
+        checked_out(id, branch)?;
+    }
     let temp = make_job_temp(&slug, &job_id)?;
     let mut lines = vec![
         format!("Job id: {job_id}"),
@@ -703,11 +719,10 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         if let Some(round_folder) = &round_folder {
             lines.push(format!("Round folder: {}", round_folder.display()));
         }
-        if let Some(stacked) = &stacked {
+        if let Some((stacked, branch)) = &rider {
             lines.push(format!(
-                "Rider worktree: {} (branch {})",
-                worktrees.join(stacked).display(),
-                job_branch(&data, stacked)?
+                "Rider worktree: {} (branch {branch})",
+                worktrees.join(stacked).display()
             ));
         }
         lines.push(run_section_line(

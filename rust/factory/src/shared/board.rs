@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use super::board_client;
 use super::consts::{BATCH_REF, BRANCH_NAME, IDEA, TERMINAL};
 use super::exit::{fail, Res};
+use super::proc::git;
 use super::py::repr;
 use super::pyjson::{dumps, loads, COMPACT};
 use super::pyval::{py_str, truthy};
@@ -97,6 +98,29 @@ pub fn job_base(data: &Value, job_id: &str, project_base: &str) -> Res<String> {
         ));
     }
     Ok(base)
+}
+
+/// Exits 4 unless the worktree has the job's board branch checked out. The default branch is not checked.
+pub fn on_job_branch(wt: &Path, job_id: &str, branch: &str) -> Res<()> {
+    if branch == format!("factory/{job_id}") {
+        return Ok(());
+    }
+    let head = git(wt, &["symbolic-ref", "--short", "HEAD"]);
+    if head == branch {
+        return Ok(());
+    }
+    let on = if head.is_empty() {
+        "no branch"
+    } else {
+        head.as_str()
+    };
+    Err(fail(
+        format!(
+            "{} has {on} checked out, but the board says {branch} for {job_id}; no push or prompt was made",
+            wt.display()
+        ),
+        4,
+    ))
 }
 
 /// Python's `patch_job`: merge patch into one job, stamp it, and move its riders. Returns the job.
@@ -312,6 +336,8 @@ pub fn snoozed(j: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::fs::temp_dir;
+    use crate::shared::sh_git;
 
     #[test]
     fn answered_reads_the_note() {
@@ -329,6 +355,30 @@ mod tests {
         assert!(gate_held(&row("needs-human", "gate: tracer-scope")));
         assert!(!gate_held(&row("needs-human", ANSWERED_NOTE)));
         assert!(!gate_held(&row("build", "gate: spec-approval")));
+    }
+
+    #[test]
+    fn on_job_branch_reads_the_checkout() {
+        const ID: &str = "014-delivery-grid";
+        const BRANCH: &str = "dev/PLAN-1234-delivery-grid";
+        let wt = temp_dir("on-job-branch");
+        sh_git(&wt, &["init", "-q", "-b", BRANCH]);
+        sh_git(&wt, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let check = |branch: &str| on_job_branch(&wt, ID, branch).map_err(|e| (e.code, e.stderr));
+        let refused = |on: &str, branch: &str| {
+            Err((
+                4,
+                format!(
+                    "{} has {on} checked out, but the board says {branch} for {ID}; no push or prompt was made\n",
+                    wt.display()
+                ),
+            ))
+        };
+        assert_eq!(check(BRANCH), Ok(()));
+        assert_eq!(check("develop"), refused(BRANCH, "develop"));
+        sh_git(&wt, &["checkout", "-q", "--detach"]);
+        assert_eq!(check(BRANCH), refused("no branch", BRANCH));
+        assert_eq!(check(&format!("factory/{ID}")), Ok(()));
     }
 
     #[test]
