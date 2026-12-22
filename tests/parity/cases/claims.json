@@ -2536,6 +2536,116 @@
       "exit": 0
     },
     {
+      "id": "claims/handoff-board-branch",
+      "argv": ["--home", "{home}", "handoff", "sample/001-test"],
+      "home": "claims-hold",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "branch", "--show-current"],
+            "stdout": "dev/PLAN-1234-delivery-grid\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "{home}/worktrees/sample/001-test", "rev-parse", "HEAD"],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "{home}/worktrees/sample/001-test",
+              "ls-remote",
+              "origin",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/heads/dev/PLAN-1234-delivery-grid\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "env": { "FACTORY_SESSION": "s1" },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"dev/PLAN-1234-delivery-grid\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"},\"paseo\":{\"server\":\"srv-mac\",\"agent\":\"agent-1\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          [200, []],
+          [
+            200,
+            [
+              {
+                "name": "handoff.md",
+                "etag": "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\""
+              }
+            ]
+          ]
+        ],
+        "PUT /api/jobs/sample/001-test/handoff.md": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "claims/handoff-unsafe-branch",
+      "argv": ["--home", "{home}", "handoff", "sample/001-test"],
+      "home": "claims-hold",
+      "stubs": {},
+      "env": { "FACTORY_SESSION": "s1" },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"branch\":\"-x\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2026-11-01T00:00:00Z\"},\"paseo\":{\"server\":\"srv-mac\",\"agent\":\"agent-1\"}}]}\n"
+        ]
+      },
+      "exit": 2
+    },
+    {
       "id": "claims/handoff-records-goal",
       "argv": ["--home", "{home}", "handoff", "sample/001-test"],
       "home": "handoff-records-goal",
