@@ -1195,6 +1195,130 @@
       "exit": 1
     },
     {
+      "id": "worktree/cleanup-board-branch-worktree-list-fails",
+      "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "worktree", "prune"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/develop"],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "for-each-ref", "--format=%(refname)", "refs/heads"],
+            "stdout": "refs/heads/develop\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "worktree", "list", "--porcelain"],
+            "stdout": "",
+            "stderr": "fatal: list failed\n",
+            "code": 128
+          },
+          {
+            "argv": ["-C", "checkout", "merge-base", "--is-ancestor", "refs/heads/develop", "HEAD"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "branch", "-d", "develop"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged",
+                "branch": "develop"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
+      "id": "worktree/cleanup-board-branch-refs-list-fails",
+      "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "worktree", "prune"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/develop"],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "for-each-ref", "--format=%(refname)", "refs/heads"],
+            "stdout": "",
+            "stderr": "fatal: list failed\n",
+            "code": 128
+          },
+          {
+            "argv": ["-C", "checkout", "worktree", "list", "--porcelain"],
+            "stdout": "worktree /srv/checkout\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/main\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "merge-base", "--is-ancestor", "refs/heads/develop", "HEAD"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "branch", "-d", "develop"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged",
+                "branch": "develop"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
       "id": "worktree/cleanup-board-branch-wrong-case",
       "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
       "home": "worktree",
