@@ -568,7 +568,7 @@ fn audit_flags(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let sudo_text = if runs || AUDIT_SHELL_INPUT.search_or_err(s)?.is_some() {
+        let sudo_text = if audit_runs_quoted(s)? {
             s.replace(['\'', '"'], "\n")
         } else {
             delete_text.clone()
