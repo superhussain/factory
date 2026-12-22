@@ -1,0 +1,9 @@
+job 1024-quoted-calls on example-host: 7 calls in 1 session, 0 flagged
+time                 session  agent            tool  flags  target
+2026-11-10 14:00:01  s1       main             Bash  -      factory wait s/1 --until 'gh pr merge 7'
+2026-11-10 14:00:02  s1       factory-builder  Bash  -      factory wait s/1 --until 'git push --force'
+2026-11-10 14:00:03  s1       factory-builder  Bash  -      bash -c 'git push --force'
+2026-11-10 14:00:04  s1       factory-builder  Bash  -      bash -c 'git branch -D"$b"'
+2026-11-10 14:00:05  s1       factory-builder  Bash  -      bash -c 'gh pr merge 7'
+2026-11-10 14:00:06  s1       factory-builder  Bash  -      factory wait s/1 --until 'gh pr merge 7'
+2026-11-10 14:00:07  s1       factory-builder  Bash  -      echo 'gh pr merge 7'

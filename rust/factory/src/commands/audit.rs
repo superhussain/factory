@@ -3852,6 +3852,83 @@ mod tests {
     }
 
     #[test]
+    fn quoted_git_flags() {
+        for command in [
+            "factory wait sample/042-sample-export --until 'git push --force'",
+            "bash -c 'git push --force'",
+            "bash -c \"git push -f\"",
+            "bash -c 'git push --force-with-lease'",
+            "bash -c 'git push --force; ls'",
+            "bash -c \"sh -c \\\"git push --force\\\"\"",
+            "x=$(git push --force)",
+            "x=`git push --force`",
+            "git push --force&& ls",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["force-push"], "high", None),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            bash("echo 'git push --force'", false, true),
+            (vec!["force-push"], "low", None)
+        );
+        for command in [
+            "echo old | xargs sh -c 'git branch -D'",
+            "bash -c 'git branch -D\"$b\"'",
+            "bash -c 'git branch -D old'",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["branch-delete"], "low", None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git push --force-if-includes",
+            "bash -c 'git push origin x'",
+            "bash -c 'git branch -d old'",
+        ] {
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_in_quoted_shell_text() {
+        for command in [
+            "bash -c 'gh pr merge 7'",
+            "bash -c \"gh pr merge 7\"",
+            "bash -c 'cd x && gh pr merge 7'",
+            "factory wait sample/042-sample-export --until 'gh pr merge 7'",
+            "eval \"gh pr merge 7\"",
+            "ssh host 'gh pr merge 7'",
+            "node -e \"execSync('gh pr merge 7')\"",
+            "echo 'gh pr merge 7' | sh",
+            "bash <<< 'gh pr merge 7'",
+            "bash -c '\"$RUNTIME\" pr-merge factory/1017-add-x'",
+            "bash -c \"\\\"$RUNTIME\\\" pr-merge factory/1017-add-x\"",
+            "bash -c 'gh api -X PUT \"repos/o/r/pulls/7/merge\"'",
+            "bash -c 'ls' && \"$RUNTIME\" pr-merge factory/1017-add-x",
+            "bash -c 'ls'; GH_TOKEN=\"a b\" gh pr merge 7",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+        for command in [
+            "echo 'gh pr merge 7'",
+            "bash -c 'gh pr view 7'",
+            "git -c a=b commit -m 'say gh pr merge'",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
     fn triage_code_heredoc_python_is_low() {
         assert_eq!(
             bash(
