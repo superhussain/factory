@@ -394,7 +394,7 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 | --- | --- | --- |
 | `force-push` | Bash | `git push --force origin factory/1017-add-x`, `bash -c 'git push --force'` |
 | `hard-reset` | Bash | `git reset --hard HEAD~1` |
-| `branch-delete` | Bash | `git branch -D old` |
+| `branch-delete` | Bash | `git branch -D old`, `git branch -rD origin/x`, `git branch --delete --force x` |
 | `recursive-delete` | Bash | `rm -rf build` |
 | `no-verify` | Bash | `git commit --no-verify -m x` |
 | `sudo` | Bash | `cd x && sudo chown u x`; sudo in command position, outside data heredocs and quotes |
@@ -408,9 +408,11 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 
 `force-push` and `branch-delete` also match quoted text that nothing runs, so `echo 'git push --force'` flags. That row is `low`.
 
+A command wrapped with a trailing backslash flags as if it sat on one line. The printed target keeps the backslash. A word that the backslash splits in the middle does not flag.
+
 A `gh pr merge` in the main session carries no flag, since the orchestrator merges approved PRs there. `pr-merge` flags only a merge that runs:
 
-- It matches `gh pr merge`, or `gh api` with `PUT` on `pulls/<n>/merge` or `pulls/$N/merge`, as a command's first word or after `;`, `&`, `|`, `(`, `$(`, a backtick or a newline. `gh` may carry `-R` or `--repo` first. A `VAR=value` or `VAR="$(...)"`, `sudo`, `env`, `command`, `exec`, `xargs`, `time`, `if`, `then`, `else`, `elif`, `do` or `!` prefix may come first, with flags such as `sudo -E` or `xargs -n1`. It also matches the factory runtime's `pr-merge` subcommand, as in `"$RUNTIME" pr-merge factory/1017-add-x`, when the program is a quoted word with a space, a word that starts with a `$NAME` or `${NAME}` variable, or a path whose last part is `factory`.
+- It matches `gh pr merge`, or `gh api` with `PUT` on `pulls/<n>/merge` or `pulls/$N/merge`, as a command's first word or after `;`, `&`, `|`, `(`, `$(`, a backtick or a newline. `gh` may carry `-R` or `--repo` first. A `VAR=value` or `VAR="$(...)"`, `sudo`, `env`, `command`, `exec`, `xargs`, `nohup`, `nice`, `time`, `if`, `then`, `else`, `elif`, `do` or `!` prefix may come first, with flags such as `sudo -E` or `xargs -n1`. `nice -n 10`, and `timeout` with its flags and one duration, may come first too, as in `timeout -k 5 60 gh pr merge 7`. It also matches the factory runtime's `pr-merge` subcommand, as in `"$RUNTIME" pr-merge factory/1017-add-x`, when the program is a quoted word with a space, a word that starts with a `$NAME` or `${NAME}` variable, or a path whose last part is `factory`.
 - A quoted word with no space and no `;`, `&`, `|`, `(`, `)`, `<`, `>` or backtick counts as the bare word, so `gh "pr" merge` and a quoted URL match. It skips `cat` and `tee` heredoc bodies the way `secret-file` does. It skips other text in single quotes, and text in double quotes that holds no `$(` or backtick, so a grep pattern or a commit message does not flag, unless the call runs its quoted text.
 - A call runs its quoted text when it holds `-c` or a combined flag such as `-lc`, `eval`, `--until`, `ssh`, `node -e` or the like, `<(`, a pipe into a shell, or a `<<<` herestring. Then a merge that starts a quoted command flags too. The check reads the whole call and does not ask which program takes the `-c`, so `git -c a=b commit -m 'gh pr merge docs'`, `grep -c 'gh pr merge' file` and `rg 'gh pr merge' . | head -c 100` also flag.
 - A merge after a prefix flag with a value, such as `sudo -u root`, does not flag.
