@@ -26,7 +26,6 @@ const PROFILE_KEYS = [
   "agent_links",
 ];
 const OPTIONAL_PROFILE_KEYS = ["jira_origin", "embed_origins", "tracer_receipt_key"];
-const DESKTOP_EMBED_ORIGINS = ["paseo://app"];
 
 const DNS = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/;
 // oxlint-disable-next-line no-control-regex
@@ -85,9 +84,12 @@ function imageOrigins(value) {
 export function embedOrigins(value) {
   originList(value, "embed_origins");
   for (const origin of value) {
-    if (DESKTOP_EMBED_ORIGINS.includes(origin)) continue;
+    if (origin === "paseo://app")
+      fail(
+        "embed_origins entry paseo://app is no longer supported; Paseo desktop opens the board in a browser tab, so remove it",
+      );
     if (!origin.startsWith("https://"))
-      fail("embed_origins entry must be a canonical https origin or paseo://app");
+      fail("embed_origins entry must be a canonical https origin");
     httpsOrigin(origin, "embed_origins entry");
   }
   return [...value];

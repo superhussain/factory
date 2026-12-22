@@ -218,23 +218,27 @@ test("render with a jira origin", (t) => {
   );
 });
 
-test("render with embed origins, the desktop one included", (t) => {
+test("render with embed origins", (t) => {
   assert.equal(
     renderVars(t, { embed_origins: ["https://paseo.example.test"] }).FACTORY_EMBED_ORIGINS,
     '["https://paseo.example.test"]',
   );
-  const origins = ["https://paseo.example.test", "paseo://app"];
-  assert.equal(
-    runCli(["check", "--profile", writeProfile(t, { ...base(), embed_origins: origins })]).status,
-    0,
-  );
-  assert.equal(
-    renderVars(t, { embed_origins: origins }).FACTORY_EMBED_ORIGINS,
-    '["https://paseo.example.test", "paseo://app"]',
+});
+
+test("embed origins reject paseo://app with a removal hint", (t) => {
+  const result = runCli([
+    "check",
+    "--profile",
+    writeProfile(t, { ...base(), embed_origins: ["https://paseo.example.test", "paseo://app"] }),
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stderr,
+    /embed_origins entry paseo:\/\/app is no longer supported; Paseo desktop opens the board in a browser tab, so remove it$/m,
   );
 });
 
-test("embed origins reject bad desktop entries and http", (t) => {
+test("embed origins reject bad entries and http", (t) => {
   for (const entry of [
     "paseo://app/",
     "paseo://*",
@@ -249,10 +253,7 @@ test("embed origins reject bad desktop entries and http", (t) => {
       writeProfile(t, { ...base(), embed_origins: [entry] }),
     ]);
     assert.notEqual(result.status, 0, entry);
-    assert.match(
-      result.stderr,
-      /embed_origins entry must be a canonical https origin or paseo:\/\/app/,
-    );
+    assert.match(result.stderr, /embed_origins entry must be a canonical https origin$/m);
   }
 });
 

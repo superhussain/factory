@@ -19,6 +19,8 @@ Access. The apply step hands off to the operator gates in
 | `title` | `deploy/profile.json` | Server operator |
 | `origin` (instance URL) | `deploy/profile.json`, then each device's `config.md` `api_url` | Server operator, then each device host |
 
+`embed_origins` no longer accepts `paseo://app`. Remove it from `deploy/profile.json` and from the `FACTORY_DEPLOY_PROFILE` variable before you update, or `check` and `deploy-main` stop.
+
 Changing `account_id`, `worker_name`, `bucket_name`, `issuer` or `audience` moves
 storage or authentication. Follow [cloudflare.md](cloudflare.md) and the backup
 gate in [recovery.md](recovery.md) for those instead.

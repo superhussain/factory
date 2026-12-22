@@ -74,7 +74,7 @@ const cspFor = (origin) =>
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
   `style-src 'unsafe-inline'; img-src data: ${origin}/jobs/sample/001-walkthrough/; ` +
   "base-uri 'none'; form-action 'none'; " +
-  "frame-ancestors 'self' https://paseo.example.test paseo://app";
+  "frame-ancestors 'self' https://paseo.example.test";
 
 const PROBE = "origin:null cookie:blocked parent:blocked storage:blocked fetch:blocked";
 
