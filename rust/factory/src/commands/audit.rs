@@ -44,7 +44,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)(?=[\s='"`;&|)<>\\]|$)"#,
+            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
             Flags::NONE,
         ),
     ),
@@ -55,7 +55,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "branch-delete",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s-D(?=[\s'"`;&|)<>\\]|$)"#,
+            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
             Flags::NONE,
         ),
     ),
@@ -3896,6 +3896,16 @@ mod tests {
             "x=$(git push --force)",
             "x=`git push --force`",
             "git push --force&& ls",
+            "git push \"--force\"",
+            "git push '-f' origin x",
+            "bash -c \"git push \\\"--force\\\"\"",
+            "git push -fu origin x",
+            "git push -uf origin x",
+            "bash -c 'git push -fu origin x'",
+            "git push origin +x",
+            "git push origin '+x'",
+            "git push origin \"+$b\"",
+            "bash -c 'git push origin +x'",
         ] {
             assert_eq!(
                 bash(command, false, true),
@@ -3911,6 +3921,8 @@ mod tests {
             "echo old | xargs sh -c 'git branch -D'",
             "bash -c 'git branch -D\"$b\"'",
             "bash -c 'git branch -D old'",
+            "git branch \"-D\" old",
+            "git branch '-D' old",
         ] {
             assert_eq!(
                 bash(command, false, true),
@@ -3920,6 +3932,10 @@ mod tests {
         }
         for command in [
             "git push --force-if-includes",
+            "git push --follow-tags",
+            "git push -u origin x",
+            "git push -ofast origin x",
+            "git push origin \"x-$(date +%s)\"",
             "bash -c 'git push origin x'",
             "bash -c 'git branch -d old'",
         ] {
