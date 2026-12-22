@@ -76,7 +76,7 @@ the lower one wins.
 ## Loop
 
 Run `"$RUNTIME" pr-state "$SLUG/<id>"`. It prints one JSON line,
-`{"pr","state","review","bots","checks","queued","conflict","stacked","base","next","ci_log","threads","merge_queue","items","capped","rearm","behind"}`. Exit 4 (bad `pr`) or 5
+`{"pr","state","review","bots","checks","queued","conflict","stacked","base","next","ci_log","threads","merge_queue","items","capped","rearm","behind","head","board_base"}`. Exit 2 (unsafe board `base`), 4 (bad `pr`) or 5
 (gh failed): patch `{"needs": "<the stderr line>", "babysit": null, "claim": null}`, report
 that line and stop. Otherwise act on `next`, then read again.
 
@@ -111,8 +111,9 @@ patch, or a hand-back. After a merge or queue command, read again. A queued PR r
 | `fix-ci` | a required check is `fail` or `cancel` | when the notes allow a rerun and the failed log shows a flake, rerun once as below; otherwise fix from `ci_log.tail` when it is set, else from `gh run view --log-failed`, commit, push | hand back, or the `ci_log` problem patch below when `ci_log.problem` is set |
 | `wait` | required checks pending, no checks yet within 120 seconds of the head commit, or an approved PR is queued | run `watch "$SLUG/<id>" --pr`, then act on its pr reading | run `watch "$SLUG/<id>" --pr`, then act on its pr reading |
 | `wait-base` | `stacked` is true: the PR targets another PR's branch, not `$BASE`, and nothing else is left | run `watch "$SLUG/<id>" --pr`, then act on its pr reading | hand back |
+| `base-mismatch` | the PR targets `base`, but reviewers read it against `board_base`, and nothing above is left | patch `{"needs": "PR #<n> targets <base>, but reviewers read it against <board_base>: run /factory rework <id> read the whole diff against <base>. It clears base and starts a full review", "babysit": null, "claim": null}` and stop | patch `{"needs": "PR #<n> targets <base>, but reviewers read it against <board_base>: run /factory rework <id> read the whole diff against <base>. It clears base and starts a full review", "babysit": null, "claim": null}` and stop |
 | `update` | `behind` is above 0: the head lacks that many commits of `base` and nothing above is left. `behind` is `null` unless the PR would otherwise merge with no merge queue | run `gh pr update-branch <n> -R "$REPO"` once, then read again. If it fails, patch `{"needs": "PR #<n> is <behind> commits behind <base> and gh pr update-branch failed: <its first stderr line>. Merge <base> into the branch on GitHub, then press Babysit PR again", "babysit": null, "claim": null}` and stop | hand back |
-| `merge` | otherwise | when `merge_queue` is true, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below. Otherwise `gh pr merge <n> -R "$REPO" --merge --delete-branch`; if that fails, `gh pr merge <n> -R "$REPO" --auto --merge` once; if that fails too, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below | when `merge_queue` is true, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below. Otherwise hand back |
+| `merge` | otherwise | when `merge_queue` is true, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below. Otherwise `gh pr merge <n> -R "$REPO" --merge --delete-branch --match-head-commit <head>`, with the reading's `head`; if that fails, read again, and act on the new reading when its `head` or `next` differs; else `gh pr merge <n> -R "$REPO" --auto --merge --match-head-commit <head>` once; if that fails too, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below | when `merge_queue` is true, `"$RUNTIME" pr-queue "$SLUG/<id>"` once, then act on its result as below. Otherwise hand back |
 
 - Push only to `origin HEAD:factory/<id>`, with the push command above and no force flags: never
   `--force`, `--force-with-lease`, `-f`, a `+` refspec, another remote or another
@@ -150,10 +151,12 @@ patch, or a hand-back. After a merge or queue command, read again. A queued PR r
   | any other `failed` or `refused` | 1 | run the Queue check below |
   | still pending after 120 seconds | 3 | run the Queue check below |
 
-  Exit 4 (a bad or stacked `pr`) uses the stderr-line needs patch above. Exit 5 (gh
+  Exit 4 whose stderr names `the board base` uses the `base-mismatch` row's patch. Any
+  other exit 4 (a bad or stacked `pr`) uses the stderr-line needs patch above. Exit 5 (gh
   failed) runs the Queue check. Run `pr-queue` at most twice per session. A
   required-workflow merge push counts toward the 3-push cap.
 - Queue check: run `"$RUNTIME" pr-state "$SLUG/<id>"`. When `queued` is true, act on that reading. Otherwise, when this session has run `pr-queue` once, run it once more and act on its result. Otherwise patch `{"needs": "PR #<n> could not enter the merge queue after two tries: <detail, or the stderr line on exit 5>. Fix that on GitHub, then press Babysit PR again", "babysit": null, "claim": null}` and stop. Never hand a person a queue add before the second try.
+- Never clear or change the job's `base` here. Only a new review round may.
 - Never merge while `stacked` is true. The merge commands would land the PR in its
   parent's branch. GitHub retargets it to `$BASE` once the parent merges, and the next
   reading moves on.

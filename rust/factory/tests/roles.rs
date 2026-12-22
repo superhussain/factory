@@ -758,7 +758,13 @@ fn checks_are_sized_to_the_change() {
             "skip `worktree` and leave `$WT` unset",
             "grep -lixF --exclude='*.documents.md' \"repo: <owner/name>\"",
             "| `update` |",
-            "\"rearm\",\"behind\"",
+            "\"rearm\",\"behind\",\"head\",\"board_base\"",
+            "| `base-mismatch` |",
+            "--merge --delete-branch --match-head-commit <head>`",
+            "--auto --merge --match-head-commit <head>` once",
+            "run /factory rework <id> read the whole diff against <base>.",
+            "Exit 4 whose stderr names `the board base` uses the `base-mismatch` row's patch.",
+            "Never clear or change the job's `base` here.",
             "gh pr update-branch failed: <its first stderr line>",
             "It does not lift any other gate, nor a sibling project's `merge: human`.",
             "Keep `$SIBLING_MERGE` as `auto` only when every run exits 0",
@@ -783,6 +789,25 @@ fn checks_are_sized_to_the_change() {
     has(
         &flat("references/claims.md"),
         "A session already running babysit.md is the babysitter: it ignores the line and goes on with its loop.",
+    );
+}
+
+#[test]
+fn a_cleared_base_gets_a_full_review() {
+    let execution = flat("references/execution.md");
+    has(
+        &execution,
+        "Run the rest of loop step 4 for that round in full.",
+    );
+    lacks(&execution, "without `review-plan` or `carry`");
+    lacks(&execution, "leave base set");
+    has(
+        &flat("references/commands/rework.md"),
+        "When `stacked` is false and `board_base` is not `base`",
+    );
+    has(
+        &flat("references/commands/feature.md"),
+        "run step 4 in full instead, even when the head didn't move.",
     );
 }
 

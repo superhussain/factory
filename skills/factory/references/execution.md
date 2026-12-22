@@ -247,13 +247,13 @@ targets another branch than the one reviewers diffed against. Nothing merged. Ev
 reviewer must read the whole diff in a new round N+1, which counts in the current cycle.
 At the round cap, leave `base` set, patch `automerge` false, and move the job to
 `needs-human` instead, with the stderr line as the note and `needs` `run /factory rework
-<id> <note> and leave base set: the next merge attempt then starts a full review`.
+<id> read the whole diff: it clears base and starts a full review`.
 Below the cap, create `round-<N+1>/`, then in one patch set `base` null, `automerge`
 false, `stage` `review`, `round` N+1 and `note` `base cleared: reviewing again`, and
 append the all-`pending` entry to `rounds`.
 Then run `pre-review` again as loop step 4 says, since its diff budget used the old base.
-Run the rest of loop step 4 for that round without `review-plan` or `carry`, and spawn
-all four reviewers: both compare heads, and the head did not move when the diff grew.
+Run the rest of loop step 4 for that round in full. `review-plan` reads the whole diff
+against the new base, and `carry` refuses each verdict planned against the old one.
 Continue from loop step 5, with a fresh approver. Merge only after a new APPROVE.
 A failing check or a merge conflict goes back
 to the builder as a rework with the log. A second failure moves the job to
