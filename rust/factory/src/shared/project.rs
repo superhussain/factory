@@ -136,6 +136,19 @@ pub fn local_bytes(p: &Path) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether the conflict copy at `remote` still waits for a merge into a file holding `local`.
+/// A copy byte-identical to that file has nothing to merge, so it is deleted.
+pub fn conflict_waits(remote: &Path, local: Option<&[u8]>) -> io::Result<bool> {
+    if !remote.exists() {
+        return Ok(false);
+    }
+    if local.is_none() || local_bytes(remote).as_deref() != local {
+        return Ok(true);
+    }
+    fs::remove_file(remote)?;
+    Ok(false)
+}
+
 fn valid_state(state: &Value) -> bool {
     let Some(map) = state.as_object() else {
         return false;
@@ -366,6 +379,23 @@ mod tests {
             sha(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn conflict_waits_deletes_only_an_identical_copy() {
+        let dir = temp_dir("conflict-waits");
+        let copy = dir.join("build.md.remote");
+        assert!(!conflict_waits(&copy, Some(b"Build log.\n")).unwrap());
+        fs::write(&copy, "Build log.\n").unwrap();
+        assert!(conflict_waits(&copy, None).unwrap());
+        assert!(conflict_waits(&copy, Some(b"Build log.")).unwrap());
+        assert!(copy.exists());
+        assert!(!conflict_waits(&copy, Some(b"Build log.\n")).unwrap());
+        assert!(!copy.exists());
+        fs::create_dir(&copy).unwrap();
+        assert!(conflict_waits(&copy, Some(b"")).unwrap());
+        assert!(copy.is_dir());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
