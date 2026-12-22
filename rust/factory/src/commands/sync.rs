@@ -16,8 +16,8 @@ use crate::shared::fs::{is_link, read_text, write_atomic, write_temp};
 use crate::shared::home::factory_home;
 use crate::shared::http::{api, cas};
 use crate::shared::project::{
-    local_bytes, project_files, pull_project, r2_target, read_project_state, safe_job_folder,
-    save_project_state, sha, strong,
+    conflict_waits, local_bytes, project_files, pull_project, r2_target, read_project_state,
+    safe_job_folder, save_project_state, sha, strong,
 };
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip};
 use crate::shared::pyjson::{dumps, loads, INDENT2_SORTED};
@@ -316,7 +316,10 @@ pub(crate) fn conflict_exit(conflicts: &[String]) -> Exit {
 
 fn push_project(home: &Path, slug: &str) -> Res<()> {
     let (document, state_path, remote) = project_files(home, slug)?;
-    if remote.exists() {
+    let cannot = |e: String| fail(format!("cannot push local project: {e}"), 6);
+    if conflict_waits(&remote, local_bytes(&document).as_deref())
+        .map_err(|e| cannot(os_error(&e, Some(&remote))))?
+    {
         return Err(fail("Project has an unresolved .remote file. Merge it into the project document and delete the .remote file before pushing.", 6));
     }
     let Some(state) = read_project_state(&state_path)? else {
@@ -325,7 +328,6 @@ fn push_project(home: &Path, slug: &str) -> Res<()> {
             6,
         ));
     };
-    let cannot = |e: String| fail(format!("cannot push local project: {e}"), 6);
     let original = fs::read(&document).map_err(|e| cannot(os_error(&e, Some(&document))))?;
     let text = std::str::from_utf8(&original).map_err(|e| cannot(decode_error(&original, &e)))?;
     let data = without_path(text).into_bytes();
@@ -607,7 +609,8 @@ pub(crate) fn push_job(
     for (rel, path) in rels {
         let data = fs::read(&path).map_err(|e| os_fail(e, &path))?;
         let entry = manifest.get(&rel).filter(|e| truthy(Some(*e))).cloned();
-        if dot_remote(&path).exists() {
+        let copy = dot_remote(&path);
+        if conflict_waits(&copy, Some(&data)).map_err(|e| os_fail(e, &copy))? {
             conflicts.push(rel);
             continue;
         }
@@ -831,7 +834,8 @@ fn pull_files(
         let stored = |key: &str| entry.as_ref().and_then(|e| e.get(key));
         let digest = data.as_deref().map(|d| Value::from(sha(d)));
         let matches = |key: &str| digest.is_some() && stored(key) == digest.as_ref();
-        if dot_remote(&path).exists() {
+        let copy = dot_remote(&path);
+        if conflict_waits(&copy, data.as_deref()).map_err(|e| os_fail(e, &copy))? {
             // Still unmerged. Refresh the saved copy if R2 moved again.
             if stored("etag") != Some(&tag_value) {
                 reconcile(

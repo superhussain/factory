@@ -783,7 +783,8 @@ empty, cannot be resolved, is a link or sits under one, or, where there is no
 `/proc`, lsof is missing. It prints why and signals nothing. `cleanup` then
 keeps that worktree and its branch, lists `<worktree>: processes were not checked; fix the cause factory stop printed (remove the link or install lsof), or stop them and run git worktree remove yourself` under `left`, and exits 1.
 
-For `.remote`, compare retained local and remote copies, explicitly merge/select,
+`pull`, `push`, `sync` and `hold` delete a `.remote` byte-identical to its local
+file. For any other `.remote`, compare retained local and remote copies, explicitly merge/select,
 then delete only the reconciled conflict copy and push. Never upload `.remote`,
 invent a missing baseline, silently change permissions, follow unsafe links or
 force a claim/branch. Keep existing original state and backups while diagnosing.

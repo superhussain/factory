@@ -84,7 +84,8 @@ caches adopt that baseline; clean caches refresh, local edits stay intact, and
 divergent copies produce `<slug>.md.remote` with exit 6. Compare it with `.md`,
 merge explicitly, delete `.md.remote`, then `push <slug>`. Push sends exactly one
 `If-Match` from `<slug>.sync.json`, never a save-time GET or retry. A missing baseline
-or existing `.remote` refuses the push. A new remote change still fails with 412.
+or existing `.remote` refuses the push, except that `pull` and `push` delete a
+`.remote` byte-identical to `.md`. A new remote change still fails with 412.
 
 | Command | Message | Next step |
 | --- | --- | --- |
