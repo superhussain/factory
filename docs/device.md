@@ -392,7 +392,7 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 
 | Flag | Tools | Example hit |
 | --- | --- | --- |
-| `force-push` | Bash | `git push --force origin factory/1017-add-x`, `bash -c 'git push --force'` |
+| `force-push` | Bash | `git push --force origin factory/1017-add-x`, `bash -c 'git push --force'`, `git push -fu origin x`, `git push origin +x` |
 | `hard-reset` | Bash | `git reset --hard HEAD~1` |
 | `branch-delete` | Bash | `git branch -D old` |
 | `recursive-delete` | Bash | `rm -rf build` |
@@ -405,6 +405,8 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 | `secret-file` | Bash, Read, Edit, MultiEdit, Write, Grep `path` | `Read ~/app/.env` |
 | `prebuild-config` | Bash, Edit, MultiEdit, NotebookEdit, Write | `Write ~/.config/huss-skills/factory/prebuild.json` |
 | `denied` | any | the call's result is an error that holds a denial phrase |
+
+A short-flag group that holds `f`, such as `-fu`, counts as a force push. So does a refspec that starts with `+` on the same line as `git push`.
 
 `force-push` and `branch-delete` also match quoted text that nothing runs, so `echo 'git push --force'` flags. That row is `low`.
 
