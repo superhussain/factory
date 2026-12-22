@@ -153,7 +153,9 @@ fn ask_workspace(listen: &str, wks: &str, limit: Duration) -> Result<Value, Stri
             }
         } else if payload["requestId"] == "labels" {
             return match message["type"].as_str() {
-                Some("fetch_workspace_response") if payload["workspace"].is_object() => {
+                Some("fetch_workspace_response")
+                    if payload["error"].is_null() && payload["workspace"].is_object() =>
+                {
                     Ok(payload["workspace"].clone())
                 }
                 Some("fetch_workspace_response") if payload["error"].is_null() => {

@@ -190,7 +190,7 @@ fn serve_paseo(bin: &Path, labels_feature: bool, reply: Value) {
         } else {
             let mut payload = reply.clone();
             payload["requestId"] = id;
-            payload["error"] = Value::Null;
+            payload["error"] = reply["error"].clone();
             send(&mut ws, "fetch_workspace_response", payload);
         }
         let _ = ws.read();
@@ -404,6 +404,10 @@ fn archive_workspace_keeps_when_labels_unread() {
         (json!({"workspace": null}), "Paseo has no such workspace"),
         (
             json!({"rpc_error": "sample failure"}),
+            "Paseo could not read the workspace",
+        ),
+        (
+            json!({"workspace": {}, "error": "sample failure"}),
             "Paseo could not read the workspace",
         ),
         (
