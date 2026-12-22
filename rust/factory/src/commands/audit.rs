@@ -116,6 +116,11 @@ static AUDIT_PR_MERGE: Pattern = Pattern::new(
 /// A quoted word with no space or separator, which the shell reads as the bare word.
 static AUDIT_QUOTED_WORD: Pattern =
     Pattern::new(r#"'([^\s'";&|()<>`]+)'|"([^\s'";&|()<>`]+)""#, Flags::NONE);
+/// Quotes after a help-only merge that more words follow, as in eval "gh pr merge --help" 7.
+static AUDIT_HELP_THEN_WORDS: Pattern = Pattern::new(
+    r#"(gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*)(?>(?:['"][ \t]*)+)(?!$|[;|\n)]|&(?!>))"#,
+    Flags::NONE,
+);
 static AUDIT_HEREDOC_OPEN: Pattern = Pattern::new(
     r#"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2"#,
     Flags::NONE,
@@ -535,11 +540,13 @@ fn audit_runs_quoted(text: &str) -> Result<bool, String> {
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
+/// Quotes that would hide words after a help-only merge become a space.
 fn audit_quotes_to_lines(text: &str) -> String {
-    AUDIT_QUOTED_WORD
-        .replace_all(&text.replace("\\\"", "\""), |c| {
-            format!("{}{}", group(c, 1), group(c, 2))
-        })
+    let bare = AUDIT_QUOTED_WORD.replace_all(&text.replace("\\\"", "\""), |c| {
+        format!("{}{}", group(c, 1), group(c, 2))
+    });
+    AUDIT_HELP_THEN_WORDS
+        .replace_all(&bare, |c| format!("{} ", group(c, 1)))
         .replace(['\'', '"'], "\n")
 }
 
@@ -3713,6 +3720,9 @@ mod tests {
             "gh pr merge --help 2>&1 | head",
             "gh pr merge --help && ls",
             "x=$(gh pr merge --help)",
+            "bash -c 'gh pr merge --help'",
+            "bash -c \"gh pr merge -h\"",
+            "eval 'gh pr merge --help 2>&1 | head'",
         ] {
             assert_eq!(bash(command, false, false), none, "{command}");
         }
@@ -3738,6 +3748,9 @@ mod tests {
             "gh pr merge --help\ngh pr merge 7",
             "echo --help=false 7 | xargs gh pr merge --help",
             "factory pr-merge --help",
+            "bash -c 'gh pr merge --help; gh pr merge 7'",
+            "eval \"gh pr merge --help\" 7",
+            "bash -c 'gh pr merge --help '\"--help=false 7\"",
         ] {
             assert_eq!(
                 bash(command, false, false),
@@ -4037,6 +4050,9 @@ mod tests {
             ("", "'env ", 25_000),
             ("", "a='x y' ", 20_000),
             ("", "gh 'a b' ", 15_000),
+            ("gh pr merge -h", "'", 100_000),
+            ("gh pr merge -h'", " ", 100_000),
+            ("", "gh pr merge -h'\n", 10_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
                 assert!(AUDIT_PR_MERGE
