@@ -72,9 +72,15 @@ and the images build.md links in the job folder. The board's `base` field
 base branch and `Branch diff:` command in prompts, so it decides which commits
 reviewers read. Checks and the `protected` list always use the project file's base.
 `pr-merge` and `pr-queue` exit 4 when the PR targets another branch than that `base`,
-so neither command merges a review of a smaller diff. Babysit's bare `gh pr merge`,
-used when the repo has no merge queue, skips this check. The two commands read the row
-at merge time, so clearing `base` without a new review is not caught.
+so neither command merges a review of a smaller diff. `pr-state` and `watch --pr` read
+`base-mismatch` for such a PR in place of `update` or `merge`, so babysit stops and asks
+for a rework. Babysit's own `gh pr merge`, used when the repo has no merge queue, runs only
+on a `merge` reading and pins that reading's head with `--match-head-commit`. A retarget
+between the reading and the merge is not caught. A PR already in the merge queue or with
+auto-merge armed reads `wait`, so a mismatch there is not caught. `pr-merge` and
+`pr-queue` read the row at merge time. `pr-state` and `watch --pr` read it once when they
+start, so a `base` change during a watch is not caught. Clearing `base` and merging
+without a new review round is not caught by any of them.
 
 Every base read names `refs/remotes/origin/<base>` in full, so a tag or branch
 called `origin/<base>` cannot stand in for it. Those reads run git with
@@ -121,6 +127,12 @@ verdict, so no agent copies a review file or writes a verdict by hand. It reads 
 head from the newest earlier `round-K/review-plan.json` and the files changed since
 that head, then carries the previous round's PASS, or a ux or ui SKIPPED, only when
 no changed file is in that reviewer's scope.
+
+The head stays put when only the board `base` changes, but the diff does not. So each
+`review-plan.json` records the job's base, and a verdict counts only while that base is
+still the job's base. On another base, or a plan with no usable `base`, `carry` exits 3
+and `review-plan` reads the whole branch diff. A disputed-only round writes no plan, so
+the loop runs `review-plan` whenever the base changed.
 
 | Reviewer | Carries when |
 | --- | --- |
