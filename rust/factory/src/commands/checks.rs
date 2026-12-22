@@ -248,7 +248,7 @@ pub(crate) fn board_pr(home: &Path, slug: &str, job_id: &str, read_only: bool) -
 }
 
 /// board_pr on a board already read.
-fn pr_on_board(
+pub(crate) fn pr_on_board(
     data: &Value,
     home: &Path,
     slug: &str,
@@ -1280,6 +1280,7 @@ pub(crate) fn pr_reading(
     home: &Path,
     pr: &str,
     base: &str,
+    board_base: &str,
     org: &str,
     handled: &Map<String, Value>,
 ) -> Res<Value> {
@@ -1545,6 +1546,8 @@ pub(crate) fn pr_reading(
         "wait"
     } else if stacked {
         "wait-base"
+    } else if target != board_base {
+        "base-mismatch"
     } else if merge_queue {
         "merge"
     } else {
@@ -1584,7 +1587,7 @@ pub(crate) fn pr_reading(
         "pr": py_int(pr.rsplit('/').next().unwrap()), "state": state, "review": review, "bots": bots,
         "checks": checks, "queued": queued, "conflict": conflict, "stacked": stacked, "base": target, "next": step,
         "ci_log": ci_log, "threads": threads, "merge_queue": merge_queue, "items": items, "capped": capped,
-        "rearm": rearm, "behind": behind,
+        "rearm": rearm, "behind": behind, "head": view.get("headRefOid"), "board_base": board_base,
     }))
 }
 
@@ -1595,6 +1598,7 @@ fn pr_state_loop(
     home: &Path,
     pr: &str,
     base: &str,
+    board_base: &str,
     org: &str,
     handled: &Map<String, Value>,
     wait: u64,
@@ -1602,7 +1606,7 @@ fn pr_state_loop(
 ) -> Res<()> {
     let start = h.monotonic();
     loop {
-        let reading = pr_reading(h, home, pr, base, org, handled)?;
+        let reading = pr_reading(h, home, pr, base, board_base, org, handled)?;
         let elapsed = h.monotonic() - start;
         if !matches!(reading["next"].as_str(), Some("wait" | "wait-base")) || elapsed >= wait as f64
         {
@@ -1630,10 +1634,12 @@ pub fn pr_state_cmd(call: &Call) -> Res<()> {
             ))
         }
     };
-    let pr = board_pr(&home, &slug, &job_id, true)?;
+    let data = read_board(&home)?;
+    let pr = pr_on_board(&data, &home, &slug, &job_id, true)?;
     let meta = project_meta(&home, &slug)?;
     let mut host = Cached::new(&home, PR_STATE_INTERVAL);
     let base = pr_base(&mut host, &meta, &pr)?;
+    let board_base = job_base(&data, &job_id, &base)?;
     let handled = job_handled(&home, &job_id)?;
     let org = fm_get(&meta, "buildkite_org").unwrap_or("");
     pr_state_loop(
@@ -1641,6 +1647,7 @@ pub fn pr_state_cmd(call: &Call) -> Res<()> {
         &home,
         &pr,
         &base,
+        &board_base,
         org,
         &handled,
         wait,
@@ -3423,6 +3430,7 @@ mod tests {
             Path::new("/nonexistent"),
             SPR,
             "main",
+            "main",
             "example-org",
             &Map::new(),
             wait,
@@ -3449,12 +3457,47 @@ mod tests {
                 Path::new("/nonexistent"),
                 SPR,
                 "main",
+                "main",
                 "",
                 &Map::new(),
             )
             .ok()
             .unwrap();
             assert_eq!(reading["next"], step);
+        }
+    }
+
+    #[test]
+    fn board_base_mismatch_blocks_merge_and_update() {
+        for (target, queue, step) in [
+            ("main", false, "base-mismatch"),
+            ("main", true, "base-mismatch"),
+            (PARENT, false, "wait-base"),
+        ] {
+            let graph = json!({"isInMergeQueue": false, "isMergeQueueEnabled": queue, "mergeQueueEntry": null,
+                "reviewThreads": {"nodes": []}, "latestReviews": {"nodes": []}});
+            let mut fake = Fake::default()
+                .on(
+                    &["pr", "view"],
+                    vec![state_view(json!({"baseRefName": target}))],
+                )
+                .on(&["pr", "checks"], vec![buckets(&["pass"])])
+                .on(&["api", "graphql"], vec![ok(&graph.to_string())]);
+            let reading = pr_reading(
+                &mut fake,
+                Path::new("/nonexistent"),
+                SPR,
+                "main",
+                PARENT,
+                "",
+                &Map::new(),
+            )
+            .ok()
+            .unwrap();
+            assert_eq!(reading["next"], step);
+            assert_eq!(reading["board_base"], PARENT);
+            assert_eq!(reading["behind"], Value::Null);
+            assert_eq!(reading["head"], "a".repeat(40));
         }
     }
 

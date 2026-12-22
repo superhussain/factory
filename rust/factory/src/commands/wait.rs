@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::build_landed::run_unfinished;
 use crate::commands::{checks, claims, ghpoll};
-use crate::shared::board::read_board;
+use crate::shared::board::{job_base, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
 use crate::shared::exit::{exit, fail, Res};
@@ -536,15 +536,17 @@ fn watch_run(
     let folder = home.join("jobs").join(slug).join(job_id);
     let mut pr_leg = if watch_pr {
         let mut host = ghpoll::Cached::new(home, PR_STATE_INTERVAL);
-        let pr = checks::board_pr(home, slug, job_id, true)?;
+        let data = read_board(home)?;
+        let pr = checks::pr_on_board(&data, home, slug, job_id, true)?;
         let md = project_files(home, slug)?.0;
         let meta = frontmatter(&md)
             .map_err(|e| fail(os_error(&e, Some(&md)), 1))?
             .0;
         let base = checks::pr_base(&mut host, &meta, &pr)?;
+        let board_base = job_base(&data, job_id, &base)?;
         let handled = checks::job_handled(home, job_id)?;
         let org = fm_get(&meta, "buildkite_org").unwrap_or("").to_string();
-        Some((host, pr, base, handled, org))
+        Some((host, pr, base, board_base, handled, org))
     } else {
         None
     };
@@ -564,9 +566,9 @@ fn watch_run(
                     .map(|l| (a.to_string(), l.clone()))
             })
             .collect();
-        if let Some((host, pr, base, handled, org)) = &mut pr_leg {
+        if let Some((host, pr, base, board_base, handled, org)) = &mut pr_leg {
             if (io.now)() >= read_at {
-                reading = checks::pr_reading(host, home, pr, base, org, handled)?;
+                reading = checks::pr_reading(host, home, pr, base, board_base, org, handled)?;
                 read_at = (io.now)() + PR_STATE_INTERVAL;
             }
         }
