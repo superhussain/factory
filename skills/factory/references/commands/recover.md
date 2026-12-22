@@ -17,7 +17,7 @@ from `$BASE`. If the job isn't at spec, build, review, or approve, at `pr-open` 
 | build, note `spec approved in Tracer` | Run `worktree`, with the spec row's exit 4 fallback. If `spec.md` is missing or `build.md` exists (one whose last run's first line is still the `SCAFFOLD_ROUTING` placeholder counts as no `build.md`), move the job to `needs-human` with that reason and stop. Patch `{"note": "building after Tracer approval"}`, then spawn the builder as loop step 3 describes without its gate check, and continue the loop. |
 | build, note `spec approved on the dashboard` | Run `worktree`, with the spec row's exit 4 fallback. If `spec.md` is missing or `build.md` exists (one whose last run's first line is still the `SCAFFOLD_ROUTING` placeholder counts as no `build.md`), move the job to `needs-human` with that reason and stop. Patch `{"note": "building after dashboard approval"}`, then spawn the builder as loop step 3 describes without its gate check, and continue the loop. |
 | build | Run `worktree`, then rework's dead-session path. Run `"$RUNTIME" stop "$WT"` and write `rework-N.md`. It says this is a recovery after the session stopped (scheduled resume, attempt `resumes.count`) and lists the subjects from `git -C "$WT" log --oneline $BASE..HEAD` and the paths from `git -C "$WT" status --porcelain`. Run `push "$SLUG/<id>"`, set stage `build`, reset the round cap, dispatch `builder-<id>` per Rules on the rework file, and run `build-landed "$SLUG/<id>"` when it finishes. Continue from loop step 4 with the next round. |
-| review | Run `worktree`. If `git -C "$WT" status --porcelain` is empty and `HEAD` equals the origin head of the row's `branch`, or `factory/<id>`, spawn only the reviewers whose file is missing from the current round folder, then continue at loop step 5. Otherwise take the build path. |
+| review | Run `worktree`. If `git -C "$WT" status --porcelain` is empty and `HEAD` equals the origin head of the row's `branch` (`factory/<id>` when it has none), spawn only the reviewers whose file is missing from the current round folder, then continue at loop step 5. Otherwise take the build path. |
 | approve | Run `worktree`. Verify the passing round, then dispatch a fresh approver against the current HEAD and round. An existing decision.md is context only; never ship on it. Approver and retry budgets carry over unchanged. |
 | pr-open, `automerge` true | No worktree. Run `gh pr view <n> -R "$REPO" --json state,baseRefName`. `MERGED` moves the job to `merged`, then run loop step 7. `CLOSED` moves it to `closed` with a note. `OPEN`: first check that the first line of `decision.md` is `APPROVE` and `baseRefName` is `$BASE`. If either fails, move the job to `needs-human` with a note naming which, and stop. Otherwise merge as Rules describes, re-running `factory pipeline "$SLUG"` right before `pr-merge`: a non-zero exit goes to `needs-human`, and `merge` `human` holds the PR for a person with `automerge` false and the hold `needs` instead of merging, and a failing check or conflict runs `worktree` before the rework, and a second exit 3 in a row from `checks` or `pr-merge` goes to `needs-human` as Rules describes. |
 | needs-human, `answers.md` answers the current `needs.md` | Read `needs.md` and `answers.md` (its sha line matches the first 12 hex of `sha256sum needs.md`), then run its When you are done step under this claim with the picks and Other text as the note. A close pick writes `decision.md` with first line `CLOSED: <reason>` and moves the job to `closed`. An answer that leaves nothing to do writes a new `needs.md` ask and stops. `answers.md` cannot waive a gate, review or security floor. |
@@ -36,7 +36,7 @@ It skips any job whose `needs` is set, since that job waits on the user.
 A job at spec, build, review, or approve whose claim is this device's or missing, and
 whose Paseo agent on this host is closed or gone, gets a stop check first. Its stop
 state is the board's `stage`, `round`, `rounds`, `pr`, `needs` and `note`, the worktree
-`HEAD`, the origin head of the row's `branch`, or `factory/<id>` (no fetch), and the
+`HEAD`, the origin head of the row's `branch` (`factory/<id>` when it has none), read without a fetch, and the
 job's R2 files with their ETags. `stuck` acts once per state: a state whose 12-hex key
 matches the job's entry in `<home>/stop-checks.json` gets no fast resume and waits for
 the stale path above.
@@ -46,7 +46,7 @@ on stderr as
 `stop check <id>: resume, <why>` or `stop check <id>: explained, <why>`:
 
 - No `needs`: resume, `stopped at <stage> with no live session`, plus `, HEAD not on origin`
-  when the worktree `HEAD` is not the origin head of the row's `branch`, or `factory/<id>`.
+  when the worktree `HEAD` is not the origin head of the row's `branch` (`factory/<id>` when it has none).
 - `needs` names `#<id>/needs` and `answers.md` answers the current `needs.md` hash:
   resume, `ask answered in answers.md, needs still set`. The resume clears `needs`.
 - Any other `needs`: explained, `waits on its ask`.
