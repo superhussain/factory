@@ -954,3 +954,11 @@ fn idea_path_defers_feature_read() {
         "read references/commands/feature.md and continue at step 3",
     );
 }
+
+#[test]
+fn parity_case_checks_name_full_ids() {
+    has(
+        &flat("agents/factory-spec-writer.md"),
+        "A parity `--case` check takes a full case id or a glob over it, such as `setup/init-agents-*`",
+    );
+}
