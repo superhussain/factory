@@ -457,7 +457,20 @@ fn until_args(args: &[String]) -> Res<(String, u64)> {
                     ))
                 }
             },
-            _ => return Err(fail(UNTIL_WAIT_USAGE, 2)),
+            "--hold" => {
+                return Err(fail(
+                    format!(
+                        "--until does not take '--hold'; it always holds first. {UNTIL_WAIT_USAGE}"
+                    ),
+                    2,
+                ))
+            }
+            arg => {
+                return Err(fail(
+                    format!("bad argument {}. {UNTIL_WAIT_USAGE}", repr(arg)),
+                    2,
+                ))
+            }
         }
         i += 2;
     }
@@ -2321,6 +2334,15 @@ mod tests {
         ] {
             assert_eq!(args(bad).unwrap_err(), 2, "{bad:?}");
         }
+        let message = |a: &[&str]| until_args(&strings(a)).unwrap_err().stderr;
+        assert_eq!(
+            message(&["--until", "true", "--hold"]),
+            format!("--until does not take '--hold'; it always holds first. {UNTIL_WAIT_USAGE}\n")
+        );
+        assert_eq!(
+            message(&["spec.md", "--until", "true"]),
+            format!("bad argument 'spec.md'. {UNTIL_WAIT_USAGE}\n")
+        );
     }
 
     #[test]
