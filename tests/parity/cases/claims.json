@@ -1544,6 +1544,50 @@
       "from": "tests/cli/test_factory.py::HoldWriteSkipTest.test_fresh_own_claim_skips_the_board_write"
     },
     {
+      "id": "claims/hold-identical-remote",
+      "argv": ["--home", "{home}", "hold", "sample/001-test"],
+      "home": "sync-job-remote-same",
+      "stubs": {},
+      "env": { "FACTORY_SESSION": "s1" },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2999-01-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "claims/hold-mixed-remotes",
+      "argv": ["--home", "{home}", "hold", "sample/001-test"],
+      "home": "sync-job-remote-mixed",
+      "stubs": {},
+      "env": { "FACTORY_SESSION": "s1" },
+      "routes": {
+        "GET /api/board": [
+          200,
+          "{\"updated\":\"\",\"jobs\":[{\"id\":\"001-test\",\"project\":\"sample\",\"stage\":\"build\",\"round\":0,\"updated\":\"2026-11-01T00:00:00Z\",\"started\":\"2999-01-01T00:00:00Z\",\"claim\":{\"device\":\"parity\",\"session\":\"s1\",\"since\":\"2026-10-01T00:00:00Z\",\"seen\":\"2999-01-01T00:00:00Z\"}}]}\n"
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            { "name": "spec.md", "etag": "\"s1\"" },
+            { "name": "build.md", "etag": "\"b1\"" }
+          ]
+        ]
+      },
+      "exit": 6
+    },
+    {
       "id": "claims/hold-take-own-fresh-claim-writes",
       "argv": ["--home", "{home}", "hold", "sample/001-test", "take"],
       "home": "claims-hold",
