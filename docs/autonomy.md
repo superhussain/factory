@@ -772,6 +772,23 @@ Loop step 5 runs `factory repeats <slug>/<job-id> <round>` below the round cap a
 | `fetch_base` failed for the job base, or for the project base on a stacked rider. When only the board's `base` failed, the checks still run | `none (the base could not be fetched)` |
 | Git numstat fails | `none (the branch diff could not be read)` |
 
+## Screenshot check
+
+`factory pre-review` has one built-in check, `screenshots`. It needs no `.factory/checks.json`. It applies when the branch diff can be read and a changed path matches `VISIBLE_GLOBS` or a backtick span in the project file's `## UI` section. Its row joins the table as `deterministic` on a miss, so it counts toward `repeats`, and its lines go to `screenshots.log`. With no usable checks file, a miss gives `PRE-REVIEW: FAIL` with `Checks: none (<reason>)`, and good evidence gives `PRE-REVIEW: NONE`.
+
+| Point | Rule |
+| --- | --- |
+| Parts | build.md splits at `## Run <n>` headings. Text before the first heading is its own part |
+| Order | parts are walked last to first, and only the first one that holds evidence is judged |
+| Table evidence | a header row with `Before` and `After` cells, any case, and a body row with an image link under After and a non-empty Before cell |
+| Line evidence | a line starting `![` whose file name starts `after-` |
+| Good link | relative, with no `..` part, no leading `/` and no `:` anywhere, ending in png, jpg, jpeg, gif or webp, naming a non-empty regular file in the job folder reached through no link |
+| Links judged | every image link in the evidence rows and lines |
+
+A spec whose job changes a UI path but nothing a person can see carries a numbered acceptance criterion that starts `No screenshots: <reason>`. The check then does not apply. The same text outside Acceptance criteria waives nothing.
+
+While checks run, `pre-review.md` starts `PRE-REVIEW: RUNNING`, and `wait` and `watch` treat it as missing. Until that line is written, during the base fetch, they can still read an earlier verdict, so start pre-review first. If pre-review dies, the line stays. Run pre-review again.
+
 ## Rollback
 
 | Scope | Rollback |
