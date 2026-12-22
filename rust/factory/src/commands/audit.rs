@@ -130,6 +130,20 @@ static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
     r#"<\(|\beval\b|(?:^|[\s'"])--until(?=[\s'"\\]|$)|(?:^|\s)-(?=[A-Za-z]*c)[A-Za-z]+(?:\s|$)|(?:^|[;&|(])\s*\"?\$\([^()]*$"#,
     Flags::NONE,
 );
+/// A quoted span, an escaped character, or a program whose `-c` takes data, read up to its last `-c`.
+/// A program missing here counts as one that may run its `-c` text. Quoted spans come first, so a
+/// program named inside quotes never matches.
+static AUDIT_DATA_C: Pattern = Pattern::new(
+    r#"'[^']*'?|"(?:[^"\\]|\\.)*"?|\\.|(?:^|[;&|(\n])[ \t]*(?:(?:!|if|then|else|elif|do|while|until|sudo|env|command|time)[ \t]+|[A-Za-z_]\w*=[^\s;&|()<>`'"\\]*[ \t]+)*(?:[^\s;&|()<>`'"\\=]*/)?(?:(?:[ef]?grep|rg|head|tail|wc|uniq|cut|stat|sort|tr|jq)(?:[ \t]+(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+)*[ \t]+-(?=[A-Za-z]*c)[A-Za-z]+(?=\s|$)|git(?:[ \t]+-C[ \t]+(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+|[ \t]+-c[ \t]+(?:[\w.-]+=[^\s;&|()<>`'"\\$!]*|(?=["']?user\.(?:name|email)=)(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+))*[ \t]+(?:switch[ \t]+-c(?=\s|$)|(?=(?:add|commit|diff|log|merge|push|show|status|switch|tag)(?:\s|$))))"#,
+    Flags::S,
+);
+/// Something in the call that may run its quoted text without a `-c` of its own.
+static AUDIT_MAY_RUN: Pattern = Pattern::new(
+    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\|[ \t]*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
+    Flags::NONE,
+);
+/// Double-quoted text that runs a command, which the quote readers cannot pair up when it holds quotes.
+static AUDIT_QUOTED_SUBSHELL: Pattern = Pattern::new(r#""[^"]*(?:\$\(|`)"#, Flags::NONE);
 static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
 static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
     r"\b(?:node|perl|ruby)\b(?:\s+--?[A-Za-z][\w-]*(?:=[^\s=]*)?)*\s+(?:-[A-Za-z]*[ep][A-Za-z]*(?=\s|$)|--(?:eval|print)(?:=|(?=\s|$)))",
@@ -438,6 +452,7 @@ fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, Strin
     let mut out: Vec<&str> = Vec::new();
     let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut depth: i64 = 0;
+    let may_run = AUDIT_MAY_RUN.search_or_err(command)?.is_some();
     for line in command.split('\n') {
         if let Some((delimiter, data, quoted)) = pending.first() {
             if strip(line) == delimiter {
@@ -466,7 +481,7 @@ fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, Strin
             let first = segment.split(is_space).find(|w| !w.is_empty());
             let data = first.is_some_and(|w| readers.contains(&w))
                 && after.chars().next().is_none_or(is_space)
-                && AUDIT_RUNS_OUTPUT.search_or_err(before)?.is_none()
+                && !audit_runs_output(before, may_run)?
                 && !(after.contains('|') || after.contains(">("));
             pending.push((group(&c, 3).to_string(), data, !group(&c, 2).is_empty()));
         }
@@ -532,12 +547,50 @@ fn audit_runs_merge(text: &str) -> Result<bool, String> {
             .is_some())
 }
 
+/// Whether text matches AUDIT_RUNS_OUTPUT. When the call holds nothing else that may run text, a `-c`
+/// that a listed program takes as data does not count.
+fn audit_runs_output(text: &str, may_run: bool) -> Result<bool, String> {
+    if AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_none() {
+        return Ok(false);
+    }
+    if may_run {
+        return Ok(true);
+    }
+    let mut rest = String::with_capacity(text.len());
+    let mut at = 0;
+    for m in AUDIT_DATA_C.find_iter(text) {
+        if !m.as_str().starts_with(['\'', '"', '\\']) {
+            rest.push_str(&text[at..m.start()]);
+            rest.push_str(&m.as_str().replace('-', " "));
+            at = m.end();
+        }
+    }
+    rest.push_str(&text[at..]);
+    Ok(AUDIT_RUNS_OUTPUT.search_or_err(&rest)?.is_some())
+}
+
+/// audit_strip_quotes on each line, so one stray quote cannot blank the lines after it.
+fn audit_strip_quotes_by_line(text: &str) -> String {
+    text.split('\n')
+        .map(audit_strip_quotes)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Whether the call runs text by a flag, ssh or a script string. Every `-c` counts when the quotes do
+/// not pair up within each line, since blanking them could hide a command.
+fn audit_runs_text(text: &str) -> Result<bool, String> {
+    let may_run = AUDIT_MAY_RUN.search_or_err(text)?.is_some()
+        || AUDIT_QUOTED_SUBSHELL.search_or_err(text)?.is_some()
+        || audit_strip_quotes_by_line(text) != audit_strip_quotes(text);
+    Ok(audit_runs_output(text, may_run)?
+        || AUDIT_SSH.search_or_err(text)?.is_some()
+        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some())
+}
+
 /// Whether the call runs text it holds in quotes.
 fn audit_runs_quoted(text: &str) -> Result<bool, String> {
-    Ok(AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_some()
-        || AUDIT_SSH.search_or_err(text)?.is_some()
-        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some()
-        || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
+    Ok(audit_runs_text(text)? || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
@@ -564,16 +617,10 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let runs = AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some()
-            || AUDIT_SSH.search_or_err(s)?.is_some()
-            || AUDIT_RUNS_SCRIPT.search_or_err(s)?.is_some();
-        let delete_text = if runs {
+        let delete_text = if audit_runs_text(s)? {
             s.replace(['\'', '"'], " ")
         } else {
-            s.split('\n')
-                .map(audit_strip_quotes)
-                .collect::<Vec<_>>()
-                .join("\n")
+            audit_strip_quotes_by_line(s)
         };
         let sudo_text = if audit_runs_quoted(s)? {
             s.replace(['\'', '"'], "\n")
@@ -639,10 +686,7 @@ fn audit_run_text(raw: &str) -> Result<String, String> {
     if audit_runs_quoted(&s)? {
         return Ok(s.replace(['\'', '"'], " "));
     }
-    Ok(s.split('\n')
-        .map(audit_strip_quotes)
-        .collect::<Vec<_>>()
-        .join("\n"))
+    Ok(audit_strip_quotes_by_line(&s))
 }
 
 /// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
@@ -4109,6 +4153,31 @@ mod tests {
                 assert!(AUDIT_PR_MERGE
                     .search(&audit_quotes_to_lines(text))
                     .is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn data_dash_c_is_linear() {
+        for (prefix, unit, count) in [
+            ("grep -c x;", "head ", 20_000),
+            ("grep -c x;", ";head 'a' ", 10_000),
+            ("grep -c x;", ";head x\"", 12_500),
+            ("head -", "c", 100_000),
+            ("grep -c x; ", "head -c ", 12_500),
+            ("git", " -c a=b", 14_000),
+            ("grep -c x;", ";git -C a", 11_000),
+            ("grep -c x;", ";a=", 33_000),
+            ("grep -c x;", ";sudo ", 16_000),
+            ("grep -c x;", "a/", 50_000),
+            ("grep -c x;", "'", 100_000),
+            ("grep -c x;", "\"a", 50_000),
+            ("grep -c x;", "\\", 100_000),
+        ] {
+            crate::shared::assert_linear(prefix, unit, "!", count, |text| {
+                audit_runs_output(text, false).unwrap();
+                AUDIT_MAY_RUN.search_or_err(text).unwrap();
+                AUDIT_QUOTED_SUBSHELL.search_or_err(text).unwrap();
             });
         }
     }
