@@ -216,7 +216,7 @@ fn ask_workspace(listen: &str, wks: &str, limit: Duration) -> Result<Value, Stri
 }
 
 /// server when it names another host than here, else None.
-fn routed<'a>(server: Option<&'a str>, here: Option<&str>) -> Option<&'a str> {
+pub fn routed<'a>(server: Option<&'a str>, here: Option<&str>) -> Option<&'a str> {
     server.filter(|server| Some(*server) != here)
 }
 

@@ -17,10 +17,10 @@ use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::read_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
-use crate::shared::exit::{exit, fail, Res};
+use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::is_link;
 use crate::shared::home::factory_home;
-use crate::shared::paseo::{paseo_ls, paseo_server};
+use crate::shared::paseo::{agent_rows, paseo_ls, paseo_server, routed};
 use crate::shared::project::{project_files, r2_target};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
 use crate::shared::pyjson::{dumps, DEFAULT};
@@ -34,8 +34,8 @@ static WAIT_ARTIFACT: Pattern = Pattern::new(
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
-    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
-const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--timeout S]";
+    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]";
+const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--server <server-id>] [--timeout S]";
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
@@ -45,6 +45,21 @@ const ROUND_WAIT_USAGE: &str = "usage: round-wait <project-slug>/<job-id> <round
 const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 static ROUND: Pattern = Pattern::new("[1-9][0-9]*", Flags::NONE);
 const ALIVE_SECONDS: f64 = 30.0;
+
+/// `agent_rows` as the wait loops take it: the server and agent id to the rows that can hold it.
+type AgentRows<'a> = dyn Fn(Option<&str>, &str) -> Res<Option<Value>> + 'a;
+
+fn bad_server(usage: &str) -> Exit {
+    fail(
+        format!("--server takes one Paseo server id and needs --agent. {usage}"),
+        2,
+    )
+}
+
+/// The stderr line for an agent that this host's Paseo does not list.
+fn missing_hint(id: &str) -> String {
+    format!("{id} is not on this host's Paseo. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
+}
 
 /// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
 fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str, String> {
@@ -285,13 +300,13 @@ fn session_set(value: Option<OsString>) -> bool {
 #[derive(Debug)]
 enum WaitTarget {
     Checks(checks::ChecksTarget, Option<String>),
-    Agent(String),
+    Agent(String, Option<String>), // id, server
 }
 
 /// The target and `--timeout` of `wait --pr`, `--commit` or `--agent`, in any order.
 fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
     let usage = || fail(TARGET_WAIT_USAGE, 2);
-    let (mut target, mut check, mut timeout) = (None, None, None);
+    let (mut target, mut check, mut timeout, mut server) = (None, None, None, None);
     let mut i = 0;
     while i < args.len() {
         let value = args.get(i + 1);
@@ -322,7 +337,7 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
                     if target.is_some() {
                         return Err(usage());
                     }
-                    target = Some(WaitTarget::Agent(v.clone()));
+                    target = Some(WaitTarget::Agent(v.clone(), None));
                 }
                 _ => {
                     return Err(fail(
@@ -330,6 +345,12 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
                         2,
                     ))
                 }
+            },
+            "--server" => match value {
+                Some(v) if server.is_none() && PASEO_ID.is_full(v) && !v.starts_with('-') => {
+                    server = Some(v.clone())
+                }
+                _ => return Err(bad_server(TARGET_WAIT_USAGE)),
             },
             "--check" => match value {
                 Some(v) if check.is_none() && !v.is_empty() => check = Some(v.clone()),
@@ -351,9 +372,14 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
         i += 2;
     }
     let timeout = timeout.unwrap_or(WATCH_MAX_TIMEOUT);
+    if server.is_some() && !matches!(target, Some(WaitTarget::Agent(..))) {
+        return Err(bad_server(TARGET_WAIT_USAGE));
+    }
     match target {
         Some(WaitTarget::Checks(t, _)) => Ok((WaitTarget::Checks(t, check), timeout)),
-        Some(agent) if check.is_none() => Ok((agent, timeout)),
+        Some(WaitTarget::Agent(id, _)) if check.is_none() => {
+            Ok((WaitTarget::Agent(id, server), timeout))
+        }
         _ => Err(usage()),
     }
 }
@@ -361,15 +387,16 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
 /// Block until the agent is stopped on two reads in a row. The text to print and the exit code.
 fn agent_wait_run(
     id: &str,
+    server: Option<&str>,
     timeout: u64,
     io: &Io,
-    paseo: &dyn Fn() -> Option<Value>,
+    rows: &AgentRows,
 ) -> Res<(String, i32)> {
     let start = (io.now)();
     let (mut usable, mut was_stopped) = (false, false);
     let mut status = "unknown".to_string();
     loop {
-        if let Some(list) = paseo() {
+        if let Some(list) = rows(server, id)? {
             let row = paseo_row(id, &list);
             status = row
                 .map_or("missing", |a| a["status"].as_str().unwrap_or("unknown"))
@@ -381,13 +408,20 @@ fn agent_wait_run(
                     (_, "error") => ("agent", 1),
                     _ => ("agent", 0),
                 };
+                if event == "missing" && server.is_none() {
+                    eprintln!("{}", missing_hint(id));
+                }
                 return Ok((status_line(event, id, &[("agent", &status)]), code));
             }
             (usable, was_stopped) = (true, now_stopped);
         }
         let elapsed = (io.now)() - start;
         if !usable && elapsed >= checks::CHECKS_REGISTER.min(timeout) as f64 {
-            return Err(fail("paseo ls gave no agent list", 5));
+            let why = match routed(server, paseo_server().as_deref()) {
+                Some(server) => format!("Paseo host {server} gave no reply for agent {id}"),
+                None => "paseo ls gave no agent list".to_string(),
+            };
+            return Err(fail(why, 5));
         }
         if elapsed >= timeout as f64 {
             return Ok((status_line("timeout", id, &[("agent", &status)]), 3));
@@ -408,7 +442,7 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
             let mut host = ghpoll::Cached::new(&factory_home()?, checks::TARGET_INTERVAL);
             checks::wait_checks(&mut host, &t, name.as_deref(), timeout)?
         }
-        WaitTarget::Agent(id) => {
+        WaitTarget::Agent(id, server) => {
             let origin = Instant::now();
             let now = || origin.elapsed().as_secs_f64();
             let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
@@ -417,7 +451,7 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
                 now: &now,
                 sleep: &sleep,
             };
-            agent_wait_run(&id, timeout, &io, &|| paseo_ls(&[]))?
+            agent_wait_run(&id, server.as_deref(), timeout, &io, &agent_rows)?
         }
     };
     print!("{text}");
@@ -460,10 +494,10 @@ fn watch_run(
     args: &[String],
     session: bool,
     io: &Io,
-    paseo: &dyn Fn() -> Option<Value>,
+    rows: &AgentRows,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
-    let mut agent: Option<&str> = None;
+    let (mut agent, mut server): (Option<&str>, Option<&str>) = (None, None);
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--pr" {
@@ -494,6 +528,12 @@ fn watch_run(
                 }
             }
             i += 2;
+        } else if args[i] == "--server" {
+            match (server, args.get(i + 1)) {
+                (None, Some(v)) if PASEO_ID.is_full(v) && !v.starts_with('-') => server = Some(v),
+                _ => return Err(bad_server(WATCH_USAGE)),
+            }
+            i += 2;
         } else if WAIT_ARTIFACT.is_full(&args[i]) {
             artifacts.push(args[i].as_str());
             i += 1;
@@ -503,6 +543,9 @@ fn watch_run(
                 2,
             ));
         }
+    }
+    if server.is_some() && agent.is_none() {
+        return Err(bad_server(WATCH_USAGE));
     }
     if artifacts.is_empty() && !watch_pr && agent.is_none() {
         return Err(fail(WATCH_USAGE, 2));
@@ -573,7 +616,7 @@ fn watch_run(
         if let Some(id) = agent {
             let now = (io.now)();
             if now >= agent_at {
-                if let Some(list) = paseo() {
+                if let Some(list) = rows(server, id)? {
                     let row = paseo_row(id, &list);
                     agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
                     agent_stopped = stopped(row);
@@ -634,6 +677,11 @@ fn watch_run(
                 out["agent"]["status"].as_str().unwrap_or("unknown"),
             ));
         }
+        if let Some(id) = agent {
+            if event == "agent" && agent_status == "missing" && server.is_none() {
+                eprintln!("{}", missing_hint(id));
+            }
+        }
         let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
         return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
     }
@@ -660,7 +708,7 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             &call.args[1..],
             session,
             &io,
-            &|| paseo_ls(&[]),
+            &agent_rows,
         )?
     );
     Ok(())
@@ -1095,7 +1143,7 @@ mod tests {
             &strings(args),
             true,
             io,
-            &|| None,
+            &|_, _| Ok(None),
         )
     }
 
@@ -1113,7 +1161,7 @@ mod tests {
             &strings(args),
             true,
             io,
-            paseo,
+            &|_, _| Ok(paseo()),
         )
     }
 
@@ -1488,7 +1536,7 @@ mod tests {
             &strings(&["decision.md", "--timeout", "1300"]),
             false,
             &io,
-            &|| None,
+            &|_, _| Ok(None),
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
@@ -2038,7 +2086,7 @@ mod tests {
         assert!(matches!(t, WaitTarget::Checks(_, Some(c)) if c == "buildkite/sample"));
         let (t, timeout) = target(&["--agent", "a1b2c3", "--timeout", "7080"]).unwrap();
         assert_eq!(timeout, 7080);
-        assert!(matches!(t, WaitTarget::Agent(id) if id == "a1b2c3"));
+        assert!(matches!(t, WaitTarget::Agent(id, None) if id == "a1b2c3"));
     }
 
     #[test]
@@ -2085,6 +2133,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn server_flag_wait() {
+        for args in [
+            &["--agent", "a1b2c3", "--server", "srv_far"][..],
+            &["--server", "srv_far", "--agent", "a1b2c3"],
+        ] {
+            let (t, _) = target(args).unwrap();
+            assert!(
+                matches!(t, WaitTarget::Agent(id, Some(s)) if id == "a1b2c3" && s == "srv_far"),
+                "{args:?}"
+            );
+        }
+        for args in [
+            &["--server", "srv_far"][..],
+            &["--server", "srv_far", "--pr", PR_URL],
+            &["--agent", "a1b2c3", "--server"],
+            &["--agent", "a1b2c3", "--server", "-x"],
+            &["--agent", "a1b2c3", "--server", "a b"],
+            &[
+                "--agent", "a1b2c3", "--server", "srv_a", "--server", "srv_b",
+            ],
+        ] {
+            let e = target(args).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (2, format!("--server takes one Paseo server id and needs --agent. {TARGET_WAIT_USAGE}\n")),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_flag_watch() {
+        let (home, _) = home("watch-server-flag", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        for args in [
+            &["--server", "srv_far"][..],
+            &["--pr", "--server", "srv_far"],
+            &["--agent", "a1b2c3", "--server"],
+            &["--agent", "a1b2c3", "--server", "-x"],
+            &[
+                "--agent", "a1b2c3", "--server", "srv_a", "--server", "srv_b",
+            ],
+        ] {
+            let e = watch(&home, args, &io).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (
+                    2,
+                    format!(
+                        "--server takes one Paseo server id and needs --agent. {WATCH_USAGE}\n"
+                    )
+                ),
+                "{args:?}"
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
     fn agent_wait(timeout: u64, paseo: &dyn Fn(f64) -> Option<Value>) -> (Res<(String, i32)>, f64) {
         let clock = Cell::new(0.0);
         let io = Io {
@@ -2092,7 +2203,7 @@ mod tests {
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let out = agent_wait_run("a1b2c3", timeout, &io, &|| paseo(clock.get()));
+        let out = agent_wait_run("a1b2c3", None, timeout, &io, &|_, _| Ok(paseo(clock.get())));
         (out, clock.get())
     }
 
