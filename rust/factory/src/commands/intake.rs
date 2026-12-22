@@ -12,8 +12,8 @@ use crate::commands::claims::{self, held_by, mine};
 use crate::commands::pipeline::decision_verdict;
 use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
-    answered, draft_pr, dump_board, escalated, gate_held, lead_of, load_board, patch_job,
-    read_board, snoozed, ANSWERED_NOTE,
+    answered, draft_pr, dump_board, escalated, gate_held, job_branch, lead_of, load_board,
+    patch_job, read_board, snoozed, ANSWERED_NOTE,
 };
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, read_env_ordered};
@@ -6271,18 +6271,22 @@ fn stop_state(home: &Path, job: &Value) -> Res<Value> {
     for k in ["stage", "round", "rounds", "pr", "needs", "note"] {
         state[k] = job.get(k).cloned().unwrap_or(Value::Null);
     }
+    // An unsafe branch name reads as no origin head, so one bad row does not stop stuck for the rest.
+    let branch = job_branch(&json!({"jobs": [job]}), &job_id).ok();
     let (head, origin) = if there {
         (
             git(&wt, &["rev-parse", "HEAD"]),
-            git(
-                &wt,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "-q",
-                    &format!("refs/remotes/origin/factory/{job_id}"),
-                ],
-            ),
+            branch.map_or_else(String::new, |b| {
+                git(
+                    &wt,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "-q",
+                        &format!("refs/remotes/origin/{b}"),
+                    ],
+                )
+            }),
         )
     } else {
         (String::new(), String::new())
