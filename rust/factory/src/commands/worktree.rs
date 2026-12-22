@@ -63,7 +63,8 @@ const STOP_POLL: Duration = Duration::from_millis(500);
 
 #[cfg(test)]
 thread_local! {
-    /// Shorter FETCH_TIMEOUT and GIT_TIMEOUT for this test thread, so a timeout test need not wait them out.
+    /// FETCH_TIMEOUT and GIT_TIMEOUT for this test thread: shorter so a timeout test need not wait
+    /// them out, or longer for a test whose git is slow on a loaded host.
     static TEST_FETCH_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
     static TEST_GIT_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
@@ -3081,7 +3082,10 @@ mod tests {
         }
         assert!(t.wt.join(name(0)).as_os_str().len() < 1024);
         assert!((0..3200).map(|i| name(i).len()).sum::<usize>() > 2 << 20);
+        // git add matches 3200 paths against 3200 files, which can pass 20 s on a loaded host.
+        TEST_GIT_TIMEOUT.with(|t| t.set(Some(Duration::from_secs(120))));
         let entry = save_patch(&t.home, "sample", "001-test", &t.wt);
+        TEST_GIT_TIMEOUT.with(|t| t.set(None));
         let Ok(Some(entry)) = entry else {
             panic!("{entry:?}");
         };

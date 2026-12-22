@@ -1,4 +1,5 @@
-// The walkthrough kit in the decision tab's sandboxed frame: the number card keeps its
+// The walkthrough kit in the decision tab's sandboxed frame: the UI-state toggle shows only the
+// picked state, the number card keeps its
 // path on one line at 1280, and Escape in the sample Expanded state resets the sample
 // without collapsing the dashboard box. The next Escape collapses it.
 // node --test.
@@ -90,6 +91,16 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         })),
         { text: "web/dashboard.html", lines: 1 },
       );
+
+      await frame.click("[data-st=md]");
+      assert.deepEqual(
+        await frame.$$eval("[data-statepane]", (panes) =>
+          Object.fromEntries(panes.map((p) => [p.dataset.statepane, getComputedStyle(p).display])),
+        ),
+        { page: "none", md: "grid", exp: "none" },
+        "only the picked state shows",
+      );
+      await frame.click("[data-st=page]");
 
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
