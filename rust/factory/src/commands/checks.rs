@@ -1692,7 +1692,7 @@ fn check_board_base(number: &str, target: &str, board_base: &str) -> Res<()> {
         return Ok(());
     }
     Err(fail(
-        format!("PR #{number} targets {target}, but the board base is {board_base}, so reviewers may have missed commits: clear base and review again. Nothing merges."),
+        format!("PR #{number} targets {target}, but the board base is {board_base}, so reviewers may have missed commits: clear base on the board and review again. Nothing merges."),
         4,
     ))
 }
@@ -4451,7 +4451,7 @@ mod tests {
     #[test]
     fn board_base_mismatch_exits_4() {
         let why = |n: u8| {
-            format!("PR #{n} targets main, but the board base is {BOARD_PARENT}, so reviewers may have missed commits: clear base and review again. Nothing merges.\n")
+            format!("PR #{n} targets main, but the board base is {BOARD_PARENT}, so reviewers may have missed commits: clear base on the board and review again. Nothing merges.\n")
         };
         for queue in [false, true] {
             let read = with(
