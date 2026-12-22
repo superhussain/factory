@@ -1057,6 +1057,93 @@
       "from": "tests/cli/test_cleanup.py::CleanupTest.test_missing_worktree_is_pruned"
     },
     {
+      "id": "worktree/cleanup-board-branch",
+      "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "worktree", "prune"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-parse",
+              "--verify",
+              "-q",
+              "refs/heads/dev/PLAN-1234-delivery-grid"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "merge-base",
+              "--is-ancestor",
+              "refs/heads/dev/PLAN-1234-delivery-grid",
+              "HEAD"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "branch", "-d", "dev/PLAN-1234-delivery-grid"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged",
+                "branch": "dev/PLAN-1234-delivery-grid"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "worktree/cleanup-refuses-base-branch",
+      "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
+      "home": "worktree",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged",
+                "branch": "main"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 4
+    },
+    {
       "id": "worktree/cleanup-pushed-merged",
       "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
       "home": "worktree",

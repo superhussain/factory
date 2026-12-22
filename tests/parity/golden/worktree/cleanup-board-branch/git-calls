@@ -1,0 +1,5 @@
+{"argv": ["-C", "checkout", "worktree", "prune"]}
+{"argv": ["-C", "checkout", "rev-parse", "--verify", "-q", "refs/heads/dev/PLAN-1234-delivery-grid"]}
+{"argv": ["-C", "checkout", "merge-base", "--is-ancestor", "refs/heads/dev/PLAN-1234-delivery-grid", "HEAD"]}
+{"argv": ["-C", "checkout", "config", "--get", "branch.dev/PLAN-1234-delivery-grid.merge"]}
+{"argv": ["-C", "checkout", "branch", "-d", "dev/PLAN-1234-delivery-grid"]}
