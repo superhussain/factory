@@ -44,7 +44,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)(?=[\s=]|$)",
+            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)(?=[\s='"`;&|)<>\\]|$)"#,
             Flags::NONE,
         ),
     ),
@@ -55,7 +55,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "branch-delete",
         Pattern::new(
-            r"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s-D(?=\s|$)",
+            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s-D(?=[\s'"`;&|)<>\\]|$)"#,
             Flags::NONE,
         ),
     ),
