@@ -424,7 +424,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   servers.
 - On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It clears the job's board `port`
   once the worktree is gone. It stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
-  then deletes `factory/<id>` only once it is merged, as [integrations](references/integrations.md) says, and
+  then deletes the job's board branch only once it is merged, as [integrations](references/integrations.md) says, and
   prints `{"removed": [...], "left": [...]}`.
   Exit 1 means something was left: a dirty worktree, an unstoppable process,
   an unmerged branch, or a git call that failed or ran past 20 s. That is not a stop.

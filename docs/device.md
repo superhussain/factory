@@ -207,8 +207,8 @@ scratch folder, inside the job's own worktree, never through a link, and prints
 `Temp folder:` that every role prompt names. `prompt` creates it with mode 0700 and
 stops when a link, a file or another account holds the name. It checks the name again with
 `lstat` after creating it and changes the mode through a handle that does not follow links.
-`orphans` lists `factory/*` branches on origin, open factory PRs, job worktrees under
-`<home>/worktrees` and Paseo workspaces named `factory-<id>` that no open board job owns, each
+`orphans` lists job branches on origin (`factory/*` and each finished job's board branch),
+open PRs from those branches, job worktrees under `<home>/worktrees` and Paseo workspaces named `factory-<id>` that no open board job owns, each
 with its reason: `no job on the board`, `job merged` or `job closed`. It prints
 `{"orphans": [...], "skipped": [...]}` and only reads; a source that fails becomes one
 `skipped` line. Pickup runs it once per local date, recorded in `<home>/orphan-scan.json`,
