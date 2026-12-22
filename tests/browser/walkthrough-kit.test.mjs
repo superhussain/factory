@@ -1,5 +1,5 @@
 // The walkthrough kit in the decision tab's sandboxed frame: the UI-state toggle shows only the
-// picked state, the number card keeps its
+// picked state, and keeps every pane in one place, the number card keeps its
 // path on one line at 1280, and Escape in the sample Expanded state resets the sample
 // without collapsing the dashboard box. The next Escape collapses it.
 // node --test.
@@ -99,6 +99,27 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         ),
         { page: "none", md: "grid", exp: "none" },
         "only the picked state shows",
+      );
+      const gaps = {};
+      for (const state of ["page", "md", "exp"]) {
+        await frame.click(`[data-st=${state}]`);
+        gaps[state] = await frame.$eval(`[data-statepane=${state}]`, (pane) =>
+          Math.round(
+            pane.getBoundingClientRect().top -
+              document.querySelector("#states .filters").getBoundingClientRect().bottom,
+          ),
+        );
+      }
+      assert.deepEqual(gaps, { page: 12, md: 12, exp: 12 }, "every pane sits in one place");
+      assert.deepEqual(
+        await frame.$$eval("[data-statepane]", (panes) => {
+          // Scripts off leaves every pane visible.
+          for (const pane of panes) pane.hidden = false;
+          const boxes = panes.map((pane) => pane.getBoundingClientRect());
+          return boxes.slice(1).map((box, i) => Math.round(box.top - boxes[i].bottom));
+        }),
+        [18, 18],
+        "stacked panes keep their gap",
       );
       await frame.click("[data-st=page]");
 
