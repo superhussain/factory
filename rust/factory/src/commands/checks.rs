@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
-use crate::shared::board::{dump_board, escalated, load_board, patch_job, read_board};
+use crate::shared::board::{dump_board, escalated, job_branch, load_board, patch_job, read_board};
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{PROJECT_SLUG, SLUG};
 use crate::shared::exit::{exit, fail, Res};
@@ -2407,7 +2407,14 @@ pub(crate) fn close_stacked_prs(
     for r in riders {
         let (job_id, pr) = (py_str(&r["id"]), py_str(&r["pr"]));
         let mut rider = r.clone();
-        rider["branch"] = Value::from(format!("factory/{job_id}"));
+        match job_branch(&json!({"jobs": [r]}), &job_id) {
+            Ok(branch) => rider["branch"] = Value::from(branch),
+            Err(e) => {
+                let why = e.stderr.trim_end();
+                eprintln!("leaves stacked pull request {pr} of {job_id} open: {why}");
+                continue;
+            }
+        }
         let comment = STACKED_CLOSE_COMMENT
             .replace("{lead}", lead_id)
             .replace("{id}", &job_id);

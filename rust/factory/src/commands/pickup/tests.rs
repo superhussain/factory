@@ -7109,7 +7109,9 @@ mod close_test {
             *log.borrow(),
             [(
                 "042-sample-export".to_string(),
-                vec![json!({"id": "043-sample-schema", "project": "alpha", "pr": RIDER_PR})]
+                vec![
+                    json!({"id": "043-sample-schema", "project": "alpha", "pr": RIDER_PR, "branch": null})
+                ]
             )]
         );
         let board_put = fx
