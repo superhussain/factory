@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -20,12 +21,14 @@ import {
   feedOrder,
   httpFixture,
   loadCases,
+  mayHaveTimedOut,
   readIds,
   requestLines,
   runCase,
   runSide,
   runTags,
   selectCases,
+  settleCalls,
 } from "./run.mjs";
 import { paseoFixture } from "./paseo-daemon.mjs";
 import { launcher } from "./stub.mjs";
@@ -114,6 +117,70 @@ test("a wrong binary fails", { skip: windows }, (t) => {
   assert.equal(lines[0], "FAIL main/no-args: exit code differs");
   assert.deepEqual(lines.slice(1, 3), ["--- golden", "+++ bin"]);
   assert.equal(lines.at(-1), "parity: 0 passed, 1 failed");
+});
+
+test("a case killed once runs again alone and passes", { skip: windows || noBin }, (t) => {
+  const dir = temp(t);
+  const marker = join(dir, "marker");
+  const once = script(
+    join(dir, "once"),
+    `#!/bin/sh\n[ -e '${marker}' ] && exec '${BIN}' "$@"\ntouch '${marker}'\nkill -9 $$\n`,
+  );
+  const [code, out, err] = run(["--bin", once, "--case", "main/no-args"]);
+  assert.deepEqual([code, err], [0, ""]);
+  const lines = out.trimEnd().split("\n");
+  assert.match(lines[0], /^RETRY main\/no-args: exit code differs after \d+ s$/);
+  assert.deepEqual(lines.slice(-2), [
+    "PASS main/no-args (retried)",
+    "parity: 1 passed, 0 failed, 1 retried",
+  ]);
+});
+
+test("a case killed twice fails, and at most 20 cases run again", { skip: windows }, (t) => {
+  const always = script(join(temp(t), "always"), "#!/bin/sh\nkill -9 $$\n");
+  const [code, out] = run(["--bin", always, "--case", "main/no-args"]);
+  assert.equal(code, 1);
+  assert.ok(out.includes("\nFAIL main/no-args: exit code differs\n"), out);
+  assert.equal(out.trimEnd().split("\n").at(-1), "parity: 0 passed, 1 failed, 1 retried");
+  const n = selectCases(loadCases(), ["arity/*"], []).length;
+  assert.ok(n > 20);
+  const many = run(["--bin", always, "--case", "arity/*"])[1];
+  assert.equal(many.trimEnd().split("\n").at(-1), `parity: 0 passed, ${n} failed, 20 retried`);
+});
+
+test("only a slow or killed failure may have timed out", () => {
+  const lines = [
+    "FAIL main/x: stdout differs",
+    "--- golden",
+    "+++ bin",
+    "@@ line 1 @@",
+    "-a",
+    "+b",
+  ];
+  assert.equal(mayHaveTimedOut(lines, 9_999), false);
+  assert.equal(mayHaveTimedOut(lines, 10_000), true);
+  assert.equal(mayHaveTimedOut([...lines.slice(0, 4), "-0", "+-9"], 1), true);
+  assert.equal(mayHaveTimedOut([], 60_000), false);
+});
+
+test("settleCalls gives up 15 s after the last call, not the first", async (t) => {
+  const log = join(temp(t), "paseo.calls.jsonl");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const tick = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((r) => setImmediate(r));
+  };
+  let settled = false;
+  const wait = settleCalls(log, 3).then(() => (settled = true));
+  for (let i = 0; i < 2; i++) {
+    await tick(14_000);
+    appendFileSync(log, "{}\n");
+  }
+  await tick(14_000);
+  assert.equal(settled, false);
+  await tick(15_000);
+  assert.equal(settled, true);
+  await wait;
 });
 
 test("--case narrows an --ids run to the named cases", { skip: windows }, (t) => {

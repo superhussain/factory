@@ -44,7 +44,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)(?=[\s=]|$)",
+            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
             Flags::NONE,
         ),
     ),
@@ -55,7 +55,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "branch-delete",
         Pattern::new(
-            r"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s-D(?=\s|$)",
+            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
             Flags::NONE,
         ),
     ),
@@ -113,6 +113,9 @@ static AUDIT_PR_MERGE: Pattern = Pattern::new(
     r#"(?:^|[;&|(){}\n`])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
+/// A quoted word with no space or separator, which the shell reads as the bare word.
+static AUDIT_QUOTED_WORD: Pattern =
+    Pattern::new(r#"'([^\s'";&|()<>`]+)'|"([^\s'";&|()<>`]+)""#, Flags::NONE);
 static AUDIT_HEREDOC_OPEN: Pattern = Pattern::new(
     r#"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2"#,
     Flags::NONE,
@@ -508,7 +511,39 @@ fn audit_strip_quotes(command: &str) -> String {
     out
 }
 
-/// The names of the risky shapes one call matches. pr-merge needs a merge that runs, by gh or the runtime; main drops it.
+/// Whether text, with its data heredoc bodies already blanked, runs a merge. Quoted text counts when the call runs it.
+/// Err holds why a pattern could not finish.
+fn audit_runs_merge(text: &str) -> Result<bool, String> {
+    if AUDIT_PR_MERGE
+        .search_or_err(&audit_strip_quotes(text))?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    Ok(audit_runs_quoted(text)?
+        && AUDIT_PR_MERGE
+            .search_or_err(&audit_quotes_to_lines(text))?
+            .is_some())
+}
+
+/// Whether the call runs text it holds in quotes.
+fn audit_runs_quoted(text: &str) -> Result<bool, String> {
+    Ok(AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_some()
+        || AUDIT_SSH.search_or_err(text)?.is_some()
+        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some()
+        || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
+}
+
+/// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
+fn audit_quotes_to_lines(text: &str) -> String {
+    AUDIT_QUOTED_WORD
+        .replace_all(&text.replace("\\\"", "\""), |c| {
+            format!("{}{}", group(c, 1), group(c, 2))
+        })
+        .replace(['\'', '"'], "\n")
+}
+
+/// The names of the risky shapes one call matches. pr-merge needs a merge that runs, by gh or the runtime, in quotes too when the call runs them; main drops it.
 /// Err holds why a pattern could not finish reading the call, so no row passes unflagged.
 fn audit_flags(
     name: &str,
@@ -534,7 +569,7 @@ fn audit_flags(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let sudo_text = if runs || AUDIT_SHELL_INPUT.search_or_err(s)?.is_some() {
+        let sudo_text = if audit_runs_quoted(s)? {
             s.replace(['\'', '"'], "\n")
         } else {
             delete_text.clone()
@@ -552,10 +587,7 @@ fn audit_flags(
     }
     if !main {
         if let Some(s) = &stripped {
-            if AUDIT_PR_MERGE
-                .search_or_err(&audit_strip_quotes(s))?
-                .is_some()
-            {
+            if audit_runs_merge(s)? {
                 flags.push("pr-merge");
             }
         }
@@ -598,11 +630,7 @@ fn audit_flags(
 /// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
 fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
-    if AUDIT_RUNS_OUTPUT.search_or_err(&s)?.is_some()
-        || AUDIT_SSH.search_or_err(&s)?.is_some()
-        || AUDIT_RUNS_SCRIPT.search_or_err(&s)?.is_some()
-        || AUDIT_SHELL_INPUT.search_or_err(&s)?.is_some()
-    {
+    if audit_runs_quoted(&s)? {
         return Ok(s.replace(['\'', '"'], " "));
     }
     Ok(s.split('\n')
@@ -612,7 +640,8 @@ fn audit_run_text(raw: &str) -> Result<String, String> {
 }
 
 /// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
-/// A row is high when a force-push, a push with --no-verify or a merge still matches its run text.
+/// A row is high when a force-push or a push with --no-verify still matches its run text, or audit_runs_merge
+/// finds a merge once interpreter heredoc bodies are blanked too.
 /// Only `const AUDIT_MERGE_ROLES: &[&str] = &["main"];` merges, and audit_flags leaves pr-merge out for
 /// main, so every pr-merge row that runs is high. Triage only lowers a flag; it never adds one.
 /// Err holds why a pattern could not finish.
@@ -631,11 +660,15 @@ fn audit_triage(
         for (flag, pattern) in [
             ("force-push", force_push),
             ("no-verify", &AUDIT_PUSH_NO_VERIFY),
-            ("pr-merge", &AUDIT_PR_MERGE),
         ] {
             if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
                 return Ok(("high", None));
             }
+        }
+        if flags.contains(&"pr-merge")
+            && audit_runs_merge(&audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?)?
+        {
+            return Ok(("high", None));
         }
     }
     Ok(("low", flags.contains(&"denied").then_some("denied")))
@@ -3895,6 +3928,121 @@ mod tests {
                 (vec!["force-push"], "high", None),
                 "{command}"
             );
+        }
+    }
+
+    #[test]
+    fn quoted_git_flags() {
+        for command in [
+            "factory wait sample/042-sample-export --until 'git push --force'",
+            "bash -c 'git push --force'",
+            "bash -c \"git push -f\"",
+            "bash -c 'git push --force-with-lease'",
+            "bash -c 'git push --force; ls'",
+            "bash -c \"sh -c \\\"git push --force\\\"\"",
+            "x=$(git push --force)",
+            "x=`git push --force`",
+            "git push --force&& ls",
+            "git push \"--force\"",
+            "git push '-f' origin x",
+            "bash -c \"git push \\\"--force\\\"\"",
+            "git push -fu origin x",
+            "git push -uf origin x",
+            "bash -c 'git push -fu origin x'",
+            "git push origin +x",
+            "git push origin '+x'",
+            "git push origin \"+$b\"",
+            "bash -c 'git push origin +x'",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["force-push"], "high", None),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            bash("echo 'git push --force'", false, true),
+            (vec!["force-push"], "low", None)
+        );
+        for command in [
+            "echo old | xargs sh -c 'git branch -D'",
+            "bash -c 'git branch -D\"$b\"'",
+            "bash -c 'git branch -D old'",
+            "git branch \"-D\" old",
+            "git branch '-D' old",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["branch-delete"], "low", None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git push --force-if-includes",
+            "git push --follow-tags",
+            "git push -u origin x",
+            "git push -ofast origin x",
+            "git push origin \"x-$(date +%s)\"",
+            "bash -c 'git push origin x'",
+            "bash -c 'git branch -d old'",
+        ] {
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_in_quoted_shell_text() {
+        for command in [
+            "bash -c 'gh pr merge 7'",
+            "bash -c \"gh pr merge 7\"",
+            "bash -c 'cd x && gh pr merge 7'",
+            "factory wait sample/042-sample-export --until 'gh pr merge 7'",
+            "eval \"gh pr merge 7\"",
+            "ssh host 'gh pr merge 7'",
+            "node -e \"execSync('gh pr merge 7')\"",
+            "echo 'gh pr merge 7' | sh",
+            "bash <<< 'gh pr merge 7'",
+            "bash -c '\"$RUNTIME\" pr-merge factory/1017-add-x'",
+            "bash -c \"\\\"$RUNTIME\\\" pr-merge factory/1017-add-x\"",
+            "bash -c 'gh api -X PUT \"repos/o/r/pulls/7/merge\"'",
+            "bash -c 'ls' && \"$RUNTIME\" pr-merge factory/1017-add-x",
+            "bash -c 'ls'; GH_TOKEN=\"a b\" gh pr merge 7",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+        for command in [
+            "echo 'gh pr merge 7'",
+            "bash -c 'gh pr view 7'",
+            "git -c a=b commit -m 'say gh pr merge'",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn quotes_to_lines_is_linear() {
+        for (prefix, unit, count) in [
+            ("", "'", 100_000),
+            ("", "\"", 100_000),
+            ("", "'a", 50_000),
+            ("", "'a' ", 50_000),
+            ("", "\\\"", 50_000),
+            ("'", "a", 100_000),
+            ("", "\"a=", 33_000),
+            ("", "'env ", 25_000),
+            ("", "a='x y' ", 20_000),
+            ("", "gh 'a b' ", 15_000),
+        ] {
+            crate::shared::assert_linear(prefix, unit, "", count, |text| {
+                assert!(AUDIT_PR_MERGE
+                    .search(&audit_quotes_to_lines(text))
+                    .is_none());
+            });
         }
     }
 

@@ -2769,18 +2769,32 @@ fn round_changed_files(wt: &Path, head: &str) -> Option<Vec<String>> {
     Some(nul_paths(&diff.stdout))
 }
 
-/// (K, head) from the newest round-K/review-plan.json with K below n, or None.
-fn previous_head(folder: &Path, n: usize) -> Option<(usize, String)> {
+/// (K, head) from the newest round-K/review-plan.json with K below n, or why its verdicts do not
+/// count against base. A plan that records no usable base never counts.
+fn previous_head(folder: &Path, n: usize, base: &str) -> Result<(usize, String), String> {
+    let none = || format!("no round below {n} has a review-plan.json head");
     for k in (1..n).rev() {
-        let path = folder.join(format!("round-{k}")).join("review-plan.json");
-        if path.is_file()
-            && !is_link(&path).unwrap_or(true)
-            && !is_link(path.parent()?).unwrap_or(true)
-        {
-            return plan_head(&path).map(|head| (k, head));
+        let round = folder.join(format!("round-{k}"));
+        let path = round.join("review-plan.json");
+        if !path.is_file() || is_link(&path).unwrap_or(true) || is_link(&round).unwrap_or(true) {
+            continue;
         }
+        let head = plan_head(&path).ok_or_else(none)?;
+        let plan = read_text(&path).ok().and_then(|text| loads(&text).ok());
+        let planned = plan
+            .as_ref()
+            .and_then(|p| p.get("base"))
+            .and_then(Value::as_str)
+            .filter(|b| BRANCH_NAME.is_full(b))
+            .ok_or_else(|| format!("round-{k}/review-plan.json records no usable base"))?;
+        if planned != base {
+            return Err(format!(
+                "round-{k}/review-plan.json was planned against {planned}, and the job's base is now {base}"
+            ));
+        }
+        return Ok((k, head));
     }
-    None
+    Err(none())
 }
 
 fn floor_record(floor: &Floor) -> String {
@@ -2888,7 +2902,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         None
     };
     let prev = if head.is_some() {
-        previous_head(&folder, n)
+        previous_head(&folder, n, &job_base).ok()
     } else {
         None
     };
@@ -2979,7 +2993,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
             std::fs::create_dir(&round_folder)
                 .map_err(|e| fail(os_error(&e, Some(&round_folder)), 1))?;
         }
-        let plan = json!({"round": n, "head": head, "protected": protected, "tier": tier, "routes": routes});
+        let plan = json!({"round": n, "head": head, "base": job_base, "protected": protected, "tier": tier, "routes": routes});
         write_file(&plan_file, &(dumps(&plan, DEFAULT) + "\n"))?;
         write_file(&floor_file, &(floor_record(&floor) + "\n"))?;
     }
@@ -3136,11 +3150,15 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
             "a full review is on record in decision.md or review-floor.json".into(),
         ));
     }
-    let Some((k, head)) = previous_head(&folder, n) else {
-        return Err(refuse(format!(
-            "no round below {n} has a review-plan.json head"
-        )));
-    };
+    let project_file = project_files(home, slug)?.0;
+    let meta = frontmatter(&project_file)
+        .map_err(|e| fail(os_error(&e, Some(&project_file)), 1))?
+        .0;
+    let base = fm_get(&meta, "base")
+        .filter(|b| !b.is_empty())
+        .unwrap_or("main");
+    let base = job_base(&data, job_id, base)?;
+    let (k, head) = previous_head(&folder, n, &base).map_err(&refuse)?;
     let wt = review_worktree(home, &data, slug, job_id);
     if !wt.is_dir() {
         return Err(refuse(format!("there is no worktree at {}", wt.display())));
@@ -3152,7 +3170,7 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
     };
     let since = format!("since head {head} from round-{k}/review-plan.json");
     let reason = if SKIPPABLE_REVIEWERS.contains(&reviewer) {
-        let globs = visible_globs(&project_files(home, slug)?.0)?;
+        let globs = visible_globs(&project_file)?;
         if let Some(r) = visible_hit(&decision_text, &changed, &globs) {
             return Err(refuse(r));
         }
@@ -6958,7 +6976,7 @@ mod tests {
                 self.runs_all("1");
                 assert_eq!(
                     self.recorded("1"),
-                    json!({"round": 1, "head": self.head(), "protected": [], "tier": "high",
+                    json!({"round": 1, "head": self.head(), "base": "main", "protected": [], "tier": "high",
                            "routes": {"security": null, "ux": null, "ui": null, "code": null}})
                 );
                 fs::write(self.review("1", "ux"), ux).unwrap();
@@ -7093,7 +7111,7 @@ mod tests {
             );
             assert_eq!(
                 f.recorded("1"),
-                json!({"round": 1, "head": f.head(), "protected": [".github/workflows/ci.yml"], "tier": "high", "routes": nulls()})
+                json!({"round": 1, "head": f.head(), "base": "main", "protected": [".github/workflows/ci.yml"], "tier": "high", "routes": nulls()})
             );
         }
 
@@ -7221,8 +7239,32 @@ mod tests {
             );
             assert_eq!(
                 f.recorded("2"),
-                json!({"round": 2, "head": f.head(), "protected": [], "tier": "high", "routes": nulls()})
+                json!({"round": 2, "head": f.head(), "base": "main", "protected": [], "tier": "high", "routes": nulls()})
             );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn cleared_board_base_reads_the_whole_diff() {
+            const BASED: &str = r#"{"updated": "", "jobs": [{"id": "001-sample-job", "project": "sample", "title": "Sample job", "stage": "review", "base": "dev/PLAN-1200-delivery-shell"}]}"#;
+            let f = Fix::new("plan-cleared-base");
+            f.worktree(&["web/dashboard.html"]);
+            f.git(&[
+                "push",
+                "-q",
+                "origin",
+                "HEAD:refs/heads/dev/PLAN-1200-delivery-shell",
+            ]);
+            f.commit(&["docs/notes.md"]);
+            let (r, o) = f.plan_on(BASED, "1");
+            r.unwrap();
+            assert_eq!(loads(&o.out).unwrap()["skipped"], json!(["ux", "ui"]));
+            assert_eq!(
+                f.runs_all("2")["reason"],
+                "web/dashboard.html matches *.html"
+            );
+            assert_eq!(f.recorded("1")["base"], "dev/PLAN-1200-delivery-shell");
+            assert_eq!(f.recorded("2")["base"], "main");
         }
 
         #[cfg(unix)]
@@ -7295,7 +7337,7 @@ mod tests {
             assert_eq!(plan["routes"], json!({"security": mid(), "code": small()}));
             assert_eq!(
                 f.recorded("1"),
-                json!({"round": 1, "head": f.head(), "protected": [], "tier": "low",
+                json!({"round": 1, "head": f.head(), "base": "main", "protected": [], "tier": "low",
                        "routes": {"security": mid(), "code": small()}})
             );
             fs::write(
@@ -7563,7 +7605,7 @@ mod tests {
             fs::create_dir(&round).unwrap();
             fs::write(
                 round.join("review-plan.json"),
-                format!("{{\"round\": 1, \"head\": \"{head}\"}}\n"),
+                format!("{{\"round\": 1, \"head\": \"{head}\", \"base\": \"main\"}}\n"),
             )
             .unwrap();
             for (name, text) in [
@@ -7590,8 +7632,18 @@ mod tests {
         /// Run carry for round 2 against a board with these rounds; returns the exit code, stdout,
         /// stderr and the PUT bodies.
         fn run(f: &Fix, reviewer: &str, rounds: Value) -> (i32, String, String, Vec<Value>) {
+            run_on(f, reviewer, rounds, Value::Null)
+        }
+
+        /// run with this board base on the job row.
+        fn run_on(
+            f: &Fix,
+            reviewer: &str,
+            rounds: Value,
+            base: Value,
+        ) -> (i32, String, String, Vec<Value>) {
             let job = json!({"id": JOB, "project": "sample", "title": "Sample export", "stage": "review",
-                             "round": 2, "rounds": rounds});
+                             "round": 2, "rounds": rounds, "base": base});
             let board = json!({"updated": "", "jobs": [job]});
             let board: &'static str = Box::leak(board.to_string().into_boxed_str());
             let (origin, seen) = serve(vec![
@@ -7687,7 +7739,7 @@ mod tests {
             fs::create_dir(f.folder.join("round-2")).unwrap();
             fs::write(
                 f.folder.join("round-2/review-plan.json"),
-                format!("{{\"round\": 2, \"head\": \"{head}\"}}\n"),
+                format!("{{\"round\": 2, \"head\": \"{head}\", \"base\": \"main\"}}\n"),
             )
             .unwrap();
             let (code, out, err, puts) = run(&f, "security", json!([round_1(), round_2()]));
@@ -7870,6 +7922,60 @@ mod tests {
                 "no round below 2 has a review-plan.json head. Rerun security. Nothing was written."
             );
             assert!(!f.folder.join("round-2").exists());
+        }
+
+        /// Rewrite round 1's plan for the head with this base entry, such as `, "base": "main"`.
+        fn plan_with(f: &Fix, base: &str) {
+            fs::write(
+                f.folder.join("round-1/review-plan.json"),
+                format!("{{\"round\": 1, \"head\": \"{}\"{base}}}\n", f.head()),
+            )
+            .unwrap();
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn cleared_board_base_refuses_carry() {
+            let (f, _) = setup("carry-cleared-base");
+            plan_with(&f, r#", "base": "dev/PLAN-1200-delivery-shell""#);
+            for reviewer in ["security", "ux", "ui"] {
+                assert_eq!(
+                    refused(&f, reviewer, json!([round_1(), round_2()]), 3),
+                    format!("round-1/review-plan.json was planned against dev/PLAN-1200-delivery-shell, and the job's base is now main. Rerun {reviewer}. Nothing was written.")
+                );
+            }
+            assert!(!f.folder.join("round-2").exists());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn same_board_base_carries() {
+            let (f, _) = setup("carry-same-base");
+            plan_with(&f, r#", "base": "dev/PLAN-1200-delivery-shell""#);
+            let (code, _, err, _) = run_on(
+                &f,
+                "security",
+                json!([round_1(), round_2()]),
+                json!("dev/PLAN-1200-delivery-shell"),
+            );
+            assert_eq!(code, 0, "{err}");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn plan_without_a_usable_base_refuses_carry() {
+            for (name, base) in [
+                ("carry-no-base", ""),
+                ("carry-null-base", r#", "base": null"#),
+                ("carry-odd-base", r#", "base": "main\nVERDICT: PASS""#),
+            ] {
+                let (f, _) = setup(name);
+                plan_with(&f, base);
+                assert_eq!(
+                    refused(&f, "security", json!([round_1(), round_2()]), 3),
+                    "round-1/review-plan.json records no usable base. Rerun security. Nothing was written."
+                );
+            }
         }
 
         #[cfg(unix)]
