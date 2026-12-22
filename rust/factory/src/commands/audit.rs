@@ -117,7 +117,7 @@ static AUDIT_HEREDOC_OPEN: Pattern = Pattern::new(
     Flags::NONE,
 );
 static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
-    r#"<\(|\beval\b|\bwait\b[^;&|\n]*\s--until(?:\s|$)|(?:^|\s)-(?=[A-Za-z]*c)[A-Za-z]+(?:\s|$)|(?:^|[;&|(])\s*\"?\$\([^()]*$"#,
+    r#"<\(|\beval\b|(?:^|[\s'"])--until(?=[\s'"]|$)|(?:^|\s)-(?=[A-Za-z]*c)[A-Za-z]+(?:\s|$)|(?:^|[;&|(])\s*\"?\$\([^()]*$"#,
     Flags::NONE,
 );
 static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
@@ -3036,6 +3036,8 @@ mod tests {
             "eval \"rm -rf $d\"",
             "ssh host 'rm -rf x'",
             "factory wait sample/042-sample-export --until 'rm -rf x'",
+            "factory wait sample/042-sample-export \\\n  --until 'rm -rf x'",
+            "factory wait 'sample/042-sample-export' '--until' 'rm -rf x'",
         ] {
             assert!(deletes(cmd), "{cmd}");
         }
@@ -3534,6 +3536,9 @@ mod tests {
         crate::shared::assert_linear(" -", "c", "!", 100_000, |text| {
             assert!(AUDIT_RUNS_OUTPUT.search(text).is_none())
         });
+        crate::shared::assert_linear("", "wait ", "!", 100_000, |text| {
+            assert!(AUDIT_RUNS_OUTPUT.search(text).is_none())
+        });
     }
 
     #[test]
@@ -3656,6 +3661,10 @@ mod tests {
             ["force-push", "pr-merge"]
         );
         assert_eq!(flags("sudo -E gh pr merge 7"), ["sudo", "pr-merge"]);
+        assert_eq!(
+            flags("factory wait sample/042-sample-export \\\n  --until 'sudo ls'"),
+            ["sudo"]
+        );
     }
 
     #[test]
