@@ -59,7 +59,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "branch-delete",
         Pattern::new(
-            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)(?:[^;&|\n]*?\s\\?['"]?(?>-[adfiqrv]*D[adfiqrv]*)(?=[\s'"`;&|)<>\\]|$)|(?=[^;&|\n]*?\s\\?['"]?(?:--delete|(?>-[afiqrv]*d\w*))(?=[\s'"`;&|)<>\\]|$))[^;&|\n]*?\s\\?['"]?(?:--force|(?>-[adiqrv]*f\w*))(?=[\s'"`;&|)<>\\]|$))"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)(?:[^;&|\n]*?\s\\?['"]?(?>-[adfiqrv]*D[adfiqrtv]*)(?=[\s'"`;&|)<>\\]|$)|(?=[^;&|\n]*?\s\\?['"]?(?:--delete|(?>-[afiqrv]*d\w*))(?=[\s'"`;&|)<>\\]|$))[^;&|\n]*?\s\\?['"]?(?:--force|(?>-[adiqrv]*f\w*))(?=[\s'"`;&|)<>\\]|$))"#,
             Flags::NONE,
         ),
     ),
@@ -115,8 +115,9 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
+/// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+-?\d+[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?:\$\{\w+\}|(?>[\d.$][^\s;&|(){}`]*))[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 /// A quoted word with no space or separator, which the shell reads as the bare word.
@@ -4114,6 +4115,7 @@ mod tests {
             "git branch -Dr origin/x",
             "git branch -rD origin/x",
             "git branch -qD x",
+            "git branch -Dt x",
             "git branch \"-Dr\" origin/x",
             "bash -c 'git branch -rD origin/x'",
             "git branch --delete --force x",
@@ -4166,6 +4168,9 @@ mod tests {
             "nice gh pr merge 7",
             "nice -n 10 gh pr merge 7",
             "nice -n10 gh pr merge 7",
+            "nice -n $N gh pr merge 7",
+            "timeout ${T} gh pr merge 7",
+            "timeout ${T} gh api -X PUT repos/o/r/pulls/7/merge",
             "nohup timeout 60 nice gh pr merge 7",
             "cd x && timeout 60 env A=1 gh pr merge 7",
             "timeout \"60\" gh \"pr\" merge 7",
@@ -4242,7 +4247,7 @@ mod tests {
         );
     }
 
-    /// The patterns this job widened read a 64 KB line within 100 backtracks a byte.
+    /// The branch-delete and pr-merge patterns read a 64 KB line within 100 backtracks a byte.
     #[test]
     fn widened_patterns_are_linear() {
         let branch = flag_pattern("branch-delete");
@@ -4273,6 +4278,12 @@ mod tests {
             (&AUDIT_PR_MERGE, "", "nohup "),
             (&AUDIT_PR_MERGE, "", "nice -n 5 "),
             (&AUDIT_PR_MERGE, "nice", " -n"),
+            (&AUDIT_PR_MERGE, "", "timeout ${T} "),
+            (&AUDIT_PR_MERGE, "", "nice -n $N "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} env "),
+            (&AUDIT_PR_MERGE, "", "gh api -X PUT {a} "),
+            (&AUDIT_PR_MERGE, "", "gh -R o/r api {a} "),
         ] {
             let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
             let limit = 100 * text.len();
