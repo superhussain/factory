@@ -4606,6 +4606,11 @@ let inboxError = '';
 let inboxFocusRow = -1;
 // The row href an arrow step opened, so the next render focuses that row's link.
 let inboxStepHref = '';
+// A press on a list control is down, so renderInboxPage leaves the rows alone until it ends.
+let inboxPressed = false;
+let inboxPressTimer = 0;
+// How long the rows wait for the click after a release. Touch sends it in a later task.
+const INBOX_CLICK_MS = 1000;
 // The one inbox row whose form is open: { kind, id, el, f, answersFile, saving }, or null. kind is
 // 'needs' for a needs.md form and 'snooze' for the Snooze form.
 let inboxAnswer = null;
@@ -4857,7 +4862,7 @@ function renderInboxPage() {
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
   }).join('');
-  if (html === inboxHtml) return;
+  if (html === inboxHtml || inboxPressed) return;
   // Replacing the rows drops focus, so keep it on the same row, or on the heading when none are left.
   const list = $('inbox-list');
   const active = document.activeElement;
@@ -5080,6 +5085,22 @@ async function inboxFlagAck(key, button) {
   if (failed) refreshAuditFlags();
 }
 
+// Removing a pressed control drops its click, so the rows wait for the click, or for a release with none.
+function startInboxPress(e) {
+  if (e.type === 'keydown' ? e.key !== ' ' : e.button !== 0) return;
+  if (!e.target.closest('button, a, summary')) return;
+  clearTimeout(inboxPressTimer);
+  inboxPressed = true;
+}
+function endInboxPress(ms) {
+  if (!inboxPressed) return;
+  clearTimeout(inboxPressTimer);
+  inboxPressTimer = setTimeout(() => { inboxPressed = false; renderInboxPage(); }, ms);
+}
+for (const type of ['pointerdown', 'keydown']) $('inbox-list').addEventListener(type, startInboxPress);
+for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'keyup']) window.addEventListener(type, () => endInboxPress(INBOX_CLICK_MS), true);
+// Runs before the click handlers, so their own draws are not held.
+window.addEventListener('click', () => { endInboxPress(0); inboxPressed = false; }, true);
 $('inbox-list').addEventListener('click', (e) => {
   const answer = e.target.closest('[data-inbox-answer]');
   if (answer) {
