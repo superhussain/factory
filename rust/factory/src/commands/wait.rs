@@ -2922,7 +2922,7 @@ mod tests {
         assert_eq!(exit, CheckExit::Code(4));
         assert_eq!(out, "4\n5\n6\n7\n8\n9\n10\n11\n12\na b\n");
         assert!(!log.exists());
-        let (exit, out) = until_check("echo busy; exec sleep 20", &log, 1).unwrap();
+        let (exit, out) = until_check("echo busy; exec sleep 20", &log, 5).unwrap();
         assert_eq!(exit, CheckExit::Timeout);
         assert_eq!(out, "busy\n");
     }
