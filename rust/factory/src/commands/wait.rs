@@ -46,6 +46,8 @@ const UNTIL_LINES: usize = 10;
 const UNTIL_TAIL_BYTES: u64 = 65536;
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
+/// The seconds a shorter wait lasts while a watch covers its files.
+const WAIT_FLOOR: u64 = 240;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
 const PR_STATE_INTERVAL: f64 = 30.0;
@@ -276,6 +278,9 @@ struct Io<'a> {
 }
 
 /// Print each artifact's first line once all are valid, checking once a second until --timeout.
+/// While covered says a watch holds every file, a shorter --timeout lasts until WAIT_FLOOR, and say
+/// gets one line about it.
+#[allow(clippy::too_many_arguments)]
 fn wait_run(
     home: &Path,
     slug: &str,
@@ -283,6 +288,8 @@ fn wait_run(
     target: &str,
     args: &[String],
     io: &Io,
+    covered: &dyn Fn(&[&str]) -> bool,
+    say: &dyn Fn(&str),
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut refresh) = (Vec::new(), None, false);
     let mut i = 0;
@@ -316,7 +323,10 @@ fn wait_run(
         (io.hold)(target)?;
     }
     let folder = home.join("jobs").join(slug).join(job_id);
-    let deadline = (io.now)() + timeout.unwrap_or(WAIT_TIMEOUT) as f64;
+    let timeout = timeout.unwrap_or(WAIT_TIMEOUT);
+    let start = (io.now)();
+    let deadline = start + timeout as f64;
+    let mut said = false;
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let missing: Vec<&str> = artifacts
@@ -335,7 +345,8 @@ fn wait_run(
                 .map(|a| format!("{a}: {}\n", lines[*a]))
                 .collect());
         }
-        if (io.now)() >= deadline {
+        let now = (io.now)();
+        if now >= deadline && !(now < start + WAIT_FLOOR as f64 && covered(&artifacts)) {
             if !missing.is_empty() {
                 return Err(fail(format!("still missing: {}", missing.join(", ")), 3));
             }
@@ -350,6 +361,13 @@ fn wait_run(
                 })
                 .collect();
             return Err(fail(format!("no valid first line: {}", read.join(", ")), 5));
+        }
+        if now >= deadline && !said {
+            said = true;
+            say(&format!(
+                "factory: a running watch already covers {}, so this wait runs up to {WAIT_FLOOR} s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.",
+                artifacts.join(", ")
+            ));
         }
         (io.sleep)(1.0);
     }
@@ -668,7 +686,16 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
     };
     print!(
         "{}",
-        wait_run(&home, &slug, &job_id, &call.args[0], &call.args[1..], &io)?
+        wait_run(
+            &home,
+            &slug,
+            &job_id,
+            &call.args[0],
+            &call.args[1..],
+            &io,
+            &|files| make_job_temp(&slug, &job_id).is_ok_and(|t| watched(&t, files)),
+            &|line| eprintln!("{line}"),
+        )?
     );
     Ok(())
 }
@@ -1211,7 +1238,112 @@ mod tests {
             "sample/001-sample-job",
             &strings(args),
             io,
+            &|_| false,
+            &|_| {},
         )
+    }
+
+    /// `wait` with a watch that covers files while covered says so, and the lines it said.
+    fn wait_covered(
+        home: &Path,
+        args: &[&str],
+        io: &Io,
+        covered: &dyn Fn(&[&str]) -> bool,
+    ) -> (Res<String>, Vec<String>) {
+        let said = RefCell::new(Vec::new());
+        let out = wait_run(
+            home,
+            "sample",
+            "001-sample-job",
+            "sample/001-sample-job",
+            &strings(args),
+            io,
+            covered,
+            &|line| said.borrow_mut().push(line.to_string()),
+        );
+        (out, said.into_inner())
+    }
+
+    #[test]
+    fn wait_floor_holds_while_watched() {
+        let (home, _) = home("wait-floor-holds", "001-sample-job");
+        for timeout in ["14", "0"] {
+            let clock = Cell::new(0.0);
+            let io = Io {
+                hold: &no_hold,
+                now: &|| clock.get(),
+                sleep: &|s| clock.set(clock.get() + s),
+            };
+            let args = ["build.md", "spec.md", "--timeout", timeout];
+            let (out, said) =
+                wait_covered(&home, &args, &io, &|files| files == ["build.md", "spec.md"]);
+            let e = out.unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str(), clock.get()),
+                (3, "still missing: build.md, spec.md\n", 240.0)
+            );
+            assert_eq!(
+                said,
+                [format!("factory: a running watch already covers build.md, spec.md, so this wait runs up to 240 s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.")]
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_ends_when_the_file_lands() {
+        let (home, folder) = home("wait-floor-lands", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let sleep = |s: f64| {
+            clock.set(clock.get() + s);
+            if clock.get() == 100.0 {
+                fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
+            }
+        };
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &sleep,
+        };
+        let args = ["decision.md", "--timeout", "14"];
+        let (out, said) = wait_covered(&home, &args, &io, &|_| true);
+        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
+        assert_eq!((clock.get(), said.len()), (100.0, 1));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_ends_with_the_watch() {
+        let (home, _) = home("wait-floor-watch-ends", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let args = ["build.md", "--timeout", "14"];
+        let (out, said) = wait_covered(&home, &args, &io, &|_| clock.get() < 60.0);
+        assert_eq!(out.unwrap_err().code, 3);
+        assert_eq!((clock.get(), said.len()), (60.0, 1));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_leaves_other_waits() {
+        let (home, _) = home("wait-floor-others", "001-sample-job");
+        for (timeout, watching, end) in [("14", false, 14.0), ("300", true, 300.0)] {
+            let clock = Cell::new(0.0);
+            let io = Io {
+                hold: &no_hold,
+                now: &|| clock.get(),
+                sleep: &|s| clock.set(clock.get() + s),
+            };
+            let args = ["build.md", "--timeout", timeout];
+            let (out, said) = wait_covered(&home, &args, &io, &|_| watching);
+            assert_eq!(out.unwrap_err().code, 3);
+            assert_eq!((clock.get(), said.len()), (end, 0));
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
