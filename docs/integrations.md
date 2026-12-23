@@ -84,7 +84,7 @@ Paseo workspace or the orchestrator worktree workspace its jobs ran from, or the
 `prompts/<slug>/<id>`, refusing a link. `archive-workspace` archives
 a merged or closed job's own workspace once its leftovers are saved, never one with `keep` set or one labeled
 `persistent` or `poc`, and reports leftovers first. `cleanup` refuses a dirty worktree and keeps a branch that is not merged into HEAD or, for a `merged` job, the board's `github.head` or, when that is missing, its merged pull request's head on GitHub when the pull request's owner/name matches the project file's `repo:`. It deletes the job's board branch, or `factory/<id>` when the row names none, and exits 4 without removing anything when that is the project base, the job's `base`, `main` or `master`. A board branch stays, listed in `left`, when no local branch has exactly that name, case included, or when any worktree has it checked out, whatever the case. `factory cleanup --all` runs `cleanup` on every merged or closed board job whose worktree or branch this host still holds. Unlike `cleanup`, it also deletes an unmerged branch when origin holds the same commit and no worktree has it checked out. It first saves a dirty worktree as a patch under `<home>/backups/<slug>/<id>/` and resets it, so the removal still needs no force. Neither
-forces. A host owner who runs Claude Code in auto mode can allow them with this sample
+forces. Both first stop processes running from the job's worktree, but Windows matches the worktree path in a process's command line, so there they can also stop a program started elsewhere with that path as an argument. A host owner who runs Claude Code in auto mode can allow them with this sample
 entry under `autoMode.allow` in their settings:
 
 ```json
