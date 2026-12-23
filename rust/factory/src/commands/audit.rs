@@ -4493,6 +4493,12 @@ mod tests {
             "echo '@' | sh",
             "echo '@' | $SHELL",
             "echo '@' |& $SHELL",
+            "echo '@' |\n$SHELL",
+            "echo '@' | sudo $SHELL",
+            "echo '@' | env A=1 $SHELL",
+            "echo '@' | command ${SHELL}",
+            "echo '@' | exec \"$BASH\"",
+            "echo '@' > s; $SHELL s",
             "echo '@' | at now",
             "echo '@' > s; . ./s",
             "echo '@' > s; chmod +x s; ./s",
@@ -4524,6 +4530,90 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// Calls that run quoted text with no `-c`, through a program option, an awk program or a pipe.
+    const RUNS_QUOTED: &[&str] = &[
+        "env -S '@'",
+        "env -i -u HOME -vS'@'",
+        "/usr/bin/env --split-string='@'",
+        "sudo -s '@'",
+        "sudo -u root -i '@'",
+        "sudo -nHs -- '@'",
+        "sudo --user root --login '@'",
+        "echo '@' | sudo -s",
+        "osascript -e 'do shell script \"@\"'",
+        "osascript -l JavaScript -e 'app.doShellScript(\"@\")'",
+        "awk 'BEGIN{system(\"@\")}'",
+        "gawk -F ';' -v a=\"b c\" '{ print; system (\"@\") }' f",
+        "awk \"BEGIN{system(\\\"@\\\")}\"",
+        "awk '\n/x/ { system(\"@\") }\n' f",
+        "env \\\n  -S '@'",
+        "echo '@' | $SHELL",
+        "echo '@' |& \"${SHELL}\"",
+        "echo '@' |\n  $BASH",
+        "echo '@' | sudo -n $SHELL",
+        "echo '@' | env -i A=1 $SHELL",
+        "echo '@' | command $SHELL",
+        "echo '@' | exec \"$SHELL\"",
+        "echo '@' | sh",
+        "bash <<< '@'",
+    ];
+
+    #[test]
+    fn quoted_text_run_by_a_program_flags() {
+        let mut lost = Vec::new();
+        for template in RUNS_QUOTED {
+            for (text, flag) in [
+                ("gh pr merge 7", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("sudo ls", "sudo"),
+            ] {
+                for call in [template.to_string(), format!("grep -c x f; {template}")] {
+                    let call = call.replace('@', text);
+                    let (flags, severity, _) = bash(&call, false, false);
+                    if !flags.contains(&flag) || (flag == "pr-merge" && severity != "high") {
+                        lost.push(format!("{call}: {flags:?} {severity}"));
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// The same programs without the option, program text or variable that runs a quoted command.
+    #[test]
+    fn quoted_text_beside_a_plain_program_does_not_flag() {
+        for template in [
+            "awk '{print $1}' f; echo '@'",
+            "awk '/@/ {print $1}' f",
+            "awk '{print $1}' f | grep 'system(@)'",
+            "env A=1 curl -sS -H '@' u",
+            "env -u HOME ls -S '@'",
+            "cat .env -S '@'",
+            "osascript notify.scpt '@'",
+            "osascript a.scpt; grep -e '@' f",
+            "echo '@' | grep $SHELL",
+            "echo '@' | tee $SHELL_LOG",
+            "echo '@' | $SHELLCHECK",
+            "echo $SHELL '@'",
+        ] {
+            for text in ["gh pr merge 7", "; rm -rf x", "; sudo ls"] {
+                let call = template.replace('@', text);
+                let (flags, ..) = bash(&call, false, false);
+                assert!(
+                    flags.iter().all(|f| *f == "secret-file"),
+                    "{call}: {flags:?}"
+                );
+            }
+        }
+        for call in [
+            "sudo -n sed -i 's/a/; rm -rf x/' f",
+            "sudo -u root sed -i 's/a/; rm -rf x/' f",
+            "sudo -uroot cp -s '; rm -rf x' f",
+        ] {
+            assert_eq!(bash(call, false, false).0, ["sudo"], "{call}");
+        }
     }
 
     #[test]
