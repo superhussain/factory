@@ -68,7 +68,7 @@ fn bad_server(usage: &str) -> Exit {
 
 /// The stderr line for an agent that this host's Paseo does not list.
 fn missing_hint(id: &str) -> String {
-    format!("This host's Paseo lists no agent with the full id {id}. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
+    format!("This host's Paseo lists no agent whose id starts with {id}. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
 }
 
 /// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
@@ -94,12 +94,34 @@ fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str
     out
 }
 
-/// The row for agent in a `paseo ls` list.
-fn paseo_row<'a>(agent: &str, list: &'a Value) -> Option<&'a Value> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .find(|a| a["id"] == agent)
+/// The row for agent in a `paseo ls` list: the row with that id, else the one row whose id starts with
+/// it. Err when several do.
+fn paseo_row<'a>(agent: &str, list: &'a Value) -> Res<Option<&'a Value>> {
+    let rows = || list.as_array().into_iter().flatten();
+    if let Some(row) = rows().find(|a| a["id"] == agent) {
+        return Ok(Some(row));
+    }
+    let fits: Vec<(&Value, &str)> = rows()
+        .filter_map(|a| Some((a, a["id"].as_str().filter(|id| id.starts_with(agent))?)))
+        .collect();
+    if fits.len() > 1 {
+        let ids: Vec<&str> = fits.iter().map(|(_, id)| *id).collect();
+        return Err(fail(
+            format!(
+                "--agent {agent} fits {} agents on this host: {}. Pass one full id.",
+                ids.len(),
+                ids.join(", ")
+            ),
+            2,
+        ));
+    }
+    Ok(fits.first().map(|(row, _)| *row))
+}
+
+/// The full id in row, else agent, so later reads stay on the agent a short id first matched.
+fn full_id(agent: String, row: Option<&Value>) -> String {
+    row.and_then(|a| a["id"].as_str())
+        .map_or(agent, String::from)
 }
 
 /// True when an agent row is missing, or shows idle, error or closed with no background work.
@@ -480,9 +502,11 @@ fn agent_wait_run(
     let start = (io.now)();
     let (mut usable, mut was_stopped) = (false, false);
     let mut status = "unknown".to_string();
+    let mut full = id.to_string();
     loop {
         if let Some(list) = rows(server, id)? {
-            let row = paseo_row(id, &list);
+            let row = paseo_row(&full, &list)?;
+            full = full_id(full, row);
             status = row
                 .map_or("missing", |a| a["status"].as_str().unwrap_or("unknown"))
                 .to_string();
@@ -494,7 +518,7 @@ fn agent_wait_run(
                     _ => ("agent", 0),
                 };
                 if event == "missing" && server.is_none() {
-                    eprintln!("{}", missing_hint(id));
+                    eprintln!("{}", missing_hint(&full));
                 }
                 return Ok((status_line(event, id, &[("agent", &status)]), code));
             }
@@ -819,6 +843,7 @@ fn watch_run(
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
     let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
+    let mut full = agent.unwrap_or_default().to_string();
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let bad: BTreeMap<String, String> = artifacts
@@ -840,7 +865,8 @@ fn watch_run(
             let now = (io.now)();
             if now >= agent_at {
                 if let Some(list) = rows(server, id)? {
-                    let row = paseo_row(id, &list);
+                    let row = paseo_row(&full, &list)?;
+                    full = full_id(full, row);
                     agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
                     agent_stopped = stopped(row);
                 }
@@ -900,10 +926,8 @@ fn watch_run(
                 out["agent"]["status"].as_str().unwrap_or("unknown"),
             ));
         }
-        if let Some(id) = agent {
-            if event == "agent" && agent_status == "missing" && server.is_none() {
-                eprintln!("{}", missing_hint(id));
-            }
+        if agent.is_some() && event == "agent" && agent_status == "missing" && server.is_none() {
+            eprintln!("{}", missing_hint(&full));
         }
         let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
         return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
@@ -1085,10 +1109,13 @@ fn round_wait_run(
             if now - checked_at >= ALIVE_SECONDS && pending.iter().all(|r| agents.contains_key(r)) {
                 checked_at = now;
                 if let Some(list) = paseo() {
+                    // A recorded id that fits several agents counts as still running.
                     let all_stopped = |agents: &BTreeMap<&str, String>| {
-                        pending
-                            .iter()
-                            .all(|r| agents.get(r).is_some_and(|a| stopped(paseo_row(a, &list))))
+                        pending.iter().all(|r| {
+                            agents
+                                .get(r)
+                                .is_some_and(|a| paseo_row(a, &list).is_ok_and(stopped))
+                        })
                     };
                     if all_stopped(&agents) {
                         let fresh = paseo_reviewers(&board_job()?, n, server);
@@ -1566,6 +1593,31 @@ mod tests {
         assert_eq!(
             watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| Some(json!([]))).unwrap(),
             "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\nstatus: agent sample/042-sample-export agent=missing\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_stays_on_the_first_match() {
+        let (home, _) = home("watch-agent-short", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let id = if clock.get() < 30.0 {
+                "a1b2c3d4"
+            } else {
+                "a1b2c3ff"
+            };
+            Some(json!([{"id": id, "status": "running"}]))
+        };
+        let out = watch_paseo(&home, &["--agent", "a1b2c3"], &io, &paseo).unwrap();
+        assert!(
+            out.ends_with("\"elapsed\": 30, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\nstatus: agent sample/042-sample-export agent=missing\n"),
+            "{out}"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -2194,6 +2246,18 @@ mod tests {
     }
 
     #[test]
+    fn round_wait_keeps_waiting_when_an_id_fits_several() {
+        let (out, _, _) = round_wait_code(
+            "round-wait-fits",
+            "paseo",
+            "300",
+            "agt_code",
+            &|_, _| json!([{"id": "agt_code1", "status": "idle"}, {"id": "agt_code2", "status": "idle"}]),
+        );
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
+    }
+
+    #[test]
     fn round_wait_waits_while_background_work_runs() {
         let (out, _, _) = round_wait_code(
             "round-wait-background",
@@ -2643,6 +2707,57 @@ mod tests {
                 5,
                 "Paseo host srv_far gave no reply for agent a1b2c3. Check that Paseo runs on this host and that paseo host ls shows srv_far online.\n"
             )
+        );
+    }
+
+    #[test]
+    fn paseo_row_takes_a_short_id() {
+        let list = json!([{"id": "a1b2c3d4"}, {"id": "a1b2ffff"}, {"id": "a1b2"}, {"id": "e5f6"}]);
+        let id = |agent: &str| {
+            paseo_row(agent, &list)
+                .map(|row| row.map(|a| a["id"].as_str().unwrap()))
+                .map_err(|e| (e.code, e.stderr))
+        };
+        assert_eq!(id("a1b2c3"), Ok(Some("a1b2c3d4")));
+        assert_eq!(id("a1b2"), Ok(Some("a1b2")));
+        assert_eq!(id("b2c3"), Ok(None));
+        assert_eq!(
+            id("a1b"),
+            Err((
+                2,
+                "--agent a1b fits 3 agents on this host: a1b2c3d4, a1b2ffff, a1b2. Pass one full id.\n"
+                    .to_string()
+            ))
+        );
+    }
+
+    /// The agent a short id first matched leaves the list, and a new running agent fits the short id.
+    #[test]
+    fn agent_wait_stays_on_the_first_match() {
+        let (out, _) = agent_wait(7080, &|t| {
+            let id = if t == 0.0 { "a1b2c3d4" } else { "a1b2c3ff" };
+            Some(json!([{"id": id, "status": "running"}]))
+        });
+        assert_eq!(
+            out.unwrap(),
+            ("status: missing a1b2c3 agent=missing\n".to_string(), 4)
+        );
+    }
+
+    /// Runs the two first_match tests alone in a child process and reads the hints they print to stderr.
+    #[test]
+    fn missing_hint_names_the_agent_first_matched() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "--test-threads=1"])
+            .args(["agent_wait", "watch_agent"].map(|command| {
+                format!("commands::wait::tests::{command}_stays_on_the_first_match")
+            }))
+            .output()
+            .unwrap();
+        let hint = missing_hint("a1b2c3d4");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            format!("{hint}\n{hint}\n")
         );
     }
 

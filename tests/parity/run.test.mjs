@@ -148,6 +148,39 @@ test("a case killed twice fails, and at most 20 cases run again", { skip: window
   assert.equal(many.trimEnd().split("\n").at(-1), `parity: 0 passed, ${n} failed, 20 retried`);
 });
 
+test("a case that cannot be killed fails and the others still run", { skip: windows }, (t) => {
+  const dir = temp(t);
+  const pid = join(dir, "pid");
+  const stuck = script(
+    join(dir, "stuck"),
+    `#!/bin/sh\n[ $# = 0 ] || exit 77\necho $$ > '${pid}'\nexec sleep 100\n`,
+  );
+  // Every process of the run gets a SIGKILL that fails as the kernel's EPERM does, and a 1 s limit instead of 60 s.
+  const preload = join(dir, "preload.mjs");
+  writeFileSync(
+    preload,
+    'import { ChildProcess } from "node:child_process";\n' +
+      "ChildProcess.prototype.kill = function () {\n" +
+      '  this.emit("error", Object.assign(new Error("kill EPERM"), { code: "EPERM" }));\n' +
+      "  return false;\n" +
+      "};\n" +
+      "const real = globalThis.setTimeout;\n" +
+      "globalThis.setTimeout = (f, ms, ...rest) => real(f, ms === 60_000 ? 1_000 : ms, ...rest);\n",
+  );
+  const [code, out, err] = run(
+    ["--bin", stuck, "--case", "main/no-args", "--case", "arity/hold/0", "--jobs", "1"],
+    { NODE_OPTIONS: `--import=${preload}` },
+  );
+  const left = Number(readFileSync(pid, "utf8"));
+  t.after(() => process.kill(left, "SIGKILL"));
+  assert.deepEqual([code, err], [1, ""]);
+  const lines = out.trimEnd().split("\n");
+  assert.ok(lines.includes("FAIL main/no-args: kill EPERM"), out);
+  assert.ok(lines.includes("FAIL arity/hold/0: exit code differs"), out);
+  assert.equal(lines.at(-1), "parity: 0 passed, 2 failed");
+  assert.equal(process.kill(left, 0), true, "the run waited for the stuck binary");
+});
+
 test("only a slow or killed failure may have timed out", () => {
   const lines = [
     "FAIL main/x: stdout differs",
