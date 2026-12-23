@@ -162,8 +162,8 @@ impl Daemon {
             time_left(&self.tcp, self.deadline, CLOSED)?;
             match self.ws.read() {
                 Ok(Message::Text(text)) => {
-                    let mut frame = serde_json::from_str::<Value>(&text).unwrap_or_default();
-                    return Ok(frame["message"].take());
+                    let frame = serde_json::from_str::<Value>(&text).unwrap_or_default();
+                    return Ok(frame["message"].clone());
                 }
                 Ok(_) => continue,
                 Err(Error::Io(e))
@@ -370,6 +370,32 @@ mod tests {
         assert_eq!(routed(None, Some("srv_a")), None);
         assert_eq!(routed(None, None), None);
         assert_eq!(routed(Some("srv_b"), Some("srv_a")), Some("srv_b"));
+    }
+
+    #[test]
+    fn ask_workspace_skips_a_frame_that_is_not_an_object() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listen = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+            let frame = |kind: &str, payload: Value| {
+                let frame =
+                    json!({"type": "session", "message": {"type": kind, "payload": payload}});
+                Message::text(frame.to_string())
+            };
+            let _ = ws.read();
+            let _ = ws.send(Message::text("42"));
+            let info = json!({"status": "server_info", "features": {"workspaceLabels": true}});
+            let _ = ws.send(frame("status", info));
+            let _ = ws.read();
+            let found = json!({"requestId": "labels", "workspace": {"id": "wks_0a1b"}});
+            let _ = ws.send(frame("fetch_workspace_response", found));
+            let _ = ws.read();
+        });
+        assert_eq!(
+            ask_workspace(&listen, "wks_0a1b", Duration::from_secs(5)),
+            Ok(json!({"id": "wks_0a1b"}))
+        );
     }
 
     /// A daemon that plays one routed read of agent; refuse is the route's rpc_error code. Like
