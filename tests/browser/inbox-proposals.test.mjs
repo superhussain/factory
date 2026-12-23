@@ -88,10 +88,17 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
     ]);
     await seedBacklog(origin, BACKLOG);
 
+    const postsOf = new WeakMap();
     // answers maps "approve" and "deny" to [status, body]; list is the GET answer or a status.
-    const openPage = async ({ list = [PROPOSAL, PROJECT_PROPOSAL], answers = {} } = {}) => {
+    // flagsReady holds the red flags answer, so a test picks when its late redraw comes.
+    const openPage = async ({
+      list = [PROPOSAL, PROJECT_PROPOSAL],
+      answers = {},
+      flagsReady = Promise.resolve(),
+    } = {}) => {
       const page = await (await browser.createBrowserContext()).newPage();
       const decided = [];
+      postsOf.set(page, decided);
       const state = { list };
       await blockLiveEvents(page);
       await page.setBypassServiceWorker(true);
@@ -119,6 +126,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
             body: typeof body === "string" ? body : JSON.stringify(body),
           });
         }
+        if (path === "/api/audit-flags") return flagsReady.then(() => request.continue());
         return request.continue();
       });
       await page.setViewport({ width: 1280, height: 900 });
@@ -142,12 +150,36 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         wait,
         title,
       );
-    const status = (page, text) =>
+    // Finds and clicks in one page task. A redraw replaces every row, so a click on a row handle
+    // found earlier can land on a removed button and post nothing.
+    const clickRow = (page, title, selector) =>
       page.waitForFunction(
-        (s) => document.getElementById("inbox-status").textContent === s,
+        (t, sel) => {
+          const target = [...document.querySelectorAll("#inbox-list .inbox-item")]
+            .find((el) => el.querySelector(".inbox-title").textContent === t)
+            ?.querySelector(sel);
+          target?.click();
+          return Boolean(target);
+        },
         wait,
-        text,
+        title,
+        selector,
       );
+    const status = async (page, text) => {
+      try {
+        await page.waitForFunction(
+          (s) => document.getElementById("inbox-status").textContent === s,
+          wait,
+          text,
+        );
+      } catch (error) {
+        const shown = await page.$eval("#inbox-status", (el) => el.textContent).catch(String);
+        throw new Error(
+          `#inbox-status shows ${JSON.stringify(shown)}, not ${JSON.stringify(text)}; decided posts: ${JSON.stringify(postsOf.get(page))}`,
+          { cause: error },
+        );
+      }
+    };
 
     await t.test("rows sit after recoveries, oldest first, with the spec copy", async () => {
       const { page, errors } = await openPage();
@@ -200,8 +232,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const { page, errors, decided } = await openPage({
         answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
       });
-      const row = await proposalRow(page, PROPOSAL.summary);
-      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await clickRow(page, PROPOSAL.summary, "[data-inbox-proposal=approve]");
       await status(page, "Saved global pipeline version 11.");
       assert.deepEqual(decided, [[PROPOSAL.id, "approve"]]);
       assert.equal((await rows(page)).filter(([kind]) => kind === "Pipeline proposal").length, 1);
@@ -213,19 +244,24 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const { page } = await openPage({
         answers: { approve: [200, { scope: "global", version: 11, saved: false }] },
       });
-      const row = await proposalRow(page, PROPOSAL.summary);
-      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await clickRow(page, PROPOSAL.summary, "[data-inbox-proposal=approve]");
       await status(page, "Already saved as global pipeline version 11.");
       await page.browserContext().close();
     });
 
     await t.test("Deny posts the decision and says the pipeline did not change", async () => {
+      const flags = Promise.withResolvers();
       const { page, decided } = await openPage({
         answers: { deny: [200, { id: PROJECT_PROPOSAL.id, denied: true }] },
+        flagsReady: flags.promise,
       });
-      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
       const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
-      await row.$eval("[data-inbox-proposal=deny]", (b) => b.click());
+      await clickRow(page, PROPOSAL.summary, "summary");
+      await page.waitForFunction(() => proposalOpen.size === 1, wait);
+      // The red flags answer redraws the list with the note open, which detaches the row found above.
+      flags.resolve();
+      await page.waitForFunction((el) => !el.isConnected, wait, row);
+      await clickRow(page, PROJECT_PROPOSAL.summary, "[data-inbox-proposal=deny]");
       await status(page, "Denied. The pipeline did not change.");
       assert.deepEqual(decided, [[PROJECT_PROPOSAL.id, "deny"]]);
       assert.deepEqual(
@@ -243,9 +279,9 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
     await t.test("a proposal decided elsewhere leaves the list after a refusal", async () => {
       const missing = `no open proposal ${PROPOSAL.id}`;
       const { page, state } = await openPage({ answers: { approve: [404, missing] } });
-      const row = await proposalRow(page, PROPOSAL.summary);
+      await proposalRow(page, PROPOSAL.summary);
       state.list = [PROJECT_PROPOSAL];
-      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await clickRow(page, PROPOSAL.summary, "[data-inbox-proposal=approve]");
       await status(page, missing);
       await page.waitForFunction(
         (t) =>
@@ -263,8 +299,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const refusal =
         "the build note changed after retro proposed this; deny it and let the next retro propose again";
       const { page } = await openPage({ answers: { approve: [409, refusal] } });
-      const row = await proposalRow(page, PROPOSAL.summary);
-      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await clickRow(page, PROPOSAL.summary, "[data-inbox-proposal=approve]");
       await status(page, refusal);
       await proposalRow(page, PROPOSAL.summary);
       assert.equal(
@@ -298,10 +333,22 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const { page, errors, decided, state } = await openPage({
         answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
       });
-      const row = await proposalRow(page, PROPOSAL.summary);
-      await row.$eval("summary", (s) => s.focus());
+      await page.waitForFunction(
+        (t) => {
+          const summary = [...document.querySelectorAll("#inbox-list .inbox-item")]
+            .find((el) => el.querySelector(".inbox-title").textContent === t)
+            ?.querySelector("summary");
+          summary?.focus();
+          return Boolean(summary);
+        },
+        wait,
+        PROPOSAL.summary,
+      );
       await page.keyboard.press("Space");
-      assert.equal(await row.$eval("details", (d) => d.open), true);
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        true,
+      );
       // A poll rereads the list; the other proposal's new summary forces a redraw.
       state.list = [PROPOSAL, { ...PROJECT_PROPOSAL, summary: "Spec note: renamed" }];
       await page.evaluate(() => loadProposals());
@@ -326,7 +373,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
 
     await t.test("a decided proposal leaves proposalOpen", async () => {
       const { page, errors, state } = await openPage();
-      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
+      await clickRow(page, PROPOSAL.summary, "summary");
       await page.waitForFunction(() => proposalOpen.size === 1, wait);
       assert.deepEqual(await page.evaluate(() => [...proposalOpen]), [PROPOSAL.id]);
       state.list = [PROJECT_PROPOSAL];
@@ -359,7 +406,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         FILE_PROPOSAL.replace,
       ]);
       assert.equal(await row.$eval("mark", (m) => m.textContent), FILE_PROPOSAL.find);
-      await row.$eval("[data-inbox-proposal=approve]", (b) => b.click());
+      await clickRow(page, FILE_PROPOSAL.summary, "[data-inbox-proposal=approve]");
       await status(page, "Saved sample/notes.md version 5.");
       assert.deepEqual(decided, [[FILE_PROPOSAL.id, "approve"]]);
       assert.deepEqual(errors, []);
@@ -376,7 +423,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         "(empty)",
       ]);
       assert.equal(await emptyRow.$eval("dd", (dd) => getComputedStyle(dd).fontWeight), "600");
-      await emptyRow.$eval("[data-inbox-proposal=deny]", (b) => b.click());
+      await clickRow(empty.page, FILE_PROPOSAL.summary, "[data-inbox-proposal=deny]");
       await status(empty.page, "Denied. The file did not change.");
       assert.deepEqual(empty.errors, []);
       await empty.page.browserContext().close();
@@ -384,9 +431,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
 
     await t.test("Right and Left arrows skip proposal rows", async () => {
       const { page } = await openPage();
-      await (
-        await proposalRow(page, "Recover the sample host")
-      ).$eval('a[href="#046-sample-human"]', (a) => a.click());
+      await clickRow(page, "Recover the sample host", 'a[href="#046-sample-human"]');
       await page.waitForFunction(
         () => document.querySelector("#d-meta")?.textContent.includes("046-sample-human"),
         wait,
