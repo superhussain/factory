@@ -1615,6 +1615,376 @@
       "exit": 2
     },
     {
+      "id": "wait/target-agent-remote-idle",
+      "argv": [
+        "--home",
+        "{home}",
+        "wait",
+        "--agent",
+        "agent-1",
+        "--server",
+        "srv_far",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["status", "--json"],
+            "stdout": "{\"listen\": \"{paseo}\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "paseo_daemon": { "hosts": { "srv_far": { "id": "agent-1", "status": "idle" } } },
+      "exit": 0
+    },
+    {
+      "id": "wait/target-agent-remote-running",
+      "argv": [
+        "--home",
+        "{home}",
+        "wait",
+        "--agent",
+        "agent-1",
+        "--server",
+        "srv_far",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["status", "--json"],
+            "stdout": "{\"listen\": \"{paseo}\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "paseo_daemon": { "hosts": { "srv_far": { "id": "agent-1", "status": "running" } } },
+      "exit": 3
+    },
+    {
+      "id": "wait/target-agent-unknown-host",
+      "argv": [
+        "--home",
+        "{home}",
+        "wait",
+        "--agent",
+        "agent-1",
+        "--server",
+        "srv_nope",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["status", "--json"],
+            "stdout": "{\"listen\": \"{paseo}\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "paseo_daemon": { "hosts": { "srv_far": { "id": "agent-1", "status": "idle" } } },
+      "exit": 5
+    },
+    {
+      "id": "wait/target-agent-missing",
+      "argv": ["--home", "{home}", "wait", "--agent", "agent-1", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "exit": 4
+    },
+    {
+      "id": "wait/target-agent-short-id",
+      "argv": ["--home", "{home}", "wait", "--agent", "a1b2c3", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/target-agent-short-id-fits-two",
+      "argv": ["--home", "{home}", "wait", "--agent", "a1b2", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "wait/target-usage-server",
+      "argv": ["--home", "{home}", "wait", "--server", "srv_far", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {},
+      "exit": 2
+    },
+    {
+      "id": "wait/watch-agent-remote",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "agent-1",
+        "--server",
+        "srv_far",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["status", "--json"],
+            "stdout": "{\"listen\": \"{paseo}\"}",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "paseo_daemon": { "hosts": { "srv_far": { "id": "agent-1", "status": "idle" } } },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/watch-agent-missing",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "agent-1",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/watch-agent-short-id",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "a1b2c3",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/watch-agent-short-id-fits-two",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "a1b2",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
+      "id": "wait/watch-usage-server",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--pr",
+        "--server",
+        "srv_far"
+      ],
+      "home": "wait",
+      "stubs": {},
+      "exit": 2
+    },
+    {
       "id": "wait/until-succeeds",
       "argv": ["--home", "{home}", "wait", "sample/052-none", "--until", "echo 42% used"],
       "home": "wait-pr",

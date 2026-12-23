@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,10 +18,10 @@ use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::{job_base, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
-use crate::shared::exit::{exit, fail, Res};
+use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::{is_link, make_job_temp};
 use crate::shared::home::factory_home;
-use crate::shared::paseo::{paseo_ls, paseo_server};
+use crate::shared::paseo::{agent_rows, paseo_ls, paseo_server, routed};
 use crate::shared::project::{project_files, r2_target};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
 use crate::shared::pyjson::{dumps, DEFAULT};
@@ -36,8 +36,8 @@ static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)
 const WAIT_NAMES: &str = "Names: spec, build, decision (each reads its .md file), spec.md, spec-evidence.md, build.md, decision.md, pre-review.md, walkthrough.html, build.walkthrough.html, spec.html, build.html, decision.html, round-<N>/review-<security|ux|ui|code>.md or .html.";
 const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
-    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]";
-const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--timeout S]";
+    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]";
+const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--server <server-id>] [--timeout S]";
 const UNTIL_WAIT_USAGE: &str =
     "usage: wait <project-slug>/<job-id> --until <command> [--timeout S]";
 /// The pause between two runs of an `--until` command, and the most one run may take.
@@ -46,6 +46,8 @@ const UNTIL_LINES: usize = 10;
 const UNTIL_TAIL_BYTES: u64 = 65536;
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
+/// The seconds a shorter wait lasts while a watch covers its files.
+const WAIT_FLOOR: u64 = 240;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
 const PR_STATE_INTERVAL: f64 = 30.0;
@@ -53,6 +55,21 @@ const ROUND_WAIT_USAGE: &str = "usage: round-wait <project-slug>/<job-id> <round
 const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 static ROUND: Pattern = Pattern::new("[1-9][0-9]*", Flags::NONE);
 const ALIVE_SECONDS: f64 = 30.0;
+
+/// `agent_rows` as the wait loops take it: the server and agent id to the rows that can hold it.
+type AgentRows<'a> = dyn Fn(Option<&str>, &str) -> Res<Option<Value>> + 'a;
+
+fn bad_server(usage: &str) -> Exit {
+    fail(
+        format!("--server takes one Paseo server id and needs --agent. {usage}"),
+        2,
+    )
+}
+
+/// The stderr line for an agent that this host's Paseo does not list.
+fn missing_hint(id: &str) -> String {
+    format!("This host's Paseo lists no agent whose id starts with {id}. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
+}
 
 /// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
 fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str, String> {
@@ -77,12 +94,34 @@ fn paseo_reviewers(job: &Value, n: usize, server: &str) -> BTreeMap<&'static str
     out
 }
 
-/// The row for agent in a `paseo ls` list.
-fn paseo_row<'a>(agent: &str, list: &'a Value) -> Option<&'a Value> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .find(|a| a["id"] == agent)
+/// The row for agent in a `paseo ls` list: the row with that id, else the one row whose id starts with
+/// it. Err when several do.
+fn paseo_row<'a>(agent: &str, list: &'a Value) -> Res<Option<&'a Value>> {
+    let rows = || list.as_array().into_iter().flatten();
+    if let Some(row) = rows().find(|a| a["id"] == agent) {
+        return Ok(Some(row));
+    }
+    let fits: Vec<(&Value, &str)> = rows()
+        .filter_map(|a| Some((a, a["id"].as_str().filter(|id| id.starts_with(agent))?)))
+        .collect();
+    if fits.len() > 1 {
+        let ids: Vec<&str> = fits.iter().map(|(_, id)| *id).collect();
+        return Err(fail(
+            format!(
+                "--agent {agent} fits {} agents on this host: {}. Pass one full id.",
+                ids.len(),
+                ids.join(", ")
+            ),
+            2,
+        ));
+    }
+    Ok(fits.first().map(|(row, _)| *row))
+}
+
+/// The full id in row, else agent, so later reads stay on the agent a short id first matched.
+fn full_id(agent: String, row: Option<&Value>) -> String {
+    row.and_then(|a| a["id"].as_str())
+        .map_or(agent, String::from)
 }
 
 /// True when an agent row is missing, or shows idle, error or closed with no background work.
@@ -204,6 +243,46 @@ fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, Str
     Ok(lines)
 }
 
+/// The file a running watch locks for artifact, in the job's temp folder.
+fn watch_lock(temp: &Path, artifact: &str) -> PathBuf {
+    temp.join(format!("watch-{}.lock", artifact.replace('/', "-")))
+}
+
+/// Hold a shared lock per artifact until the files drop, skipping any that cannot be locked.
+fn lock_files(temp: &Path, artifacts: &[&str]) -> Vec<File> {
+    artifacts
+        .iter()
+        .filter_map(|a| {
+            let file = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(watch_lock(temp, a))
+                .ok()?;
+            file.lock_shared().ok()?;
+            Some(file)
+        })
+        .collect()
+}
+
+/// The locks that tell `wait` a watch covers these job files.
+fn cover_files(slug: &str, job_id: &str, artifacts: &[&str]) -> Vec<File> {
+    if artifacts.is_empty() {
+        return Vec::new();
+    }
+    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| lock_files(&temp, artifacts))
+}
+
+/// True when a live process holds the watch lock of every artifact.
+fn watched(temp: &Path, artifacts: &[&str]) -> bool {
+    artifacts.iter().all(|a| {
+        File::options()
+            .write(true)
+            .open(watch_lock(temp, a))
+            .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+    })
+}
+
 /// A `--timeout` value of ASCII digits from min to max.
 fn timeout_arg(v: Option<&String>, max: u64, min: u64) -> Option<u64> {
     let v = v?;
@@ -221,6 +300,9 @@ struct Io<'a> {
 }
 
 /// Print each artifact's first line once all are valid, checking once a second until --timeout.
+/// While covered says a watch holds every file, a shorter --timeout lasts until WAIT_FLOOR, and say
+/// gets one line about it.
+#[allow(clippy::too_many_arguments)]
 fn wait_run(
     home: &Path,
     slug: &str,
@@ -228,6 +310,8 @@ fn wait_run(
     target: &str,
     args: &[String],
     io: &Io,
+    covered: &dyn Fn(&[&str]) -> bool,
+    say: &dyn Fn(&str),
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut refresh) = (Vec::new(), None, false);
     let mut i = 0;
@@ -261,7 +345,10 @@ fn wait_run(
         (io.hold)(target)?;
     }
     let folder = home.join("jobs").join(slug).join(job_id);
-    let deadline = (io.now)() + timeout.unwrap_or(WAIT_TIMEOUT) as f64;
+    let timeout = timeout.unwrap_or(WAIT_TIMEOUT);
+    let start = (io.now)();
+    let deadline = start + timeout as f64;
+    let mut said = false;
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let missing: Vec<&str> = artifacts
@@ -280,7 +367,8 @@ fn wait_run(
                 .map(|a| format!("{a}: {}\n", lines[*a]))
                 .collect());
         }
-        if (io.now)() >= deadline {
+        let now = (io.now)();
+        if now >= deadline && !(now < start + WAIT_FLOOR as f64 && covered(&artifacts)) {
             if !missing.is_empty() {
                 return Err(fail(format!("still missing: {}", missing.join(", ")), 3));
             }
@@ -295,6 +383,13 @@ fn wait_run(
                 })
                 .collect();
             return Err(fail(format!("no valid first line: {}", read.join(", ")), 5));
+        }
+        if now >= deadline && !said {
+            said = true;
+            say(&format!(
+                "factory: a running watch already covers {}, so this wait runs up to {WAIT_FLOOR} s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.",
+                artifacts.join(", ")
+            ));
         }
         (io.sleep)(1.0);
     }
@@ -312,13 +407,13 @@ fn session_set(value: Option<OsString>) -> bool {
 #[derive(Debug)]
 enum WaitTarget {
     Checks(checks::ChecksTarget, Option<String>),
-    Agent(String),
+    Agent(String, Option<String>), // id, server
 }
 
 /// The target and `--timeout` of `wait --pr`, `--commit` or `--agent`, in any order.
 fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
     let usage = || fail(TARGET_WAIT_USAGE, 2);
-    let (mut target, mut check, mut timeout) = (None, None, None);
+    let (mut target, mut check, mut timeout, mut server) = (None, None, None, None);
     let mut i = 0;
     while i < args.len() {
         let value = args.get(i + 1);
@@ -349,7 +444,7 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
                     if target.is_some() {
                         return Err(usage());
                     }
-                    target = Some(WaitTarget::Agent(v.clone()));
+                    target = Some(WaitTarget::Agent(v.clone(), None));
                 }
                 _ => {
                     return Err(fail(
@@ -357,6 +452,12 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
                         2,
                     ))
                 }
+            },
+            "--server" => match value {
+                Some(v) if server.is_none() && PASEO_ID.is_full(v) && !v.starts_with('-') => {
+                    server = Some(v.clone())
+                }
+                _ => return Err(bad_server(TARGET_WAIT_USAGE)),
             },
             "--check" => match value {
                 Some(v) if check.is_none() && !v.is_empty() => check = Some(v.clone()),
@@ -378,9 +479,14 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
         i += 2;
     }
     let timeout = timeout.unwrap_or(WATCH_MAX_TIMEOUT);
+    if server.is_some() && !matches!(target, Some(WaitTarget::Agent(..))) {
+        return Err(bad_server(TARGET_WAIT_USAGE));
+    }
     match target {
         Some(WaitTarget::Checks(t, _)) => Ok((WaitTarget::Checks(t, check), timeout)),
-        Some(agent) if check.is_none() => Ok((agent, timeout)),
+        Some(WaitTarget::Agent(id, _)) if check.is_none() => {
+            Ok((WaitTarget::Agent(id, server), timeout))
+        }
         _ => Err(usage()),
     }
 }
@@ -388,16 +494,19 @@ fn target_args(args: &[String]) -> Res<(WaitTarget, u64)> {
 /// Block until the agent is stopped on two reads in a row. The text to print and the exit code.
 fn agent_wait_run(
     id: &str,
+    server: Option<&str>,
     timeout: u64,
     io: &Io,
-    paseo: &dyn Fn() -> Option<Value>,
+    rows: &AgentRows,
 ) -> Res<(String, i32)> {
     let start = (io.now)();
     let (mut usable, mut was_stopped) = (false, false);
     let mut status = "unknown".to_string();
+    let mut full = id.to_string();
     loop {
-        if let Some(list) = paseo() {
-            let row = paseo_row(id, &list);
+        if let Some(list) = rows(server, id)? {
+            let row = paseo_row(&full, &list)?;
+            full = full_id(full, row);
             status = row
                 .map_or("missing", |a| a["status"].as_str().unwrap_or("unknown"))
                 .to_string();
@@ -408,13 +517,20 @@ fn agent_wait_run(
                     (_, "error") => ("agent", 1),
                     _ => ("agent", 0),
                 };
+                if event == "missing" && server.is_none() {
+                    eprintln!("{}", missing_hint(&full));
+                }
                 return Ok((status_line(event, id, &[("agent", &status)]), code));
             }
             (usable, was_stopped) = (true, now_stopped);
         }
         let elapsed = (io.now)() - start;
         if !usable && elapsed >= checks::CHECKS_REGISTER.min(timeout) as f64 {
-            return Err(fail("paseo ls gave no agent list", 5));
+            let why = match routed(server, paseo_server().as_deref()) {
+                Some(server) => format!("Paseo host {server} gave no reply for agent {id}. Check that Paseo runs on this host and that paseo host ls shows {server} online."),
+                None => "paseo ls gave no agent list".to_string(),
+            };
+            return Err(fail(why, 5));
         }
         if elapsed >= timeout as f64 {
             return Ok((status_line("timeout", id, &[("agent", &status)]), 3));
@@ -435,7 +551,7 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
             let mut host = ghpoll::Cached::new(&factory_home()?, checks::TARGET_INTERVAL);
             checks::wait_checks(&mut host, &t, name.as_deref(), timeout)?
         }
-        WaitTarget::Agent(id) => {
+        WaitTarget::Agent(id, server) => {
             let origin = Instant::now();
             let now = || origin.elapsed().as_secs_f64();
             let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
@@ -444,7 +560,7 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
                 now: &now,
                 sleep: &sleep,
             };
-            agent_wait_run(&id, timeout, &io, &|| paseo_ls(&[]))?
+            agent_wait_run(&id, server.as_deref(), timeout, &io, &agent_rows)?
         }
     };
     print!("{text}");
@@ -594,7 +710,16 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
     };
     print!(
         "{}",
-        wait_run(&home, &slug, &job_id, &call.args[0], &call.args[1..], &io)?
+        wait_run(
+            &home,
+            &slug,
+            &job_id,
+            &call.args[0],
+            &call.args[1..],
+            &io,
+            &|files| make_job_temp(&slug, &job_id).is_ok_and(|t| watched(&t, files)),
+            &|line| eprintln!("{line}"),
+        )?
     );
     Ok(())
 }
@@ -611,10 +736,10 @@ fn watch_run(
     args: &[String],
     session: bool,
     io: &Io,
-    paseo: &dyn Fn() -> Option<Value>,
+    rows: &AgentRows,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
-    let mut agent: Option<&str> = None;
+    let (mut agent, mut server): (Option<&str>, Option<&str>) = (None, None);
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--pr" {
@@ -645,6 +770,12 @@ fn watch_run(
                 }
             }
             i += 2;
+        } else if args[i] == "--server" {
+            match (server, args.get(i + 1)) {
+                (None, Some(v)) if PASEO_ID.is_full(v) && !v.starts_with('-') => server = Some(v),
+                _ => return Err(bad_server(WATCH_USAGE)),
+            }
+            i += 2;
         } else if let Some(name) = artifact_name(&args[i]) {
             artifacts.push(name);
             i += 1;
@@ -657,6 +788,9 @@ fn watch_run(
                 2,
             ));
         }
+    }
+    if server.is_some() && agent.is_none() {
+        return Err(bad_server(WATCH_USAGE));
     }
     if artifacts.is_empty() && !watch_pr && agent.is_none() {
         return Err(fail(WATCH_USAGE, 2));
@@ -709,6 +843,7 @@ fn watch_run(
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
     let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
+    let mut full = agent.unwrap_or_default().to_string();
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let bad: BTreeMap<String, String> = artifacts
@@ -729,8 +864,9 @@ fn watch_run(
         if let Some(id) = agent {
             let now = (io.now)();
             if now >= agent_at {
-                if let Some(list) = paseo() {
-                    let row = paseo_row(id, &list);
+                if let Some(list) = rows(server, id)? {
+                    let row = paseo_row(&full, &list)?;
+                    full = full_id(full, row);
                     agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
                     agent_stopped = stopped(row);
                 }
@@ -790,6 +926,9 @@ fn watch_run(
                 out["agent"]["status"].as_str().unwrap_or("unknown"),
             ));
         }
+        if agent.is_some() && event == "agent" && agent_status == "missing" && server.is_none() {
+            eprintln!("{}", missing_hint(&full));
+        }
         let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
         return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
     }
@@ -797,6 +936,11 @@ fn watch_run(
 
 pub fn watch_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let files: Vec<&str> = call.args[1..]
+        .iter()
+        .filter_map(|a| artifact_name(a))
+        .collect();
+    let _watching = cover_files(&slug, &job_id, &files);
     let session = session_set(std::env::var_os("FACTORY_SESSION"));
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
@@ -816,7 +960,7 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             &call.args[1..],
             session,
             &io,
-            &|| paseo_ls(&[]),
+            &agent_rows,
         )?
     );
     Ok(())
@@ -965,10 +1109,13 @@ fn round_wait_run(
             if now - checked_at >= ALIVE_SECONDS && pending.iter().all(|r| agents.contains_key(r)) {
                 checked_at = now;
                 if let Some(list) = paseo() {
+                    // A recorded id that fits several agents counts as still running.
                     let all_stopped = |agents: &BTreeMap<&str, String>| {
-                        pending
-                            .iter()
-                            .all(|r| agents.get(r).is_some_and(|a| stopped(paseo_row(a, &list))))
+                        pending.iter().all(|r| {
+                            agents
+                                .get(r)
+                                .is_some_and(|a| paseo_row(a, &list).is_ok_and(stopped))
+                        })
                     };
                     if all_stopped(&agents) {
                         let fresh = paseo_reviewers(&board_job()?, n, server);
@@ -1036,6 +1183,16 @@ fn round_wait_run(
 
 pub fn round_wait_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let round = &call.args[1];
+    let files = if ROUND.is_full(round) {
+        REVIEWERS
+            .map(|r| format!("round-{round}/review-{r}.md"))
+            .to_vec()
+    } else {
+        Vec::new()
+    };
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let _watching = cover_files(&slug, &job_id, &files);
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
     let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
@@ -1069,7 +1226,6 @@ pub fn round_wait_cmd(call: &Call) -> Res<()> {
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
 
     #[cfg(unix)]
     #[test]
@@ -1109,7 +1265,136 @@ mod tests {
             "sample/001-sample-job",
             &strings(args),
             io,
+            &|_| false,
+            &|_| {},
         )
+    }
+
+    /// `wait` with a watch that covers files while covered says so, and the lines it said.
+    fn wait_covered(
+        home: &Path,
+        args: &[&str],
+        io: &Io,
+        covered: &dyn Fn(&[&str]) -> bool,
+    ) -> (Res<String>, Vec<String>) {
+        let said = RefCell::new(Vec::new());
+        let out = wait_run(
+            home,
+            "sample",
+            "001-sample-job",
+            "sample/001-sample-job",
+            &strings(args),
+            io,
+            covered,
+            &|line| said.borrow_mut().push(line.to_string()),
+        );
+        (out, said.into_inner())
+    }
+
+    #[test]
+    fn wait_floor_holds_while_watched() {
+        let (home, _) = home("wait-floor-holds", "001-sample-job");
+        for timeout in ["14", "0"] {
+            let clock = Cell::new(0.0);
+            let io = Io {
+                hold: &no_hold,
+                now: &|| clock.get(),
+                sleep: &|s| clock.set(clock.get() + s),
+            };
+            let args = ["build.md", "spec.md", "--timeout", timeout];
+            let (out, said) =
+                wait_covered(&home, &args, &io, &|files| files == ["build.md", "spec.md"]);
+            let e = out.unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str(), clock.get()),
+                (3, "still missing: build.md, spec.md\n", 240.0)
+            );
+            assert_eq!(
+                said,
+                [format!("factory: a running watch already covers build.md, spec.md, so this wait runs up to 240 s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.")]
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_ends_when_the_file_lands() {
+        let (home, folder) = home("wait-floor-lands", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let sleep = |s: f64| {
+            clock.set(clock.get() + s);
+            if clock.get() == 100.0 {
+                fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
+            }
+        };
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &sleep,
+        };
+        let args = ["decision.md", "--timeout", "14"];
+        let (out, said) = wait_covered(&home, &args, &io, &|_| true);
+        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
+        assert_eq!((clock.get(), said.len()), (100.0, 1));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_ends_with_the_watch() {
+        let (home, _) = home("wait-floor-watch-ends", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let args = ["build.md", "--timeout", "14"];
+        let (out, said) = wait_covered(&home, &args, &io, &|_| clock.get() < 60.0);
+        assert_eq!(out.unwrap_err().code, 3);
+        assert_eq!((clock.get(), said.len()), (60.0, 1));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_leaves_other_waits() {
+        let (home, _) = home("wait-floor-others", "001-sample-job");
+        for (timeout, watching, end) in [("14", false, 14.0), ("300", true, 300.0)] {
+            let clock = Cell::new(0.0);
+            let io = Io {
+                hold: &no_hold,
+                now: &|| clock.get(),
+                sleep: &|s| clock.set(clock.get() + s),
+            };
+            let args = ["build.md", "--timeout", timeout];
+            let (out, said) = wait_covered(&home, &args, &io, &|_| watching);
+            assert_eq!(out.unwrap_err().code, 3);
+            assert_eq!((clock.get(), said.len()), (end, 0));
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_floor_lock_lasts_as_long_as_the_watch() {
+        let temp = temp_dir("wait-floor-lock");
+        let files = ["build.md", "round-1/review-code.md"];
+        assert!(!watched(&temp, &files));
+        let first = lock_files(&temp, &files);
+        assert!(watched(&temp, &files));
+        assert!(!watched(
+            &temp,
+            &["build.md", "round-1/review-code.md", "spec.md"]
+        ));
+        let second = lock_files(&temp, &["build.md"]);
+        drop(first);
+        assert!(watched(&temp, &["build.md"]));
+        drop(second);
+        // Another test's child process can hold the file between fork and exec.
+        let end = Instant::now() + Duration::from_secs(10);
+        while watched(&temp, &["build.md"]) && Instant::now() < end {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!watched(&temp, &["build.md"]));
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]
@@ -1251,7 +1536,7 @@ mod tests {
             &strings(args),
             true,
             io,
-            &|| None,
+            &|_, _| Ok(None),
         )
     }
 
@@ -1269,7 +1554,7 @@ mod tests {
             &strings(args),
             true,
             io,
-            paseo,
+            &|_, _| Ok(paseo()),
         )
     }
 
@@ -1308,6 +1593,31 @@ mod tests {
         assert_eq!(
             watch_paseo(&home, &["--agent", "a1b2c3"], &io, &|| Some(json!([]))).unwrap(),
             "{\"event\": \"agent\", \"files\": {}, \"pr\": null, \"elapsed\": 0, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\nstatus: agent sample/042-sample-export agent=missing\n"
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_agent_stays_on_the_first_match() {
+        let (home, _) = home("watch-agent-short", "042-sample-export");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let paseo = || {
+            let id = if clock.get() < 30.0 {
+                "a1b2c3d4"
+            } else {
+                "a1b2c3ff"
+            };
+            Some(json!([{"id": id, "status": "running"}]))
+        };
+        let out = watch_paseo(&home, &["--agent", "a1b2c3"], &io, &paseo).unwrap();
+        assert!(
+            out.ends_with("\"elapsed\": 30, \"agent\": {\"id\": \"a1b2c3\", \"status\": \"missing\"}}\nstatus: agent sample/042-sample-export agent=missing\n"),
+            "{out}"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1644,7 +1954,7 @@ mod tests {
             &strings(&["decision.md", "--timeout", "1300"]),
             false,
             &io,
-            &|| None,
+            &|_, _| Ok(None),
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
@@ -1933,6 +2243,18 @@ mod tests {
             said.last().unwrap(),
             "stopped without a verdict: review-code\n"
         );
+    }
+
+    #[test]
+    fn round_wait_keeps_waiting_when_an_id_fits_several() {
+        let (out, _, _) = round_wait_code(
+            "round-wait-fits",
+            "paseo",
+            "300",
+            "agt_code",
+            &|_, _| json!([{"id": "agt_code1", "status": "idle"}, {"id": "agt_code2", "status": "idle"}]),
+        );
+        assert!(out.starts_with("{\"event\": \"timeout\""), "{out}");
     }
 
     #[test]
@@ -2245,7 +2567,7 @@ mod tests {
         assert!(matches!(t, WaitTarget::Checks(_, Some(c)) if c == "buildkite/sample"));
         let (t, timeout) = target(&["--agent", "a1b2c3", "--timeout", "7080"]).unwrap();
         assert_eq!(timeout, 7080);
-        assert!(matches!(t, WaitTarget::Agent(id) if id == "a1b2c3"));
+        assert!(matches!(t, WaitTarget::Agent(id, None) if id == "a1b2c3"));
     }
 
     #[test]
@@ -2292,6 +2614,69 @@ mod tests {
         }
     }
 
+    #[test]
+    fn server_flag_wait() {
+        for args in [
+            &["--agent", "a1b2c3", "--server", "srv_far"][..],
+            &["--server", "srv_far", "--agent", "a1b2c3"],
+        ] {
+            let (t, _) = target(args).unwrap();
+            assert!(
+                matches!(t, WaitTarget::Agent(id, Some(s)) if id == "a1b2c3" && s == "srv_far"),
+                "{args:?}"
+            );
+        }
+        for args in [
+            &["--server", "srv_far"][..],
+            &["--server", "srv_far", "--pr", PR_URL],
+            &["--agent", "a1b2c3", "--server"],
+            &["--agent", "a1b2c3", "--server", "-x"],
+            &["--agent", "a1b2c3", "--server", "a b"],
+            &[
+                "--agent", "a1b2c3", "--server", "srv_a", "--server", "srv_b",
+            ],
+        ] {
+            let e = target(args).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (2, format!("--server takes one Paseo server id and needs --agent. {TARGET_WAIT_USAGE}\n")),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn server_flag_watch() {
+        let (home, _) = home("watch-server-flag", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        for args in [
+            &["--server", "srv_far"][..],
+            &["--pr", "--server", "srv_far"],
+            &["--agent", "a1b2c3", "--server"],
+            &["--agent", "a1b2c3", "--server", "-x"],
+            &[
+                "--agent", "a1b2c3", "--server", "srv_a", "--server", "srv_b",
+            ],
+        ] {
+            let e = watch(&home, args, &io).unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr),
+                (
+                    2,
+                    format!(
+                        "--server takes one Paseo server id and needs --agent. {WATCH_USAGE}\n"
+                    )
+                ),
+                "{args:?}"
+            );
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
     fn agent_wait(timeout: u64, paseo: &dyn Fn(f64) -> Option<Value>) -> (Res<(String, i32)>, f64) {
         let clock = Cell::new(0.0);
         let io = Io {
@@ -2299,12 +2684,81 @@ mod tests {
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let out = agent_wait_run("a1b2c3", timeout, &io, &|| paseo(clock.get()));
+        let out = agent_wait_run("a1b2c3", None, timeout, &io, &|_, _| Ok(paseo(clock.get())));
         (out, clock.get())
     }
 
     fn row(status: &str, background: u64) -> Option<Value> {
         Some(json!([{"id": "a1b2c3", "status": status, "backgroundWork": {"count": background}}]))
+    }
+
+    #[test]
+    fn agent_wait_names_a_connected_host_that_never_replies() {
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let e = agent_wait_run("a1b2c3", Some("srv_far"), 7080, &io, &|_, _| Ok(None)).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (
+                5,
+                "Paseo host srv_far gave no reply for agent a1b2c3. Check that Paseo runs on this host and that paseo host ls shows srv_far online.\n"
+            )
+        );
+    }
+
+    #[test]
+    fn paseo_row_takes_a_short_id() {
+        let list = json!([{"id": "a1b2c3d4"}, {"id": "a1b2ffff"}, {"id": "a1b2"}, {"id": "e5f6"}]);
+        let id = |agent: &str| {
+            paseo_row(agent, &list)
+                .map(|row| row.map(|a| a["id"].as_str().unwrap()))
+                .map_err(|e| (e.code, e.stderr))
+        };
+        assert_eq!(id("a1b2c3"), Ok(Some("a1b2c3d4")));
+        assert_eq!(id("a1b2"), Ok(Some("a1b2")));
+        assert_eq!(id("b2c3"), Ok(None));
+        assert_eq!(
+            id("a1b"),
+            Err((
+                2,
+                "--agent a1b fits 3 agents on this host: a1b2c3d4, a1b2ffff, a1b2. Pass one full id.\n"
+                    .to_string()
+            ))
+        );
+    }
+
+    /// The agent a short id first matched leaves the list, and a new running agent fits the short id.
+    #[test]
+    fn agent_wait_stays_on_the_first_match() {
+        let (out, _) = agent_wait(7080, &|t| {
+            let id = if t == 0.0 { "a1b2c3d4" } else { "a1b2c3ff" };
+            Some(json!([{"id": id, "status": "running"}]))
+        });
+        assert_eq!(
+            out.unwrap(),
+            ("status: missing a1b2c3 agent=missing\n".to_string(), 4)
+        );
+    }
+
+    /// Runs the two first_match tests alone in a child process and reads the hints they print to stderr.
+    #[test]
+    fn missing_hint_names_the_agent_first_matched() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "--test-threads=1"])
+            .args(["agent_wait", "watch_agent"].map(|command| {
+                format!("commands::wait::tests::{command}_stays_on_the_first_match")
+            }))
+            .output()
+            .unwrap();
+        let hint = missing_hint("a1b2c3d4");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            format!("{hint}\n{hint}\n")
+        );
     }
 
     #[test]

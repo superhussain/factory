@@ -211,6 +211,22 @@
       "home": "audit-quoted",
       "stubs": {},
       "exit": 0
+    },
+    {
+      "id": "audit/data-dash-c",
+      "from": "rust/factory/src/commands/audit.rs::tests::data_dash_c_does_not_run_quoted_text",
+      "argv": ["--home", "{home}", "audit", "1025-data-dash-c"],
+      "home": "audit-data-c",
+      "stubs": {},
+      "exit": 0
+    },
+    {
+      "id": "audit/run-quoted",
+      "from": "rust/factory/src/commands/audit.rs::tests::quoted_text_run_by_a_program_flags",
+      "argv": ["--home", "{home}", "audit", "1026-run-quoted"],
+      "home": "audit-run-quoted",
+      "stubs": {},
+      "exit": 0
     }
   ]
 }

@@ -100,6 +100,10 @@ pub fn job_base(data: &Value, job_id: &str, project_base: &str) -> Res<String> {
     Ok(base)
 }
 
+/// The outcome cleanup gives own_branch: what happened and what to do next.
+pub const NOT_REMOVED: &str =
+    "nothing was removed; set the job's own branch on the board, then run factory cleanup for it";
+
 /// The job's branch, refusing a base branch in any ASCII case with exit 4 and `outcome` as the result.
 pub fn own_branch(data: &Value, job_id: &str, project_base: &str, outcome: &str) -> Res<String> {
     let branch = job_branch(data, job_id)?;

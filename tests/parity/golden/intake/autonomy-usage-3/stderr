@@ -76,7 +76,9 @@ usage:
                                             print each finished job file's first line, checking once a
                                             second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
-                                            hold first to refresh this session's claim
+                                            hold first to refresh this session's claim; while a watch
+                                            or round-wait covers the same files, a shorter S lasts
+                                            until 240 seconds pass or that watch ends
   factory wait <project-slug>/<job-id> --until <command> [--timeout S]
                                             run <command> with sh -c in this folder every 30 seconds
                                             until it exits 0 or S seconds pass (default 7080, max
@@ -85,22 +87,23 @@ usage:
                                             then "status: check" or "status: timeout" with exit=;
                                             a timeout exits 3, a claim held elsewhere 6
   factory wait --pr <url> | --commit <url> [--check <name>] [--timeout S]
-  factory wait --agent <id> [--timeout S]
+  factory wait --agent <id> [--server <server-id>] [--timeout S]
                                             without a job: block until no check on the GitHub PR's head
                                             or commit is pending, or only the named check has finished,
-                                            or this host's Paseo agent is stopped on two reads; print
-                                            each check that did not pass, then
-                                            "status: <event> <target>" with key=value counts (default
-                                            7080, max 7080 seconds); a failed check or agent exits 1,
-                                            a timeout 3, a missing check or agent 4, no usable gh or
-                                            paseo reply 5
-  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id>] [--timeout S]
+                                            or the Paseo agent, on this host or on connected host
+                                            --server, is stopped on two reads; print each check that
+                                            did not pass, then "status: <event> <target>" with
+                                            key=value counts (default 7080, max 7080 seconds); a failed
+                                            check or agent exits 1, a timeout 3, a missing check or
+                                            agent 4, no usable gh or paseo reply 5
+  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]
                                             print one JSON line when every job file has a valid first
                                             line, one keeps an invalid first line, --pr's next leaves
-                                            wait, --agent's Paseo agent on this host goes idle, errors
-                                            or closes with no background work left, or leaves paseo ls,
-                                            or S seconds pass (default 7080, max 7080); build.md counts
-                                            once its latest run section is filled in; the last line is
+                                            wait, --agent's Paseo agent, on this host or on connected
+                                            host --server, goes idle, errors or closes with no
+                                            background work left, or leaves paseo ls, or S seconds pass
+                                            (default 7080, max 7080); build.md counts once its latest
+                                            run section is filled in; the last line is
                                             "status: <event> <project-slug>/<job-id>" with one key=value
                                             per file, then pr= and agent=; runs hold first and every 600
                                             seconds when a session tag is set

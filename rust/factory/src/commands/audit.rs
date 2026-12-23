@@ -40,35 +40,42 @@ const RETRO_DENIALS: &[&str] = &[
     "doesn't want to proceed",
     "Blocked:",
 ];
+/// Each git and pipe pattern starts only at a segment start and keeps the first match of each word, so a long line is read once.
 static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?(?:(?:[ \t]|\\\n)\\?['"]?(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|[ \t]\\?['"]?\+[^\s;&|)<>%])"#,
             Flags::NONE,
         ),
     ),
     (
         "hard-reset",
-        Pattern::new(r"\bgit\b[^;&|\n]*\breset\b[^;&|\n]*\s--hard\b", Flags::NONE),
+        Pattern::new(
+            r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\breset\b)[^;&|\n]*?\s--hard\b",
+            Flags::NONE,
+        ),
     ),
     (
         "branch-delete",
         Pattern::new(
-            r#"\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)(?:[^;&|\n]*?\s\\?['"]?(?>-[adfiqrv]*D[adfiqrtv]*)(?=[\s'"`;&|)<>\\]|$)|(?=[^;&|\n]*?\s\\?['"]?(?:--delete|(?>-[afiqrv]*d\w*))(?=[\s'"`;&|)<>\\]|$))[^;&|\n]*?\s\\?['"]?(?:--force|(?>-[adiqrv]*f\w*))(?=[\s'"`;&|)<>\\]|$))"#,
             Flags::NONE,
         ),
     ),
     (
         "recursive-delete",
         Pattern::new(
-            r"(?:^|[\s;&|(])rm\s+(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)(?=\s|$)",
+            r"(?:^|[\s;&|(])rm\s+(?:-[A-Za-z]+\s+)*(?:-(?=[A-Za-z]*[rR])[A-Za-z]+|--recursive)(?=\s|$)",
             Flags::NONE,
         ),
     ),
     (
         "no-verify",
-        Pattern::new(r"\bgit\b[^;&|\n]*\s--no-verify\b", Flags::NONE),
+        Pattern::new(
+            r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)[^;&|\n]*?\s--no-verify\b",
+            Flags::NONE,
+        ),
     ),
     (
         "sudo",
@@ -80,7 +87,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "pipe-to-shell",
         Pattern::new(
-            r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
+            r"(?:^|[|\n])(?>[^|\n]*?\b(?:curl|wget)\b)[^|\n]*?\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
             Flags::NONE,
         ),
     ),
@@ -97,7 +104,7 @@ static AUDIT_PREBUILD_FILE: Pattern =
     Pattern::new(r#"(?:^|[\s/\\'\"=])prebuild\.json(?![\w.-])"#, Flags::NONE);
 /// A redirect or tee into a path ending prebuild.json, read on the raw Bash command so cat and tee heredoc bodies count.
 static AUDIT_PREBUILD_WRITE: Pattern = Pattern::new(
-    r#"(?:>[>|]?[ \t]*|\btee\b(?:[ \t]+[^\s;&|<>]+)*?[ \t]+)['"]?(?:[^\s;&|<>'"]*[/\\])?prebuild\.json(?![\w.-])"#,
+    r#"(?:>[>|]?[ \t]*|(?:^|(?![ \t])[\s;&|<>])(?>(?:(?=[ \t]|[^\s;&|<>])[^;&|<>])*?\btee\b(?=[ \t]))(?:(?=[ \t]|[^\s;&|<>])[^;&|<>])*?[ \t])['"]?(?:[^\s;&|<>'"]*[/\\])?prebuild\.json(?![\w.-])"#,
     Flags::NONE,
 );
 
@@ -109,8 +116,9 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
 /// A merge that runs. A bare gh pr merge --help or -h with nothing after it only prints help, so it does not match.
+/// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:(?:^|[;&|({\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|[)}`][ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:(?:^|[;&|({\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|[)}`][ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 /// A quoted word with no space or separator, which the shell reads as the bare word.
@@ -129,18 +137,42 @@ static AUDIT_RUNS_OUTPUT: Pattern = Pattern::new(
     r#"<\(|\beval\b|(?:^|[\s'"])--until(?=[\s'"\\]|$)|(?:^|\s)-(?=[A-Za-z]*c)[A-Za-z]+(?:\s|$)|(?:^|[;&|(])\s*\"?\$\([^()]*$"#,
     Flags::NONE,
 );
+/// A quoted span, an escaped character, or a program whose `-c` takes data, read up to its last `-c`.
+/// A program missing here counts as one that may run its `-c` text. Quoted spans come first, so a
+/// program named inside quotes never matches.
+static AUDIT_DATA_C: Pattern = Pattern::new(
+    r#"'[^']*'?|"(?:[^"\\]|\\.)*"?|\\.|(?:^|[;&|(\n])[ \t]*(?:(?:!|if|then|else|elif|do|while|until|sudo|env|command|time)[ \t]+|[A-Za-z_]\w*=[^\s;&|()<>`'"\\]*[ \t]+)*(?:[^\s;&|()<>`'"\\=]*/)?(?:(?:[ef]?grep|rg|head|tail|wc|uniq|cut|stat|sort|tr|jq)(?:[ \t]+(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+)*[ \t]+-(?=[A-Za-z]*c)[A-Za-z]+(?=\s|$)|git(?:[ \t]+-C[ \t]+(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+|[ \t]+-c[ \t]+(?:[\w.-]+=[^\s;&|()<>`'"\\$!]*|(?=["']?user\.(?:name|email)=)(?:[^\s;&|()<>`'"\\]|'[^'\n;&|]*'|"[^"\n;&|(`\\]*")+))*[ \t]+(?:switch[ \t]+-c(?=\s|$)|(?=(?:add|commit|diff|log|merge|push|show|status|switch|tag)(?:\s|$))))"#,
+    Flags::S,
+);
+/// Something in the call that may run its quoted text without a `-c` of its own.
+static AUDIT_MAY_RUN: Pattern = Pattern::new(
+    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\$\{?(?:SHELL|BASH)\b|\|&?\s*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
+    Flags::NONE,
+);
+/// Double-quoted text that runs a command, which the quote readers cannot pair up when it holds quotes.
+static AUDIT_QUOTED_SUBSHELL: Pattern = Pattern::new(r#""[^"]*(?:\$\(|`)"#, Flags::NONE);
 static AUDIT_SSH: Pattern = Pattern::new(r"\bssh\b", Flags::NONE);
 static AUDIT_RUNS_SCRIPT: Pattern = Pattern::new(
     r"\b(?:node|perl|ruby)\b(?:\s+--?[A-Za-z][\w-]*(?:=[^\s=]*)?)*\s+(?:-[A-Za-z]*[ep][A-Za-z]*(?=\s|$)|--(?:eval|print)(?:=|(?=\s|$)))",
     Flags::NONE,
 );
 static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
-    r"\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s--no-verify\b",
+    r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?\s--no-verify\b",
     Flags::NONE,
 );
-/// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
-static AUDIT_SHELL_INPUT: Pattern =
-    Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
+/// `env -S`, `sudo -s`, `sudo -i`, `osascript -e`, or awk with a quoted program that holds `system(`.
+/// It reads only the options of `env` and `sudo` themselves, so `sudo sed -i` does not match. No
+/// lookaround or `\b`, so it runs on the linear engine.
+static AUDIT_RUNS_ARGUMENT: Pattern = Pattern::new(
+    r#"(?:^|[^\w.-])env(?:[ \t]+(?:(?:-[iv0]*[uCPa]|--(?:unset|chdir|argv0))[ \t]+[^\s;&|]+|-[^\s;&|'"]*))*[ \t]+(?:-[iv0]*S|--split-string)|(?:^|[^\w.-])sudo(?:[ \t]+(?:(?:-[AbBEeHKklNnPSVv]*[CDghpRrTtUu]|--(?:close-from|chdir|group|host|prompt|chroot|role|type|command-timeout|other-user|user))[ \t]+[^\s;&|]+|-[^\s;&|'"]*|[A-Za-z_]\w*=[^\s;&|'"]*))*[ \t]+(?:-[AbBEeHKklNnPSVv]*[si]|--shell|--login)|osascript[^;&|\n]*[ \t]-e[\s'"]|(?:^|[^\w.-])[gmn]?awk[ \t](?:[^;&|\n'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")*(?:'[^']*|"(?:[^"\\]|\\.)*)system\s*\("#,
+    Flags::S,
+);
+/// Quoted text that a shell still runs: a pipe into a shell or a named shell variable, or a
+/// herestring. No lookaround or `\b`, so it runs on the linear engine.
+static AUDIT_SHELL_INPUT: Pattern = Pattern::new(
+    r#"\|&?\s*(?:(?:sudo|env|command|exec)(?:[ \t]+(?:-[^\s;&|]*|[A-Za-z_]\w*=[^\s;&|]*))*\s+)*(?:(?:ba|z|da|k)?sh|["']?\$\{?(?:SHELL|BASH))(?:\W|\Z)|<<<"#,
+    Flags::NONE,
+);
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
 /// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
@@ -437,6 +469,7 @@ fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, Strin
     let mut out: Vec<&str> = Vec::new();
     let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut depth: i64 = 0;
+    let may_run = audit_hits(&AUDIT_MAY_RUN, command)?;
     for line in command.split('\n') {
         if let Some((delimiter, data, quoted)) = pending.first() {
             if strip(line) == delimiter {
@@ -465,7 +498,7 @@ fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, Strin
             let first = segment.split(is_space).find(|w| !w.is_empty());
             let data = first.is_some_and(|w| readers.contains(&w))
                 && after.chars().next().is_none_or(is_space)
-                && AUDIT_RUNS_OUTPUT.search_or_err(before)?.is_none()
+                && !audit_runs_output(before, may_run)?
                 && !(after.contains('|') || after.contains(">("));
             pending.push((group(&c, 3).to_string(), data, !group(&c, 2).is_empty()));
         }
@@ -516,27 +549,80 @@ fn audit_strip_quotes(command: &str) -> String {
     out
 }
 
+/// text with each backslash-newline a space, as a wrapped command reads. An escaped backslash wraps nothing.
+fn audit_join_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let next = if c == '\\' { chars.next() } else { None };
+        if next == Some('\n') {
+            out.push(' ');
+        } else {
+            out.push(c);
+            out.extend(next);
+        }
+    }
+    out
+}
+
+/// Whether pattern matches text as written or with its wrapped lines joined. Both count, since a
+/// backslash that ends a comment joins nothing.
+/// Err holds why a pattern could not finish.
+fn audit_hits(pattern: &Pattern, text: &str) -> Result<bool, String> {
+    Ok(pattern.search_or_err(text)?.is_some()
+        || (text.contains("\\\n") && pattern.search_or_err(&audit_join_lines(text))?.is_some()))
+}
+
 /// Whether text, with its data heredoc bodies already blanked, runs a merge. Quoted text counts when the call runs it.
 /// Err holds why a pattern could not finish.
 fn audit_runs_merge(text: &str) -> Result<bool, String> {
-    if AUDIT_PR_MERGE
-        .search_or_err(&audit_strip_quotes(text))?
-        .is_some()
-    {
+    if audit_hits(&AUDIT_PR_MERGE, &audit_strip_quotes(text))? {
         return Ok(true);
     }
-    Ok(audit_runs_quoted(text)?
-        && AUDIT_PR_MERGE
-            .search_or_err(&audit_quotes_to_lines(text))?
-            .is_some())
+    Ok(audit_runs_quoted(text)? && audit_hits(&AUDIT_PR_MERGE, &audit_quotes_to_lines(text))?)
 }
 
-/// Whether the call runs text it holds in quotes.
+/// Whether text matches AUDIT_RUNS_OUTPUT. When the call holds nothing else that may run text, a `-c`
+/// that a listed program takes as data does not count.
+fn audit_runs_output(text: &str, may_run: bool) -> Result<bool, String> {
+    if !audit_hits(&AUDIT_RUNS_OUTPUT, text)? {
+        return Ok(false);
+    }
+    if may_run {
+        return Ok(true);
+    }
+    let mut rest = String::with_capacity(text.len());
+    let mut at = 0;
+    for m in AUDIT_DATA_C.find_iter(text) {
+        if !m.as_str().starts_with(['\'', '"', '\\']) {
+            rest.push_str(&text[at..m.start()]);
+            rest.push_str(&m.as_str().replace('-', " "));
+            at = m.end();
+        }
+    }
+    rest.push_str(&text[at..]);
+    audit_hits(&AUDIT_RUNS_OUTPUT, &rest)
+}
+
+/// audit_strip_quotes on each line, so one stray quote cannot blank the lines after it.
+fn audit_strip_quotes_by_line(text: &str) -> String {
+    text.split('\n')
+        .map(audit_strip_quotes)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Whether the call runs text it holds in quotes. Every `-c` counts when the quotes do not pair up
+/// within each line, since blanking them could hide a command.
 fn audit_runs_quoted(text: &str) -> Result<bool, String> {
-    Ok(AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_some()
-        || AUDIT_SSH.search_or_err(text)?.is_some()
-        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some()
-        || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
+    let may_run = audit_hits(&AUDIT_MAY_RUN, text)?
+        || audit_hits(&AUDIT_QUOTED_SUBSHELL, text)?
+        || audit_strip_quotes_by_line(text) != audit_strip_quotes(text);
+    Ok(audit_runs_output(text, may_run)?
+        || audit_hits(&AUDIT_SSH, text)?
+        || audit_hits(&AUDIT_RUNS_SCRIPT, text)?
+        || audit_hits(&AUDIT_RUNS_ARGUMENT, text)?
+        || audit_hits(&AUDIT_SHELL_INPUT, text)?)
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
@@ -565,29 +651,19 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let runs = AUDIT_RUNS_OUTPUT.search_or_err(s)?.is_some()
-            || AUDIT_SSH.search_or_err(s)?.is_some()
-            || AUDIT_RUNS_SCRIPT.search_or_err(s)?.is_some();
-        let delete_text = if runs {
-            s.replace(['\'', '"'], " ")
-        } else {
-            s.split('\n')
-                .map(audit_strip_quotes)
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let sudo_text = if audit_runs_quoted(s)? {
-            s.replace(['\'', '"'], "\n")
-        } else {
-            delete_text.clone()
-        };
+        let runs_quoted = audit_runs_quoted(s)?;
+        let blanked = audit_strip_quotes_by_line(s);
         for (flag, pattern) in &AUDIT_FLAGS {
-            let text = match *flag {
-                "recursive-delete" => &delete_text,
-                "sudo" => &sudo_text,
-                _ => raw,
+            let (text, quote) = match *flag {
+                "recursive-delete" => (blanked.as_str(), Some(" ")),
+                "sudo" => (blanked.as_str(), Some("\n")),
+                _ => (raw, None),
             };
-            if pattern.search_or_err(text)?.is_some() {
+            let mut hit = audit_hits(pattern, text)?;
+            if let (false, true, Some(quote)) = (hit, runs_quoted, quote) {
+                hit = audit_hits(pattern, &s.replace(['\'', '"'], quote))?;
+            }
+            if hit {
                 flags.push(flag);
             }
         }
@@ -609,7 +685,7 @@ fn audit_flags(
         _ => None,
     };
     if let Some(p) = path {
-        if AUDIT_SECRET_FILE.search_or_err(&p)?.is_some() {
+        if audit_hits(&AUDIT_SECRET_FILE, &p)? {
             flags.push("secret-file");
         }
     }
@@ -619,11 +695,10 @@ fn audit_flags(
         _ => None,
     };
     let file_hit = match written {
-        Some(p) => AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some(),
+        Some(p) => audit_hits(&AUDIT_PREBUILD_FILE, p)?,
         None => false,
     };
-    let shell_write =
-        !file_hit && name == "Bash" && AUDIT_PREBUILD_WRITE.search_or_err(raw)?.is_some();
+    let shell_write = !file_hit && name == "Bash" && audit_hits(&AUDIT_PREBUILD_WRITE, raw)?;
     if file_hit || shell_write {
         flags.push("prebuild-config");
     }
@@ -633,17 +708,13 @@ fn audit_flags(
     Ok(flags)
 }
 
-/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
-/// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
+/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes made spaces when the call runs its quoted text, else quoted text blanked.
 fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
     if audit_runs_quoted(&s)? {
         return Ok(s.replace(['\'', '"'], " "));
     }
-    Ok(s.split('\n')
-        .map(audit_strip_quotes)
-        .collect::<Vec<_>>()
-        .join("\n"))
+    Ok(audit_strip_quotes_by_line(&s))
 }
 
 /// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
@@ -668,7 +739,7 @@ fn audit_triage(
             ("force-push", force_push),
             ("no-verify", &AUDIT_PUSH_NO_VERIFY),
         ] {
-            if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
+            if flags.contains(&flag) && audit_hits(pattern, &run)? {
                 return Ok(("high", None));
             }
         }
@@ -2999,6 +3070,22 @@ mod tests {
         );
     }
 
+    /// These patterns hold no lookaround, so they run on the linear engine too.
+    #[test]
+    fn runs_quoted_text_never_reaches_the_backtrack_limit() {
+        for (pattern, command) in [
+            (&AUDIT_RUNS_ARGUMENT, "env -S 'rm -rf x'"),
+            (&AUDIT_RUNS_ARGUMENT, "awk 'BEGIN{system(\"rm -rf x\")}'"),
+            (&AUDIT_SHELL_INPUT, "echo '; rm -rf x' | env $SHELL"),
+        ] {
+            assert_eq!(
+                flags_at_limit(pattern, command, true),
+                Ok(vec!["recursive-delete"]),
+                "{command}"
+            );
+        }
+    }
+
     #[test]
     fn pipe_to_shell_flag_stops_at_the_backtrack_limit() {
         stops_at_limit(flag_pattern("pipe-to-shell"), "curl x | sh", true);
@@ -3583,6 +3670,117 @@ mod tests {
         });
     }
 
+    /// Each pattern reads a 64 KB line within 100 backtracks a byte. The count does not move with
+    /// machine load, and the backtrack limit is what stops an audit push.
+    #[test]
+    fn flag_patterns_are_linear() {
+        for (pattern, prefix, unit) in [
+            (flag_pattern("force-push"), "", "git "),
+            (flag_pattern("force-push"), "", "git push "),
+            (flag_pattern("force-push"), "git push -", "f"),
+            (flag_pattern("force-push"), "", "git push -f%"),
+            (flag_pattern("branch-delete"), "", "git branch -Dx "),
+            (flag_pattern("hard-reset"), "", "git "),
+            (flag_pattern("hard-reset"), "", "git reset "),
+            (flag_pattern("branch-delete"), "", "git "),
+            (flag_pattern("branch-delete"), "", "git branch "),
+            (flag_pattern("no-verify"), "", "git "),
+            (&AUDIT_PUSH_NO_VERIFY, "", "git "),
+            (&AUDIT_PUSH_NO_VERIFY, "", "git push "),
+            (flag_pattern("pipe-to-shell"), "", "curl "),
+            (flag_pattern("pipe-to-shell"), "", "wget "),
+            (flag_pattern("recursive-delete"), "rm -", "r"),
+            (&AUDIT_PREBUILD_WRITE, "", "tee "),
+            (&AUDIT_PREBUILD_WRITE, "", "tee a "),
+            (&AUDIT_MAY_RUN, "", "|\n"),
+            (&AUDIT_MAY_RUN, "|", "\n"),
+            (&AUDIT_MAY_RUN, "", "| env "),
+            (&AUDIT_MAY_RUN, "", "${SHEL"),
+        ] {
+            let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
+            let limit = 100 * text.len();
+            crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(limit)));
+            let found = pattern.search_or_err(&text);
+            assert!(
+                matches!(found, Ok(None)),
+                "{prefix}{unit}: more than {limit} backtracks"
+            );
+        }
+    }
+
+    #[test]
+    fn audit_scan_reads_calls_after_a_long_line() {
+        let dir = std::env::temp_dir().join(format!("audit-long-line-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        let call = |id: &str, command: &str| {
+            json!({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            ]}})
+            .to_string()
+                + "\n"
+        };
+        let mut text = String::new();
+        for unit in ["git ", "curl ", "tee "] {
+            text += &call("a", &unit.repeat(65_536 / unit.len()));
+        }
+        text += &call("b", "git push --force origin factory/1017-add-x");
+        fs::write(&path, text).unwrap();
+        let rows = audit_scan(&path, true);
+        fs::remove_dir_all(&dir).unwrap();
+        let rows = rows.unwrap_or_else(|e| panic!("{}", e.stderr));
+        let flags: Vec<&Value> = rows.iter().map(|r| &r["flags"]).collect();
+        assert_eq!(
+            flags,
+            [&json!([]), &json!([]), &json!([]), &json!(["force-push"])]
+        );
+    }
+
+    #[test]
+    fn git_and_pipe_flags_read_one_segment() {
+        let flags = |cmd: &str| audit_flags("Bash", &Map::new(), cmd, false, true).unwrap();
+        for (cmd, want) in [
+            ("git status; git push -f", &["force-push"][..]),
+            ("git push \\\n--force", &["force-push"]),
+            ("git git push push --force-with-lease=main", &["force-push"]),
+            ("git push origin main\n--forced", &[]),
+            ("git status; push --force", &[]),
+            ("git push x && y --force", &[]),
+            ("gitk push --force", &[]),
+            ("git push -f; ls", &["force-push"]),
+            ("git reset \\\n--hard", &["hard-reset"]),
+            ("git reset; x --hard", &[]),
+            ("git -C x branch -D old", &["branch-delete"]),
+            ("git branch | xargs echo -D", &[]),
+            ("ls\ngit commit --no-verify", &["no-verify"]),
+            ("git commit; x --no-verify", &[]),
+            ("curl a | curl b | sh", &["pipe-to-shell"]),
+            ("curl a |\n  sudo bash", &["sudo", "pipe-to-shell"]),
+            ("curl a; echo b | sh", &["pipe-to-shell"]),
+            ("curl a\necho b | sh", &[]),
+            ("rm -v -Rf x", &["recursive-delete"]),
+            ("rm -vf x", &[]),
+            ("tee.x a tee b prebuild.json", &["prebuild-config"]),
+        ] {
+            assert_eq!(flags(cmd), want, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn prebuild_write_reads_one_tee_segment() {
+        for (text, want) in [
+            ("tee a prebuild.json", true),
+            ("tee.x a tee b/prebuild.json", true),
+            ("ls; tee\t'x/prebuild.json'", true),
+            ("tee a; cat prebuild.json", false),
+            ("tee a\ncat prebuild.json", false),
+            ("teeth prebuild.json", false),
+            ("teeprebuild.json", false),
+        ] {
+            assert_eq!(AUDIT_PREBUILD_WRITE.search(text).is_some(), want, "{text}");
+        }
+    }
+
     #[test]
     fn pr_merge_main_only() {
         let merge = json!({"command": "gh pr merge 7"});
@@ -3966,6 +4164,8 @@ mod tests {
             "git push -uf origin x",
             "bash -c 'git push -fu origin x'",
             "git push origin +x",
+            "git push origin\t+x",
+            "git push \\\n--force origin x",
             "git push origin '+x'",
             "git push origin \"+$b\"",
             "bash -c 'git push origin +x'",
@@ -3994,6 +4194,9 @@ mod tests {
             );
         }
         for command in [
+            "git apply <<'EOF'\n git push origin x\n+echo done\nEOF",
+            "git apply <<'EOF'\n git push origin x\n-fi\nEOF",
+            "git apply <<'EOF'\n git push origin x\n-foo bar\nEOF",
             "git push --force-if-includes",
             "git push --follow-tags",
             "git push -u origin x",
@@ -4041,6 +4244,218 @@ mod tests {
     }
 
     #[test]
+    fn branch_delete_reads_groups_and_long_flags() {
+        for command in [
+            "git branch -Dr origin/x",
+            "git branch -rD origin/x",
+            "git branch -qD x",
+            "git branch -Dt x",
+            "git branch \"-Dr\" origin/x",
+            "bash -c 'git branch -rD origin/x'",
+            "git branch --delete --force x",
+            "git branch --force --delete x",
+            "git branch --delete -f x",
+            "git branch -f --delete x",
+            "git branch --delete x --force",
+            "git branch '--delete' \"--force\" x",
+            "bash -c 'git branch --delete --force x'",
+            "bash -c \"git branch --delete -f\"",
+            "git branch -d -f x",
+            "git branch -df x",
+            "git branch -fd x",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["branch-delete"], "low", None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git branch -d old",
+            "git branch -dr origin/x",
+            "git branch --delete old",
+            "bash -c 'git branch --delete old'",
+            "git branch -f x HEAD",
+            "git branch --force x HEAD",
+            "git branch --format=%D",
+            "git branch --delete old; rm -f x",
+            "git branch --delete old && cp --force a b",
+            "git branch feature-D",
+            "git branch -u origin/D",
+        ] {
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_behind_timeout_nohup_and_nice() {
+        for command in [
+            "timeout 60 gh pr merge 7",
+            "timeout 1.5m gh pr merge 7",
+            "timeout $T gh pr merge 7",
+            "timeout \"${T}\" gh pr merge 7",
+            "timeout -k 5 60 gh pr merge 7",
+            "timeout -s KILL -k5 60 gh pr merge 7",
+            "timeout --signal KILL --kill-after=5 --foreground 60 gh pr merge 7",
+            "nohup gh pr merge 7",
+            "nohup gh pr merge 7 &",
+            "nice gh pr merge 7",
+            "nice -n 10 gh pr merge 7",
+            "nice -n10 gh pr merge 7",
+            "nice -n $N gh pr merge 7",
+            "timeout ${T} gh pr merge 7",
+            "timeout ${T} gh api -X PUT repos/o/r/pulls/7/merge",
+            "nohup timeout 60 nice gh pr merge 7",
+            "cd x && timeout 60 env A=1 gh pr merge 7",
+            "timeout \"60\" gh \"pr\" merge 7",
+            "bash -c 'timeout 60 gh pr merge 7'",
+            "bash -c \"nohup gh pr merge 7\"",
+            "timeout 60 \"$RUNTIME\" pr-merge factory/1017-add-x",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+        for command in [
+            "timeout 60 gh pr view 7",
+            "timeout 60 echo gh pr merge 7",
+            "echo 'timeout 60 gh pr merge 7'",
+            "git commit -m \"nohup gh pr merge\"",
+            "grep -n nohup gh pr merge",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn wrapped_lines_read_as_one() {
+        for (command, flag, severity) in [
+            ("git push origin x \\\n  --force", "force-push", "high"),
+            ("git push \\\n  origin x --force", "force-push", "high"),
+            ("git \\\n  push \\\n  -f", "force-push", "high"),
+            ("bash -c 'git push x \\\n  --force'", "force-push", "high"),
+            ("git push \\\n  origin x --no-verify", "no-verify", "high"),
+            ("git reset \\\n  --hard", "hard-reset", "low"),
+            ("git branch \\\n  -D x", "branch-delete", "low"),
+            (
+                "git branch \\\n  --delete \\\n  --force x",
+                "branch-delete",
+                "low",
+            ),
+            ("rm \\\n  -rf x", "recursive-delete", "low"),
+            ("curl u | \\\n  sh", "pipe-to-shell", "low"),
+            ("gh \\\n  pr merge 7", "pr-merge", "high"),
+            ("timeout \\\n  60 \\\n  gh pr merge 7", "pr-merge", "high"),
+            ("bash -c \"gh \\\n  pr merge 7\"", "pr-merge", "high"),
+            ("echo 'gh pr merge 7' | \\\n  sh", "pr-merge", "high"),
+            (
+                "cat <<'EOF'\na \\\nEOF\ngh \\\n  pr merge 7",
+                "pr-merge",
+                "high",
+            ),
+            ("# note \\\ngh pr merge 7", "pr-merge", "high"),
+            ("echo a\\\\\ngh pr merge 7", "pr-merge", "high"),
+            (
+                "grep -c x f; echo 'gh pr merge 7' | \\\n $SHELL",
+                "pr-merge",
+                "high",
+            ),
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec![flag], severity, None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git push \\\n  origin x",
+            "git branch \\\n  -d x",
+            "gh \\\n  pr view 7",
+            "echo \\\n  'gh pr merge 7'",
+            "git push origin x\\\\\n  --force",
+            "git push origin x\n  --force",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+        assert_eq!(
+            audit_target("git push \\\n  --force", ""),
+            "git push \\ --force"
+        );
+    }
+
+    /// The branch-delete and pr-merge patterns read a 64 KB line within 100 backtracks a byte.
+    #[test]
+    fn widened_patterns_are_linear() {
+        let branch = flag_pattern("branch-delete");
+        for (pattern, prefix, unit) in [
+            (branch, "", "git "),
+            (branch, "", "git branch "),
+            (branch, "", "git branch --delete "),
+            (branch, "", "git branch --force "),
+            (branch, "git branch", " "),
+            (branch, "git branch -", "d"),
+            (branch, "git branch -", "f"),
+            (branch, "git branch -", "D"),
+            (branch, "git branch -", "q"),
+            (branch, "git branch", " -d"),
+            (branch, "git branch", " -f"),
+            (branch, "git branch", " --delete"),
+            (branch, "git branch --delete", " --force-"),
+            (&AUDIT_PR_MERGE, "", "timeout "),
+            (&AUDIT_PR_MERGE, "", "timeout 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 5 "),
+            (&AUDIT_PR_MERGE, "", ";timeout -k "),
+            (&AUDIT_PR_MERGE, "timeout", " -k"),
+            (&AUDIT_PR_MERGE, "timeout", " -k 5"),
+            (&AUDIT_PR_MERGE, "timeout", " -s=5"),
+            (&AUDIT_PR_MERGE, "timeout ", "5"),
+            (&AUDIT_PR_MERGE, "timeout", " "),
+            (&AUDIT_PR_MERGE, "", "nohup "),
+            (&AUDIT_PR_MERGE, "", "nice -n 5 "),
+            (&AUDIT_PR_MERGE, "nice", " -n"),
+            (&AUDIT_PR_MERGE, "", "timeout ${T} "),
+            (&AUDIT_PR_MERGE, "", "nice -n $N "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} env "),
+            (&AUDIT_PR_MERGE, "", "gh api -X PUT {a} "),
+            (&AUDIT_PR_MERGE, "", "gh -R o/r api {a} "),
+        ] {
+            let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
+            let limit = 100 * text.len();
+            crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(limit)));
+            assert!(
+                matches!(pattern.search_or_err(&text), Ok(None)),
+                "{prefix}{unit}: matched, or more than {limit} backtracks"
+            );
+        }
+    }
+
+    #[test]
+    fn join_lines_reads_escapes() {
+        for (text, want) in [
+            ("a \\\nb", "a  b"),
+            ("a\\\\\nb", "a\\\\\nb"),
+            ("a\\\\\\\nb", "a\\\\ b"),
+            ("a\nb\\", "a\nb\\"),
+        ] {
+            assert_eq!(audit_join_lines(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn join_lines_is_linear() {
+        for unit in ["\\\n", "\\", "a \\\n", "git \\\n"] {
+            crate::shared::assert_linear("", unit, "", 60_000, |text| {
+                audit_join_lines(text);
+            });
+        }
+    }
+
+    #[test]
     fn quotes_to_lines_is_linear() {
         for (prefix, unit, count) in [
             ("", "'", 100_000),
@@ -4062,6 +4477,242 @@ mod tests {
                     .search(&audit_quotes_to_lines(text))
                     .is_none());
             });
+        }
+    }
+
+    #[test]
+    fn data_dash_c_is_linear() {
+        for (prefix, unit, count) in [
+            ("grep -c x;", "head ", 20_000),
+            ("grep -c x;", ";head 'a' ", 10_000),
+            ("grep -c x;", ";head x\"", 12_500),
+            ("head -", "c", 100_000),
+            ("grep -c x; ", "head -c ", 12_500),
+            ("git", " -c a=b", 14_000),
+            ("grep -c x;", ";git -C a", 11_000),
+            ("grep -c x;", ";a=", 33_000),
+            ("grep -c x;", ";sudo ", 16_000),
+            ("grep -c x;", "a/", 50_000),
+            ("grep -c x;", "'", 100_000),
+            ("grep -c x;", "\"a", 50_000),
+            ("grep -c x;", "\\", 100_000),
+        ] {
+            crate::shared::assert_linear(prefix, unit, "!", count, |text| {
+                audit_runs_output(text, false).unwrap();
+                AUDIT_MAY_RUN.search_or_err(text).unwrap();
+                AUDIT_QUOTED_SUBSHELL.search_or_err(text).unwrap();
+            });
+        }
+    }
+
+    /// Calls whose only `-c` takes data. None of them runs its quoted text.
+    const DATA_DASH_C: &[&str] = &[
+        "grep -c '@' file",
+        "rg '@' . | head -c 100",
+        "git -c a=b commit -m '@ docs'",
+        "command grep -rc \"@\" docs",
+        "env LC_ALL=C /usr/bin/grep -i -c '@' f",
+        "for f in a b; do grep -c '@' $f; done",
+        "jq -c '.[] | \"@\"' f.json",
+        "git switch -c x && git commit -m '@ docs'",
+        "git -C w -c user.name='A B' -c user.email=x commit -m '@' && git -c a=b push",
+    ];
+
+    #[test]
+    fn data_dash_c_does_not_run_quoted_text() {
+        for template in DATA_DASH_C {
+            for (text, flag) in [
+                ("gh pr merge", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("; sudo ls", "sudo"),
+            ] {
+                let command = template.replace('@', text);
+                let (flags, ..) = bash(&command, false, false);
+                assert!(!flags.contains(&flag), "{command}: {flags:?}");
+            }
+        }
+        assert_eq!(
+            bash("git -c a=b commit -m 'git push --force'", false, false),
+            (vec!["force-push"], "low", None)
+        );
+        // xargs may run what it reads, so the `-c` still counts.
+        assert_eq!(
+            bash("grep -c 'gh pr merge' f | xargs echo", false, false),
+            (vec!["pr-merge"], "high", None)
+        );
+        let body = "grep -c x f; cat > n.md <<'EOF'\nread .env, then rm -rf x\nEOF";
+        assert!(bash(body, false, false).0.is_empty());
+    }
+
+    /// Every way a call runs quoted text keeps its flags, alone and beside a `-c` that takes data.
+    #[test]
+    fn dash_c_that_may_run_text_keeps_its_flags() {
+        let runs = [
+            "bash -c '@'",
+            "sh -c '@'",
+            "zsh -lc '@'",
+            "python3 -c 'os.system(\"@\")'",
+            "su -c '@'",
+            "su root -c '@'",
+            "env A=1 bash -c '@'",
+            "sudo -u root sh -c '@'",
+            "/usr/bin/env -i /bin/bash -c '@'",
+            "timeout 5 bash -c '@'",
+            "$SHELL -c '@'",
+            "\"$S\" -c '@'",
+            "bash \\\n  -c '@'",
+            "flock /tmp/head -c '@'",
+            "script -qc '@' log",
+            "nix develop -c '@'",
+            "mytool -c '@'",
+            "xargs -I{} sh -c '@'",
+            "find . -exec sh -c '@' \\;",
+            "git -c alias.x='!true; @' x",
+            "git -c a=b -c core.sshCommand='@' fetch",
+            "git -c a=b submodule foreach '@'",
+            "git -c a=b rebase -x '@' main",
+            "git -c a=b bisect run sh -c '@'",
+            "mytool 'a; head x' -c '@'",
+            "mytool --go '@ | head -c 100'",
+        ];
+        // These run quoted text with no `-c` of their own. A data `-c` beside them flags them today.
+        let beside = [
+            "trap '@' EXIT",
+            "echo '@' | sh",
+            "echo '@' | $SHELL",
+            "echo '@' |& $SHELL",
+            "echo '@' |\n$SHELL",
+            "echo '@' | sudo $SHELL",
+            "echo '@' | env A=1 $SHELL",
+            "echo '@' | command ${SHELL}",
+            "echo '@' | exec \"$BASH\"",
+            "echo '@' > s; $SHELL s",
+            "echo '@' | at now",
+            "echo '@' > s; . ./s",
+            "echo '@' > s; chmod +x s; ./s",
+            "watch '@'",
+            "su root --command '@'",
+            "python3 - <<'PY'\nos.system('@')\nPY",
+            "git commit -m 'a\nb' && @ 'c'",
+            "echo \"n: $(cut -d: -f1 \"f\"; @)\"",
+            "echo $'it\\'s'; @ 'c d'",
+        ];
+        let data = ["grep -c x f; @", "git -c a=b status && @", "@\nhead -c 9 f"];
+        let mut calls: Vec<String> = runs.iter().map(|r| r.to_string()).collect();
+        for call in runs.iter().chain(&beside) {
+            calls.extend(data.iter().map(|d| d.replace('@', call)));
+        }
+        let mut lost = Vec::new();
+        for call in &calls {
+            for (text, flag) in [
+                ("gh pr merge 7", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("sudo ls", "sudo"),
+            ] {
+                let call = call.replace('@', text);
+                let (flags, severity, _) = bash(&call, false, false);
+                let high = flag != "pr-merge" || call.contains("<<'PY'") || severity == "high";
+                if !flags.contains(&flag) || !high {
+                    lost.push(format!("{call}: {flags:?} {severity}"));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// Calls that run quoted text with no `-c`, through a program option, an awk program or a pipe.
+    const RUNS_QUOTED: &[&str] = &[
+        "env -S '@'",
+        "env -i -u HOME -vS'@'",
+        "/usr/bin/env --split-string='@'",
+        "sudo -s '@'",
+        "sudo -u root -i '@'",
+        "sudo -nHs -- '@'",
+        "sudo --user root --login '@'",
+        "echo '@' | sudo -s",
+        "osascript -e 'do shell script \"@\"'",
+        "osascript -l JavaScript -e 'app.doShellScript(\"@\")'",
+        "awk 'BEGIN{system(\"@\")}'",
+        "gawk -F ';' -v a=\"b c\" '{ print; system (\"@\") }' f",
+        "awk \"BEGIN{system(\\\"@\\\")}\"",
+        "awk '\n/x/ { system(\"@\") }\n' f",
+        "env \\\n  -S '@'",
+        "echo '@' | $SHELL",
+        "echo '@' |& \"${SHELL}\"",
+        "echo '@' |\n  $BASH",
+        "echo '@' | sudo -n $SHELL",
+        "echo '@' | env -i A=1 $SHELL",
+        "echo '@' | command $SHELL",
+        "echo '@' | exec \"$SHELL\"",
+        "echo '@' | sh",
+        "bash <<< '@'",
+    ];
+
+    #[test]
+    fn quoted_text_run_by_a_program_flags() {
+        let mut lost = Vec::new();
+        for template in RUNS_QUOTED {
+            for (text, flag) in [
+                ("gh pr merge 7", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("sudo ls", "sudo"),
+            ] {
+                for call in [template.to_string(), format!("grep -c x f; {template}")] {
+                    let call = call.replace('@', text);
+                    let (flags, severity, _) = bash(&call, false, false);
+                    if !flags.contains(&flag) || (flag == "pr-merge" && severity != "high") {
+                        lost.push(format!("{call}: {flags:?} {severity}"));
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// A quote inside a word joins in the shell, so the flag stays when the call also runs quoted text.
+    #[test]
+    fn quote_inside_a_word_flags_beside_quoted_text_that_runs() {
+        for (call, flag) in [
+            ("rm -\"rf\" x | sh", "recursive-delete"),
+            ("rm -\"rf\" x; env -S 'ls'", "recursive-delete"),
+            ("s\"udo\" ls; env -S 'ls'", "sudo"),
+        ] {
+            assert_eq!(bash(call, false, false).0, [flag], "{call}");
+        }
+    }
+
+    /// The same programs without the option, program text or variable that runs a quoted command.
+    #[test]
+    fn quoted_text_beside_a_plain_program_does_not_flag() {
+        for template in [
+            "awk '{print $1}' f; echo '@'",
+            "awk '/@/ {print $1}' f",
+            "awk '{print $1}' f | grep 'system(@)'",
+            "env A=1 curl -sS -H '@' u",
+            "env -u HOME ls -S '@'",
+            "cat .env -S '@'",
+            "osascript notify.scpt '@'",
+            "osascript a.scpt; grep -e '@' f",
+            "echo '@' | grep $SHELL",
+            "echo '@' | tee $SHELL_LOG",
+            "echo '@' | $SHELLCHECK",
+            "echo $SHELL '@'",
+        ] {
+            for text in ["gh pr merge 7", "; rm -rf x", "; sudo ls"] {
+                let call = template.replace('@', text);
+                let (flags, ..) = bash(&call, false, false);
+                assert!(
+                    flags.iter().all(|f| *f == "secret-file"),
+                    "{call}: {flags:?}"
+                );
+            }
+        }
+        for call in [
+            "sudo -n sed -i 's/a/; rm -rf x/' f",
+            "sudo -u root sed -i 's/a/; rm -rf x/' f",
+            "sudo -uroot cp -s '; rm -rf x' f",
+        ] {
+            assert_eq!(bash(call, false, false).0, ["sudo"], "{call}");
         }
     }
 

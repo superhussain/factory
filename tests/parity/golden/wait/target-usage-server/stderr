@@ -1,0 +1,1 @@
+--server takes one Paseo server id and needs --agent. usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--server <server-id>] [--timeout S]

@@ -495,8 +495,10 @@ export async function settleCalls(log, n) {
   }
 }
 
+// Run the binary to its end, or stop it after 60 s. Rejects when it cannot be started or stopped, and lets go of a
+// binary that still runs, so it cannot keep the worker alive.
 function execute(command, args, env, cwd, stdin) {
-  return new Promise((done) => {
+  return new Promise((done, fail) => {
     const child = spawn(command[0], [...command.slice(1), ...args], {
       env,
       cwd,
@@ -507,6 +509,12 @@ function execute(command, args, env, cwd, stdin) {
     child.stdout.on("data", (chunk) => out.push(chunk));
     child.stderr.on("data", (chunk) => err.push(chunk));
     const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      for (const pipe of child.stdio) pipe?.destroy();
+      child.unref();
+      fail(error);
+    });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       done({
@@ -886,7 +894,10 @@ if (process.argv[2] === "--worker") {
   const cases = new Map(loadCases().map((c) => [c.id, c]));
   process.on("message", async ([i, id]) => {
     const start = performance.now();
-    const lines = await runCase(cases.get(id), command, record);
+    // One case's error, such as a kill that failed, fails that case and leaves the worker for the others.
+    const lines = await runCase(cases.get(id), command, record).catch((error) => [
+      `FAIL ${id}: ${error.message}`,
+    ]);
     process.send([i, lines, performance.now() - start]);
   });
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {

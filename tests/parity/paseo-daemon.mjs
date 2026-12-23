@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
 // A Paseo daemon that answers one client socket: hello, then fetch_workspace_request.
-// `reply` is the fetch_workspace_response payload, or {"rpc_error": text}.
+// `reply` is the fetch_workspace_response payload, or {"rpc_error": text}. `reply.hosts` maps the
+// server ids it routes to, each to one agent or null. Like Paseo, a routed host hides the agent, with no
+// error, from a hello that lacks either capability.
 export async function paseoFixture(reply) {
   const sockets = new Set();
   const server = createServer();
@@ -22,10 +24,37 @@ export async function paseoFixture(reply) {
       const short = Buffer.from([0x81, data.length]);
       socket.write(Buffer.concat([data.length < 126 ? short : head, data]));
     };
-    const answer = (frame) => {
-      if (frame.type === "hello")
-        return send("status", { status: "server_info", features: { workspaceLabels: true } });
+    const features = { workspaceLabels: true, ...(reply.hosts && { connectedHosts: true }) };
+    let host;
+    let shown = false;
+    const routed = (type, payload) =>
+      send("hosts.route.frame", {
+        subscriptionId: "route-1",
+        binary: false,
+        data: JSON.stringify({ type: "session", message: { type, payload } }),
+      });
+    const inner = (frame) => {
+      if (frame.type === "hello") {
+        const { all_providers, projectless_workspaces } = frame.capabilities ?? {};
+        shown = all_providers === true && projectless_workspaces === true;
+        return routed("status", { status: "server_info" });
+      }
       const { type, requestId } = frame.message;
+      if (type !== "fetch_agent_request") return socket.destroy();
+      const agent = shown ? reply.hosts[host] : null;
+      return routed("fetch_agent_response", { requestId, agent, error: null });
+    };
+    const answer = (frame) => {
+      if (frame.type === "hello") return send("status", { status: "server_info", features });
+      const { type, requestId, serverId, data } = frame.message;
+      if (type === "hosts.route.open.request") {
+        if (!Object.hasOwn(reply.hosts ?? {}, serverId))
+          return send("rpc_error", { requestId, code: "host_unknown", error: "unknown host" });
+        host = serverId;
+        return send("hosts.route.open.response", { requestId, routeId: "route-1" });
+      }
+      if (type === "hosts.route.frame.request") return inner(JSON.parse(data));
+      if (type === "hosts.route.close.request") return;
       if (type !== "fetch_workspace_request") return socket.destroy();
       if ("rpc_error" in reply) return send("rpc_error", { requestId, error: reply.rpc_error });
       return send("fetch_workspace_response", { requestId, error: null, ...reply });

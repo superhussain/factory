@@ -148,6 +148,39 @@ test("a case killed twice fails, and at most 20 cases run again", { skip: window
   assert.equal(many.trimEnd().split("\n").at(-1), `parity: 0 passed, ${n} failed, 20 retried`);
 });
 
+test("a case that cannot be killed fails and the others still run", { skip: windows }, (t) => {
+  const dir = temp(t);
+  const pid = join(dir, "pid");
+  const stuck = script(
+    join(dir, "stuck"),
+    `#!/bin/sh\n[ $# = 0 ] || exit 77\necho $$ > '${pid}'\nexec sleep 100\n`,
+  );
+  // Every process of the run gets a SIGKILL that fails as the kernel's EPERM does, and a 1 s limit instead of 60 s.
+  const preload = join(dir, "preload.mjs");
+  writeFileSync(
+    preload,
+    'import { ChildProcess } from "node:child_process";\n' +
+      "ChildProcess.prototype.kill = function () {\n" +
+      '  this.emit("error", Object.assign(new Error("kill EPERM"), { code: "EPERM" }));\n' +
+      "  return false;\n" +
+      "};\n" +
+      "const real = globalThis.setTimeout;\n" +
+      "globalThis.setTimeout = (f, ms, ...rest) => real(f, ms === 60_000 ? 1_000 : ms, ...rest);\n",
+  );
+  const [code, out, err] = run(
+    ["--bin", stuck, "--case", "main/no-args", "--case", "arity/hold/0", "--jobs", "1"],
+    { NODE_OPTIONS: `--import=${preload}` },
+  );
+  const left = Number(readFileSync(pid, "utf8"));
+  t.after(() => process.kill(left, "SIGKILL"));
+  assert.deepEqual([code, err], [1, ""]);
+  const lines = out.trimEnd().split("\n");
+  assert.ok(lines.includes("FAIL main/no-args: kill EPERM"), out);
+  assert.ok(lines.includes("FAIL arity/hold/0: exit code differs"), out);
+  assert.equal(lines.at(-1), "parity: 0 passed, 2 failed");
+  assert.equal(process.kill(left, 0), true, "the run waited for the stuck binary");
+});
+
 test("only a slow or killed failure may have timed out", () => {
   const lines = [
     "FAIL main/x: stdout differs",
@@ -486,6 +519,40 @@ test("the Paseo fixture answers a hello and a workspace request", async () => {
   });
   assert.equal(payload.requestId, "labels");
   assert.deepEqual(payload.workspace.labels, ["poc"]);
+  ws.close();
+  await paseo.close();
+});
+
+test("the Paseo fixture routes to a connected host", async () => {
+  const paseo = await paseoFixture({ hosts: { srv_far: { id: "agent-1", status: "idle" } } });
+  const ws = new WebSocket(`ws://${paseo.listen}/ws`);
+  const answer = (frame) =>
+    new Promise((done, fail) => {
+      ws.onmessage = (event) => done(JSON.parse(event.data).message);
+      ws.onerror = fail;
+      ws.send(JSON.stringify(frame));
+    });
+  await new Promise((done, fail) => {
+    ws.onopen = done;
+    ws.onerror = fail;
+  });
+  const session = (message) => ({ type: "session", message });
+  const hello = { type: "hello", clientId: "sample", clientType: "cli", protocolVersion: 1 };
+  const open = (serverId) =>
+    answer(session({ type: "hosts.route.open.request", requestId: "route", serverId }));
+  const frame = async (inner) => {
+    const data = JSON.stringify(inner);
+    const sent = { type: "hosts.route.frame.request", routeId: "route-1", binary: false, data };
+    return JSON.parse((await answer(session(sent))).payload.data).message;
+  };
+  await answer(hello);
+  assert.equal((await open("srv_far")).payload.routeId, "route-1");
+  const fetch = session({ type: "fetch_agent_request", requestId: "agent", agentId: "agent-1" });
+  assert.equal((await frame(hello)).payload.status, "server_info");
+  assert.equal((await frame(fetch)).payload.agent, null);
+  await frame({ ...hello, capabilities: { all_providers: true, projectless_workspaces: true } });
+  assert.equal((await frame(fetch)).payload.agent.status, "idle");
+  assert.equal((await open("srv_nope")).payload.code, "host_unknown");
   ws.close();
   await paseo.close();
 });

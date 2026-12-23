@@ -219,7 +219,7 @@ patch exits non-zero, or for a field's meaning.
 | Waiting on | Command |
 | --- | --- |
 | A job file | `watch "$SLUG/<id>" <artifact>...` |
-| A Paseo worker | the same, plus `--agent <agent-id>` |
+| A Paseo worker | the same, plus `--agent <agent-id>`, and `--server <id>` off-host |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
@@ -265,8 +265,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   shows as a stepper. It also accepts `### Step 1. Title` headings. UI jobs and complex
   system jobs also get a `walkthrough.html`, which the
   dashboard runs sandboxed with no network. Other jobs may skip it. When the spec has one, the builder adds
-  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`, and the
-  dashboard shows each one on its own page's tab. Images sit beside their markdown file,
+  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`. Images sit beside their markdown file,
   embedded by relative path; keep the agent definitions saying so. Open every job file with a summary
   of at most 120 words after any required first line: what changed and why, status,
   remaining gates, next action. Aim for the agent definitions' word budgets
@@ -276,8 +275,8 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - Run the agents in the background and act on each completion notification. Then read the
   agent's file. While an agent runs and nothing else can move, start
   `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash tool's
-  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage, never a
-  second while one runs. For a Paseo worker, add `--agent <agent-id>`, the id
+  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage.
+  For a Paseo worker, add `--agent <agent-id>`, the id
   `agent record` took, so the watch also ends with `status: agent` once that worker
   stops. Then read its file, and resume or redispatch it when the file is missing. Never
   loop on `paseo ls`. `status: files` means every first line is valid and `build.md`'s
@@ -286,8 +285,10 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   background commands, run the watch in the foreground with `--timeout 540` and the Bash
   tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
-  600000 ms. Pass `--hold` to refresh this session's claim first, so a re-run during a
-  long build needs no separate `hold`. Never poll for job files with `until` or `while`
+  600000 ms. While a `watch` or `round-wait` covers the same files, `wait` keeps a shorter
+  `--timeout` going until 240 s pass or that watch ends. Pass `--hold` to
+  refresh this session's claim first, so a re-run during a long build needs no separate
+  `hold`. Never poll for job files with `until` or `while`
   loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
   report, not the end of the run. While an agent or background command
@@ -434,7 +435,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   branch or folder, and never retry cleanup with force. To reset a job's
   `node_modules` or `.context/<name>` folder, run
   `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
-- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It runs the same cleanup on each. A dirty worktree is first saved as a patch under `<home>/backups/<slug>/<id>/` and reset, so it goes without force. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
+- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It first saves a dirty worktree as a patch and resets it. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
 - Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as an `sh run` block and continue other work. [Integrations](references/integrations.md#auto-mode-denials) lists known denials.
 - Never put secrets, tokens, or user data in screenshots, logs, or job files.
 - If an agent fails or writes a malformed file, re-run it once, then set the job
