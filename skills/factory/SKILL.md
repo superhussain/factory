@@ -265,8 +265,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   shows as a stepper. It also accepts `### Step 1. Title` headings. UI jobs and complex
   system jobs also get a `walkthrough.html`, which the
   dashboard runs sandboxed with no network. Other jobs may skip it. When the spec has one, the builder adds
-  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`, and the
-  dashboard shows each one on its own page's tab. Images sit beside their markdown file,
+  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`. Images sit beside their markdown file,
   embedded by relative path; keep the agent definitions saying so. Open every job file with a summary
   of at most 120 words after any required first line: what changed and why, status,
   remaining gates, next action. Aim for the agent definitions' word budgets
@@ -286,8 +285,10 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   background commands, run the watch in the foreground with `--timeout 540` and the Bash
   tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
-  600000 ms. Pass `--hold` to refresh this session's claim first, so a re-run during a
-  long build needs no separate `hold`. Never poll for job files with `until` or `while`
+  600000 ms. While a `watch` or `round-wait` covers the same files, `wait` keeps a shorter
+  `--timeout` going until 240 s pass or that watch ends. Pass `--hold` to
+  refresh this session's claim first, so a re-run during a long build needs no separate
+  `hold`. Never poll for job files with `until` or `while`
   loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
   report, not the end of the run. While an agent or background command
