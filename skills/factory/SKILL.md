@@ -265,8 +265,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   shows as a stepper. It also accepts `### Step 1. Title` headings. UI jobs and complex
   system jobs also get a `walkthrough.html`, which the
   dashboard runs sandboxed with no network. Other jobs may skip it. When the spec has one, the builder adds
-  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`, and the
-  dashboard shows each one on its own page's tab. Images sit beside their markdown file,
+  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`. Images sit beside their markdown file,
   embedded by relative path; keep the agent definitions saying so. Open every job file with a summary
   of at most 120 words after any required first line: what changed and why, status,
   remaining gates, next action. Aim for the agent definitions' word budgets
