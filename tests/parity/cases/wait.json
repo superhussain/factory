@@ -1712,6 +1712,38 @@
       "exit": 4
     },
     {
+      "id": "wait/target-agent-short-id",
+      "argv": ["--home", "{home}", "wait", "--agent", "a1b2c3", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/target-agent-short-id-fits-two",
+      "argv": ["--home", "{home}", "wait", "--agent", "a1b2", "--timeout", "10"],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
       "id": "wait/target-usage-server",
       "argv": ["--home", "{home}", "wait", "--server", "srv_far", "--timeout", "10"],
       "home": "wait",

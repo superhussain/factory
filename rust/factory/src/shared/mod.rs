@@ -264,6 +264,23 @@ mod tests {
         );
     }
 
+    /// A burst of load that slows the first five tries of the large input, as a busy host can.
+    #[test]
+    fn assert_linear_outlasts_a_burst_of_load() {
+        let large_runs = std::cell::Cell::new(0);
+        assert_linear("", "a", "", 80, |text| {
+            let mut ms = text.len() as u64 / 2;
+            if text.len() == 80 {
+                large_runs.set(large_runs.get() + 1);
+                if large_runs.get() <= 5 {
+                    ms *= 8;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(ms));
+        });
+        assert!(large_runs.get() > 5);
+    }
+
     #[cfg(unix)]
     #[test]
     fn path_without_hides_one_tool() {
