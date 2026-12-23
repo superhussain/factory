@@ -115,14 +115,21 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
+/// A merge that runs. A bare gh pr merge --help or -h with nothing after it only prints help, so it does not match.
+/// It still matches after ), }, {, a backtick or an escaped separator, since those can end an xargs argument.
 /// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:(?:^|[;&|(\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|(?:[)}{`]|(?<=\\)[;&|(])[ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 /// A quoted word with no space or separator, which the shell reads as the bare word.
 static AUDIT_QUOTED_WORD: Pattern =
     Pattern::new(r#"'([^\s'";&|()<>`]+)'|"([^\s'";&|()<>`]+)""#, Flags::NONE);
+/// Quotes after a help-only merge that more words follow, as in eval "gh pr merge --help" 7.
+static AUDIT_HELP_THEN_WORDS: Pattern = Pattern::new(
+    r#"(gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*)(?>(?:['"][ \t]*)+)(?!$|[;|\n)]|&(?!>))"#,
+    Flags::NONE,
+);
 static AUDIT_HEREDOC_OPEN: Pattern = Pattern::new(
     r#"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2"#,
     Flags::NONE,
@@ -620,11 +627,13 @@ fn audit_runs_quoted(text: &str) -> Result<bool, String> {
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
+/// Quotes that would hide words after a help-only merge become a space.
 fn audit_quotes_to_lines(text: &str) -> String {
-    AUDIT_QUOTED_WORD
-        .replace_all(&text.replace("\\\"", "\""), |c| {
-            format!("{}{}", group(c, 1), group(c, 2))
-        })
+    let bare = AUDIT_QUOTED_WORD.replace_all(&text.replace("\\\"", "\""), |c| {
+        format!("{}{}", group(c, 1), group(c, 2))
+    });
+    AUDIT_HELP_THEN_WORDS
+        .replace_all(&bare, |c| format!("{} ", group(c, 1)))
         .replace(['\'', '"'], "\n")
 }
 
@@ -3900,6 +3909,69 @@ mod tests {
     }
 
     #[test]
+    fn pr_merge_help_only_is_unflagged() {
+        let none = (Vec::<&str>::new(), "low", None);
+        for command in [
+            "cd /tmp/factory-factory-1017-add-x/scratch; cat > ../docs.py <<'E'\nr(\"\"\"Babysit's `gh pr merge <n>`\"\"\")\nE\npython3 ../docs.py; gh pr merge --help | grep -n -A1 \"match-head\\|auto\"\ncd rust; cargo fmt --check",
+            "gh pr merge --help",
+            "gh pr merge -h",
+            "gh pr merge \"--help\"",
+            "gh pr merge --help 2>&1 | head",
+            "gh pr merge --help && ls",
+            "x=$(gh pr merge --help)",
+            "bash -c 'gh pr merge --help'",
+            "bash -c \"gh pr merge -h\"",
+            "eval 'gh pr merge --help 2>&1 | head'",
+        ] {
+            assert_eq!(bash(command, false, false), none, "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_help_near_misses_stay_high() {
+        for command in [
+            "gh pr merge",
+            "gh pr merge 7 --help",
+            "gh pr merge 7 --body --help",
+            "gh pr merge --help 7",
+            "gh pr merge --help=false 7",
+            "gh pr merge --help --help=false 7",
+            "gh pr merge --help 2>&1 --help=false 7",
+            "gh pr merge --help >f --help=false 7",
+            "gh pr merge --help &>f --help=false 7",
+            "gh pr merge --help `echo --help=false 7`",
+            "gh pr merge --help \"$X\"",
+            "gh pr merge --help \\\n--help=false 7",
+            "gh pr merge\n--help",
+            "gh pr merge --help; gh pr merge 7",
+            "gh pr merge --help\ngh pr merge 7",
+            "echo --help=false 7 | xargs gh pr merge --help",
+            "factory pr-merge --help",
+            "xargs -a <(echo --help=false 7) gh pr merge --help",
+            "xargs -n `nproc` gh pr merge --help",
+            "xargs -n ${N} gh pr merge --help",
+            "bash -c 'gh pr merge --help; gh pr merge 7'",
+            "eval \"gh pr merge --help\" 7",
+            "bash -c 'gh pr merge --help '\"--help=false 7\"",
+            "timeout 60 gh pr merge --help",
+            "nice -n 10 gh pr merge --help",
+            "nohup gh pr merge --help",
+            "echo --help=false 7 | xargs \\\ngh pr merge --help",
+            "xargs -d \\; gh pr merge --help",
+            "xargs -d \\& gh pr merge --help",
+            "xargs -d \\| gh pr merge --help",
+            "xargs -d \\( gh pr merge --help",
+            "xargs -I { gh pr merge --help",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
     fn pr_merge_is_linear() {
         for (prefix, unit, count) in [
             (";", "a=", 50_000),
@@ -3921,6 +3993,7 @@ mod tests {
             ("", "gh -R ", 25_000),
             ("", "gh api pulls/$", 15_000),
             ("", "($a/", 30_000),
+            ("", "\ngh pr merge --help", 10_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
                 let stripped =
@@ -4405,6 +4478,9 @@ mod tests {
             ("", "'env ", 25_000),
             ("", "a='x y' ", 20_000),
             ("", "gh 'a b' ", 15_000),
+            ("gh pr merge -h", "'", 100_000),
+            ("gh pr merge -h'", " ", 100_000),
+            ("", "gh pr merge -h'\n", 10_000),
         ] {
             crate::shared::assert_linear(prefix, unit, "", count, |text| {
                 assert!(AUDIT_PR_MERGE
