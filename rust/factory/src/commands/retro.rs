@@ -4115,7 +4115,8 @@ mod tests {
             if entry.path().is_dir() {
                 copy_dir(&entry.path(), &to.join(entry.file_name()));
             } else {
-                fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+                // Not copy, which keeps the old date on macOS, and rows_in skips old transcripts.
+                fs::write(to.join(entry.file_name()), fs::read(entry.path()).unwrap()).unwrap();
             }
         }
     }

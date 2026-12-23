@@ -285,16 +285,13 @@ mod tests {
         assert!(large_runs.get() > 5);
     }
 
-    /// Each `a` starts a match that runs to the end of the text and fails, so the search is quadratic.
+    /// Sleeps for the square of the text length. Load only lengthens a sleep, and it would have to double every short one to hide the growth.
     #[test]
     #[should_panic(expected = "each the fastest of 10")]
     fn assert_linear_fails_a_quadratic_pattern() {
-        let quadratic = fancy_regex::RegexBuilder::new("(?=a)a*!")
-            .backtrack_limit(usize::MAX)
-            .build()
-            .unwrap();
-        assert_linear("", "a", "", 4_000, |text| {
-            assert!(!quadratic.is_match(text).unwrap());
+        assert_linear("", "a", "", 80, |text| {
+            let len = text.len() as u64;
+            std::thread::sleep(Duration::from_millis(len * len / 10));
         });
     }
 
