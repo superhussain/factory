@@ -118,7 +118,7 @@ pub(crate) fn limit_secret_file_for_test() {
 /// A merge that runs. A bare gh pr merge --help or -h with nothing after it only prints help, so it does not match.
 /// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:(?:^|[;&|({\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|[)}`][ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:(?:^|[;&|(\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|(?:[)}{`]|(?<=\\)[;&|(])[ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 /// A quoted word with no space or separator, which the shell reads as the bare word.
@@ -3952,6 +3952,15 @@ mod tests {
             "bash -c 'gh pr merge --help; gh pr merge 7'",
             "eval \"gh pr merge --help\" 7",
             "bash -c 'gh pr merge --help '\"--help=false 7\"",
+            "timeout 60 gh pr merge --help",
+            "nice -n 10 gh pr merge --help",
+            "nohup gh pr merge --help",
+            "echo --help=false 7 | xargs \\\ngh pr merge --help",
+            "xargs -d \\; gh pr merge --help",
+            "xargs -d \\& gh pr merge --help",
+            "xargs -d \\| gh pr merge --help",
+            "xargs -d \\( gh pr merge --help",
+            "xargs -I { gh pr merge --help",
         ] {
             assert_eq!(
                 bash(command, false, false),
