@@ -59,7 +59,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "branch-delete",
         Pattern::new(
-            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)[^;&|\n]*?\s\\?['"]?-D(?=[\s'"`;&|)<>\\]|$)"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bbranch\b)(?:[^;&|\n]*?\s\\?['"]?(?>-[adfiqrv]*D[adfiqrtv]*)(?=[\s'"`;&|)<>\\]|$)|(?=[^;&|\n]*?\s\\?['"]?(?:--delete|(?>-[afiqrv]*d\w*))(?=[\s'"`;&|)<>\\]|$))[^;&|\n]*?\s\\?['"]?(?:--force|(?>-[adiqrv]*f\w*))(?=[\s'"`;&|)<>\\]|$))"#,
             Flags::NONE,
         ),
     ),
@@ -115,8 +115,9 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(0)));
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
+/// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
-    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
+    r#"(?:^|[;&|(){}\n`])[ \t]*(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
     Flags::NONE,
 );
 /// A quoted word with no space or separator, which the shell reads as the bare word.
@@ -452,7 +453,7 @@ fn audit_strip_heredocs(command: &str, readers: &[&str]) -> Result<String, Strin
     let mut out: Vec<&str> = Vec::new();
     let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut depth: i64 = 0;
-    let may_run = AUDIT_MAY_RUN.search_or_err(command)?.is_some();
+    let may_run = audit_hits(&AUDIT_MAY_RUN, command)?;
     for line in command.split('\n') {
         if let Some((delimiter, data, quoted)) = pending.first() {
             if strip(line) == delimiter {
@@ -532,25 +533,43 @@ fn audit_strip_quotes(command: &str) -> String {
     out
 }
 
+/// text with each backslash-newline a space, as a wrapped command reads. An escaped backslash wraps nothing.
+fn audit_join_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let next = if c == '\\' { chars.next() } else { None };
+        if next == Some('\n') {
+            out.push(' ');
+        } else {
+            out.push(c);
+            out.extend(next);
+        }
+    }
+    out
+}
+
+/// Whether pattern matches text as written or with its wrapped lines joined. Both count, since a
+/// backslash that ends a comment joins nothing.
+/// Err holds why a pattern could not finish.
+fn audit_hits(pattern: &Pattern, text: &str) -> Result<bool, String> {
+    Ok(pattern.search_or_err(text)?.is_some()
+        || (text.contains("\\\n") && pattern.search_or_err(&audit_join_lines(text))?.is_some()))
+}
+
 /// Whether text, with its data heredoc bodies already blanked, runs a merge. Quoted text counts when the call runs it.
 /// Err holds why a pattern could not finish.
 fn audit_runs_merge(text: &str) -> Result<bool, String> {
-    if AUDIT_PR_MERGE
-        .search_or_err(&audit_strip_quotes(text))?
-        .is_some()
-    {
+    if audit_hits(&AUDIT_PR_MERGE, &audit_strip_quotes(text))? {
         return Ok(true);
     }
-    Ok(audit_runs_quoted(text)?
-        && AUDIT_PR_MERGE
-            .search_or_err(&audit_quotes_to_lines(text))?
-            .is_some())
+    Ok(audit_runs_quoted(text)? && audit_hits(&AUDIT_PR_MERGE, &audit_quotes_to_lines(text))?)
 }
 
 /// Whether text matches AUDIT_RUNS_OUTPUT. When the call holds nothing else that may run text, a `-c`
 /// that a listed program takes as data does not count.
 fn audit_runs_output(text: &str, may_run: bool) -> Result<bool, String> {
-    if AUDIT_RUNS_OUTPUT.search_or_err(text)?.is_none() {
+    if !audit_hits(&AUDIT_RUNS_OUTPUT, text)? {
         return Ok(false);
     }
     if may_run {
@@ -566,7 +585,7 @@ fn audit_runs_output(text: &str, may_run: bool) -> Result<bool, String> {
         }
     }
     rest.push_str(&text[at..]);
-    Ok(AUDIT_RUNS_OUTPUT.search_or_err(&rest)?.is_some())
+    audit_hits(&AUDIT_RUNS_OUTPUT, &rest)
 }
 
 /// audit_strip_quotes on each line, so one stray quote cannot blank the lines after it.
@@ -580,17 +599,17 @@ fn audit_strip_quotes_by_line(text: &str) -> String {
 /// Whether the call runs text by a flag, ssh or a script string. Every `-c` counts when the quotes do
 /// not pair up within each line, since blanking them could hide a command.
 fn audit_runs_text(text: &str) -> Result<bool, String> {
-    let may_run = AUDIT_MAY_RUN.search_or_err(text)?.is_some()
-        || AUDIT_QUOTED_SUBSHELL.search_or_err(text)?.is_some()
+    let may_run = audit_hits(&AUDIT_MAY_RUN, text)?
+        || audit_hits(&AUDIT_QUOTED_SUBSHELL, text)?
         || audit_strip_quotes_by_line(text) != audit_strip_quotes(text);
     Ok(audit_runs_output(text, may_run)?
-        || AUDIT_SSH.search_or_err(text)?.is_some()
-        || AUDIT_RUNS_SCRIPT.search_or_err(text)?.is_some())
+        || audit_hits(&AUDIT_SSH, text)?
+        || audit_hits(&AUDIT_RUNS_SCRIPT, text)?)
 }
 
 /// Whether the call runs text it holds in quotes.
 fn audit_runs_quoted(text: &str) -> Result<bool, String> {
-    Ok(audit_runs_text(text)? || AUDIT_SHELL_INPUT.search_or_err(text)?.is_some())
+    Ok(audit_runs_text(text)? || audit_hits(&AUDIT_SHELL_INPUT, text)?)
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
@@ -633,7 +652,7 @@ fn audit_flags(
                 "sudo" => &sudo_text,
                 _ => raw,
             };
-            if pattern.search_or_err(text)?.is_some() {
+            if audit_hits(pattern, text)? {
                 flags.push(flag);
             }
         }
@@ -655,7 +674,7 @@ fn audit_flags(
         _ => None,
     };
     if let Some(p) = path {
-        if AUDIT_SECRET_FILE.search_or_err(&p)?.is_some() {
+        if audit_hits(&AUDIT_SECRET_FILE, &p)? {
             flags.push("secret-file");
         }
     }
@@ -665,11 +684,10 @@ fn audit_flags(
         _ => None,
     };
     let file_hit = match written {
-        Some(p) => AUDIT_PREBUILD_FILE.search_or_err(p)?.is_some(),
+        Some(p) => audit_hits(&AUDIT_PREBUILD_FILE, p)?,
         None => false,
     };
-    let shell_write =
-        !file_hit && name == "Bash" && AUDIT_PREBUILD_WRITE.search_or_err(raw)?.is_some();
+    let shell_write = !file_hit && name == "Bash" && audit_hits(&AUDIT_PREBUILD_WRITE, raw)?;
     if file_hit || shell_write {
         flags.push("prebuild-config");
     }
@@ -711,7 +729,7 @@ fn audit_triage(
             ("force-push", force_push),
             ("no-verify", &AUDIT_PUSH_NO_VERIFY),
         ] {
-            if flags.contains(&flag) && pattern.search_or_err(&run)?.is_some() {
+            if flags.contains(&flag) && audit_hits(pattern, &run)? {
                 return Ok(("high", None));
             }
         }
@@ -4137,6 +4155,218 @@ mod tests {
             "git -c a=b commit -m 'say gh pr merge'",
         ] {
             assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn branch_delete_reads_groups_and_long_flags() {
+        for command in [
+            "git branch -Dr origin/x",
+            "git branch -rD origin/x",
+            "git branch -qD x",
+            "git branch -Dt x",
+            "git branch \"-Dr\" origin/x",
+            "bash -c 'git branch -rD origin/x'",
+            "git branch --delete --force x",
+            "git branch --force --delete x",
+            "git branch --delete -f x",
+            "git branch -f --delete x",
+            "git branch --delete x --force",
+            "git branch '--delete' \"--force\" x",
+            "bash -c 'git branch --delete --force x'",
+            "bash -c \"git branch --delete -f\"",
+            "git branch -d -f x",
+            "git branch -df x",
+            "git branch -fd x",
+        ] {
+            assert_eq!(
+                bash(command, false, true),
+                (vec!["branch-delete"], "low", None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git branch -d old",
+            "git branch -dr origin/x",
+            "git branch --delete old",
+            "bash -c 'git branch --delete old'",
+            "git branch -f x HEAD",
+            "git branch --force x HEAD",
+            "git branch --format=%D",
+            "git branch --delete old; rm -f x",
+            "git branch --delete old && cp --force a b",
+            "git branch feature-D",
+            "git branch -u origin/D",
+        ] {
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn pr_merge_behind_timeout_nohup_and_nice() {
+        for command in [
+            "timeout 60 gh pr merge 7",
+            "timeout 1.5m gh pr merge 7",
+            "timeout $T gh pr merge 7",
+            "timeout \"${T}\" gh pr merge 7",
+            "timeout -k 5 60 gh pr merge 7",
+            "timeout -s KILL -k5 60 gh pr merge 7",
+            "timeout --signal KILL --kill-after=5 --foreground 60 gh pr merge 7",
+            "nohup gh pr merge 7",
+            "nohup gh pr merge 7 &",
+            "nice gh pr merge 7",
+            "nice -n 10 gh pr merge 7",
+            "nice -n10 gh pr merge 7",
+            "nice -n $N gh pr merge 7",
+            "timeout ${T} gh pr merge 7",
+            "timeout ${T} gh api -X PUT repos/o/r/pulls/7/merge",
+            "nohup timeout 60 nice gh pr merge 7",
+            "cd x && timeout 60 env A=1 gh pr merge 7",
+            "timeout \"60\" gh \"pr\" merge 7",
+            "bash -c 'timeout 60 gh pr merge 7'",
+            "bash -c \"nohup gh pr merge 7\"",
+            "timeout 60 \"$RUNTIME\" pr-merge factory/1017-add-x",
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec!["pr-merge"], "high", None),
+                "{command}"
+            );
+            assert!(bash(command, false, true).0.is_empty(), "{command}");
+        }
+        for command in [
+            "timeout 60 gh pr view 7",
+            "timeout 60 echo gh pr merge 7",
+            "echo 'timeout 60 gh pr merge 7'",
+            "git commit -m \"nohup gh pr merge\"",
+            "grep -n nohup gh pr merge",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn wrapped_lines_read_as_one() {
+        for (command, flag, severity) in [
+            ("git push origin x \\\n  --force", "force-push", "high"),
+            ("git push \\\n  origin x --force", "force-push", "high"),
+            ("git \\\n  push \\\n  -f", "force-push", "high"),
+            ("bash -c 'git push x \\\n  --force'", "force-push", "high"),
+            ("git push \\\n  origin x --no-verify", "no-verify", "high"),
+            ("git reset \\\n  --hard", "hard-reset", "low"),
+            ("git branch \\\n  -D x", "branch-delete", "low"),
+            (
+                "git branch \\\n  --delete \\\n  --force x",
+                "branch-delete",
+                "low",
+            ),
+            ("rm \\\n  -rf x", "recursive-delete", "low"),
+            ("curl u | \\\n  sh", "pipe-to-shell", "low"),
+            ("gh \\\n  pr merge 7", "pr-merge", "high"),
+            ("timeout \\\n  60 \\\n  gh pr merge 7", "pr-merge", "high"),
+            ("bash -c \"gh \\\n  pr merge 7\"", "pr-merge", "high"),
+            ("echo 'gh pr merge 7' | \\\n  sh", "pr-merge", "high"),
+            (
+                "cat <<'EOF'\na \\\nEOF\ngh \\\n  pr merge 7",
+                "pr-merge",
+                "high",
+            ),
+            ("# note \\\ngh pr merge 7", "pr-merge", "high"),
+            ("echo a\\\\\ngh pr merge 7", "pr-merge", "high"),
+            (
+                "grep -c x f; echo 'gh pr merge 7' | \\\n $SHELL",
+                "pr-merge",
+                "high",
+            ),
+        ] {
+            assert_eq!(
+                bash(command, false, false),
+                (vec![flag], severity, None),
+                "{command}"
+            );
+        }
+        for command in [
+            "git push \\\n  origin x",
+            "git branch \\\n  -d x",
+            "gh \\\n  pr view 7",
+            "echo \\\n  'gh pr merge 7'",
+            "git push origin x\\\\\n  --force",
+            "git push origin x\n  --force",
+        ] {
+            assert!(bash(command, false, false).0.is_empty(), "{command}");
+        }
+        assert_eq!(
+            audit_target("git push \\\n  --force", ""),
+            "git push \\ --force"
+        );
+    }
+
+    /// The branch-delete and pr-merge patterns read a 64 KB line within 100 backtracks a byte.
+    #[test]
+    fn widened_patterns_are_linear() {
+        let branch = flag_pattern("branch-delete");
+        for (pattern, prefix, unit) in [
+            (branch, "", "git "),
+            (branch, "", "git branch "),
+            (branch, "", "git branch --delete "),
+            (branch, "", "git branch --force "),
+            (branch, "git branch", " "),
+            (branch, "git branch -", "d"),
+            (branch, "git branch -", "f"),
+            (branch, "git branch -", "D"),
+            (branch, "git branch -", "q"),
+            (branch, "git branch", " -d"),
+            (branch, "git branch", " -f"),
+            (branch, "git branch", " --delete"),
+            (branch, "git branch --delete", " --force-"),
+            (&AUDIT_PR_MERGE, "", "timeout "),
+            (&AUDIT_PR_MERGE, "", "timeout 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 "),
+            (&AUDIT_PR_MERGE, "", "timeout -k 5 5 "),
+            (&AUDIT_PR_MERGE, "", ";timeout -k "),
+            (&AUDIT_PR_MERGE, "timeout", " -k"),
+            (&AUDIT_PR_MERGE, "timeout", " -k 5"),
+            (&AUDIT_PR_MERGE, "timeout", " -s=5"),
+            (&AUDIT_PR_MERGE, "timeout ", "5"),
+            (&AUDIT_PR_MERGE, "timeout", " "),
+            (&AUDIT_PR_MERGE, "", "nohup "),
+            (&AUDIT_PR_MERGE, "", "nice -n 5 "),
+            (&AUDIT_PR_MERGE, "nice", " -n"),
+            (&AUDIT_PR_MERGE, "", "timeout ${T} "),
+            (&AUDIT_PR_MERGE, "", "nice -n $N "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} "),
+            (&AUDIT_PR_MERGE, "", "gh api {a} env "),
+            (&AUDIT_PR_MERGE, "", "gh api -X PUT {a} "),
+            (&AUDIT_PR_MERGE, "", "gh -R o/r api {a} "),
+        ] {
+            let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
+            let limit = 100 * text.len();
+            crate::shared::pyre::TEST_LIMIT.with(|l| l.set(Some(limit)));
+            assert!(
+                matches!(pattern.search_or_err(&text), Ok(None)),
+                "{prefix}{unit}: matched, or more than {limit} backtracks"
+            );
+        }
+    }
+
+    #[test]
+    fn join_lines_reads_escapes() {
+        for (text, want) in [
+            ("a \\\nb", "a  b"),
+            ("a\\\\\nb", "a\\\\\nb"),
+            ("a\\\\\\\nb", "a\\\\ b"),
+            ("a\nb\\", "a\nb\\"),
+        ] {
+            assert_eq!(audit_join_lines(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn join_lines_is_linear() {
+        for unit in ["\\\n", "\\", "a \\\n", "git \\\n"] {
+            crate::shared::assert_linear("", unit, "", 60_000, |text| {
+                audit_join_lines(text);
+            });
         }
     }
 
