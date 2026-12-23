@@ -45,7 +45,7 @@ static AUDIT_FLAGS: [(&str, Pattern); 8] = [
     (
         "force-push",
         Pattern::new(
-            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?\s\\?['"]?(?:(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|\+[^\s;&|)<>%])"#,
+            r#"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?(?:(?:[ \t]|\\\n)\\?['"]?(?:--force(?:-with-lease)?|-[46dnquv]*f\w*)(?=[\s='"`;&|)<>\\]|$)|[ \t]\\?['"]?\+[^\s;&|)<>%])"#,
             Flags::NONE,
         ),
     ),
@@ -4061,6 +4061,8 @@ mod tests {
             "git push -uf origin x",
             "bash -c 'git push -fu origin x'",
             "git push origin +x",
+            "git push origin\t+x",
+            "git push \\\n--force origin x",
             "git push origin '+x'",
             "git push origin \"+$b\"",
             "bash -c 'git push origin +x'",
@@ -4089,6 +4091,9 @@ mod tests {
             );
         }
         for command in [
+            "git apply <<'EOF'\n git push origin x\n+echo done\nEOF",
+            "git apply <<'EOF'\n git push origin x\n-fi\nEOF",
+            "git apply <<'EOF'\n git push origin x\n-foo bar\nEOF",
             "git push --force-if-includes",
             "git push --follow-tags",
             "git push -u origin x",
