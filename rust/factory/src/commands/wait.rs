@@ -66,7 +66,7 @@ fn bad_server(usage: &str) -> Exit {
 
 /// The stderr line for an agent that this host's Paseo does not list.
 fn missing_hint(id: &str) -> String {
-    format!("{id} is not on this host's Paseo. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
+    format!("This host's Paseo lists no agent with the full id {id}. If it runs on another host, add --server <server-id>. paseo host ls lists the ids.")
 }
 
 /// Each reviewer of round n whose newest agents row is a Paseo worker on server, mapped to its agent id.
