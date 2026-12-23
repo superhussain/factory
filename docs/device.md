@@ -410,7 +410,7 @@ A short-flag group that holds `f`, such as `-fu`, counts as a force push. So doe
 
 `force-push` and `branch-delete` also match quoted text that nothing runs, so `echo 'git push --force'` flags. That row is `low`.
 
-A command wrapped with a trailing backslash flags as if it sat on one line. The printed target keeps the backslash and shows the line break as a space, as in `gh \ pr merge 7`. A word that the backslash splits in the middle does not flag. A data `-c` that a wrap separates from its program still counts, so that call may flag when its one-line form does not.
+A command wrapped with a trailing backslash flags as if it sat on one line. The printed target keeps the backslash and shows the line break as a space, as in `gh \ pr merge 7`. A word that the backslash splits in the middle does not flag. A data `-c` still counts when a wrap comes before it in the same command, even right before the program, as in `| \ head -c 100`. A wrap before the subcommand of a `git -c key=value` call does the same. Such a call may flag when its one-line form does not.
 
 A `gh pr merge` in the main session carries no flag, since the orchestrator merges approved PRs there. `pr-merge` flags only a merge that runs:
 
