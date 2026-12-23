@@ -489,3 +489,37 @@ test("the Paseo fixture answers a hello and a workspace request", async () => {
   ws.close();
   await paseo.close();
 });
+
+test("the Paseo fixture routes to a connected host", async () => {
+  const paseo = await paseoFixture({ hosts: { srv_far: { id: "agent-1", status: "idle" } } });
+  const ws = new WebSocket(`ws://${paseo.listen}/ws`);
+  const answer = (frame) =>
+    new Promise((done, fail) => {
+      ws.onmessage = (event) => done(JSON.parse(event.data).message);
+      ws.onerror = fail;
+      ws.send(JSON.stringify(frame));
+    });
+  await new Promise((done, fail) => {
+    ws.onopen = done;
+    ws.onerror = fail;
+  });
+  const session = (message) => ({ type: "session", message });
+  const hello = { type: "hello", clientId: "sample", clientType: "cli", protocolVersion: 1 };
+  const open = (serverId) =>
+    answer(session({ type: "hosts.route.open.request", requestId: "route", serverId }));
+  const frame = async (inner) => {
+    const data = JSON.stringify(inner);
+    const sent = { type: "hosts.route.frame.request", routeId: "route-1", binary: false, data };
+    return JSON.parse((await answer(session(sent))).payload.data).message;
+  };
+  await answer(hello);
+  assert.equal((await open("srv_far")).payload.routeId, "route-1");
+  const fetch = session({ type: "fetch_agent_request", requestId: "agent", agentId: "agent-1" });
+  assert.equal((await frame(hello)).payload.status, "server_info");
+  assert.equal((await frame(fetch)).payload.agent, null);
+  await frame({ ...hello, capabilities: { all_providers: true, projectless_workspaces: true } });
+  assert.equal((await frame(fetch)).payload.agent.status, "idle");
+  assert.equal((await open("srv_nope")).payload.code, "host_unknown");
+  ws.close();
+  await paseo.close();
+});

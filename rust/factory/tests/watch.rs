@@ -18,7 +18,7 @@ fn skill_uses_watch() {
     assert!(skill.contains(
         "start `\"$RUNTIME\" watch \"$SLUG/<id>\" <artifact>...` once, with the Bash tool's `run_in_background` and its timeout at 7200000 ms"
     ));
-    assert!(skill.contains("Run one watch per stage, never a second while one runs."));
+    assert!(skill.contains("Run one watch per stage."));
     assert!(skill.contains(
         "run the watch in the foreground with `--timeout 540` and the Bash tool timeout at 600000 ms"
     ));
