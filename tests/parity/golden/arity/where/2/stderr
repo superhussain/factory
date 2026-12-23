@@ -76,7 +76,9 @@ usage:
                                             print each finished job file's first line, checking once a
                                             second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
-                                            hold first to refresh this session's claim
+                                            hold first to refresh this session's claim; while a watch
+                                            or round-wait covers the same files, a shorter S lasts
+                                            until 240 seconds pass or that watch ends
   factory wait <project-slug>/<job-id> --until <command> [--timeout S]
                                             run <command> with sh -c in this folder every 30 seconds
                                             until it exits 0 or S seconds pass (default 7080, max

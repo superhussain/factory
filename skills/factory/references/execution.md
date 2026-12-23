@@ -271,6 +271,9 @@ agent failed, 3 a timeout, 4 a missing check or agent, and 5 no usable reply.
 The `tail -n 3` rule in `SKILL.md` does not apply to `wait --pr` and `wait --commit`. Read
 their whole output, which has one line per check that did not pass.
 
+`wait --agent` and `watch --agent` take a full id or the short one `paseo ls` shows. An id
+that fits several agents on this host exits 2 and lists them. Pass one full id then.
+
 For an agent on another connected Paseo host, add `--server <server-id>` to `wait --agent` or
 `watch --agent`. `paseo host ls` lists the ids under SERVER. Without it, both look only at
 this host, so `agent=missing` does not mean the agent stopped. Before you redispatch, check
