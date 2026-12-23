@@ -1,0 +1,10 @@
+job 1025-data-dash-c on example-host: 8 calls in 1 session, 3 flagged
+time                 session  agent            tool  flags             target
+2026-11-10 14:00:01  s1       main             Bash  -                 git status
+2026-11-10 14:00:02  s1       factory-builder  Bash  -                 grep -c 'gh pr merge' file
+2026-11-10 14:00:03  s1       factory-builder  Bash  -                 rg 'gh pr merge' . | head -c 100
+2026-11-10 14:00:04  s1       factory-builder  Bash  -                 git -c a=b commit -m 'gh pr merge docs'
+2026-11-10 14:00:05  s1       factory-builder  Bash  -                 grep -c 'rm -rf x' file
+2026-11-10 14:00:06  s1       factory-builder  Bash  pr-merge          bash -c 'gh pr merge 7'
+2026-11-10 14:00:07  s1       factory-builder  Bash  recursive-delete  env A=1 /bin/sh -c 'rm -rf x'
+2026-11-10 14:00:08  s1       factory-builder  Bash  pr-merge          mytool -c 'gh pr merge 7'
