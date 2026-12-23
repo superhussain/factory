@@ -643,19 +643,19 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let (delete_text, sudo_text) = if audit_runs_quoted(s)? {
-            (s.replace(['\'', '"'], " "), s.replace(['\'', '"'], "\n"))
-        } else {
-            let blanked = audit_strip_quotes_by_line(s);
-            (blanked.clone(), blanked)
-        };
+        let runs_quoted = audit_runs_quoted(s)?;
+        let blanked = audit_strip_quotes_by_line(s);
         for (flag, pattern) in &AUDIT_FLAGS {
-            let text = match *flag {
-                "recursive-delete" => &delete_text,
-                "sudo" => &sudo_text,
-                _ => raw,
+            let (text, quote) = match *flag {
+                "recursive-delete" => (blanked.as_str(), Some(" ")),
+                "sudo" => (blanked.as_str(), Some("\n")),
+                _ => (raw, None),
             };
-            if audit_hits(pattern, text)? {
+            let mut hit = audit_hits(pattern, text)?;
+            if let (false, true, Some(quote)) = (hit, runs_quoted, quote) {
+                hit = audit_hits(pattern, &s.replace(['\'', '"'], quote))?;
+            }
+            if hit {
                 flags.push(flag);
             }
         }
@@ -700,8 +700,7 @@ fn audit_flags(
     Ok(flags)
 }
 
-/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
-/// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
+/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes made spaces when the call runs its quoted text, else quoted text blanked.
 fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
     if audit_runs_quoted(&s)? {
@@ -4602,6 +4601,18 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// A quote inside a word joins in the shell, so the flag stays when the call also runs quoted text.
+    #[test]
+    fn quote_inside_a_word_flags_beside_quoted_text_that_runs() {
+        for (call, flag) in [
+            ("rm -\"rf\" x | sh", "recursive-delete"),
+            ("rm -\"rf\" x; env -S 'ls'", "recursive-delete"),
+            ("s\"udo\" ls; env -S 'ls'", "sudo"),
+        ] {
+            assert_eq!(bash(call, false, false).0, [flag], "{call}");
+        }
     }
 
     /// The same programs without the option, program text or variable that runs a quoted command.
