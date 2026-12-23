@@ -4606,6 +4606,11 @@ let inboxError = '';
 let inboxFocusRow = -1;
 // The row href an arrow step opened, so the next render focuses that row's link.
 let inboxStepHref = '';
+// A press on a list control is down, so renderInboxPage leaves the rows alone until it ends.
+let inboxPressed = false;
+let inboxPressTimer = 0;
+// How long the rows wait for the click after a release. Touch sends it in a later task.
+const INBOX_CLICK_MS = 1000;
 // The one inbox row whose form is open: { kind, id, el, f, answersFile, saving }, or null. kind is
 // 'needs' for a needs.md form and 'snooze' for the Snooze form.
 let inboxAnswer = null;
@@ -4857,7 +4862,7 @@ function renderInboxPage() {
       '<div class="inbox-actions">' + actions + '</div>' +
       (j && inboxAnswer?.id === j.id ? '<div id="inbox-answer"></div>' : '') + '</li>';
   }).join('');
-  if (html === inboxHtml) return;
+  if (html === inboxHtml || inboxPressed) return;
   // Replacing the rows drops focus, so keep it on the same row, or on the heading when none are left.
   const list = $('inbox-list');
   const active = document.activeElement;
@@ -5080,32 +5085,55 @@ async function inboxFlagAck(key, button) {
   if (failed) refreshAuditFlags();
 }
 
+// Removing a pressed control drops its click, so the rows wait for the click, or for a release with none.
+function startInboxPress(e) {
+  if (e.type === 'keydown' ? e.key !== ' ' : e.button !== 0) return;
+  if (!e.target.closest('button, a, summary')) return;
+  clearTimeout(inboxPressTimer);
+  inboxPressed = true;
+}
+function endInboxPress(ms) {
+  if (!inboxPressed) return;
+  clearTimeout(inboxPressTimer);
+  inboxPressTimer = setTimeout(() => {
+    inboxPressed = false;
+    // A click opens a note before its toggle event comes, and a redraw in between would drop that event.
+    for (const el of $('inbox-list').querySelectorAll('details')) keepInboxDetails(el);
+    renderInboxPage();
+  }, ms);
+}
+for (const type of ['pointerdown', 'keydown']) $('inbox-list').addEventListener(type, startInboxPress);
+for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'keyup']) window.addEventListener(type, () => endInboxPress(INBOX_CLICK_MS), true);
+// Runs before the click handlers, so their own draws are not held.
+window.addEventListener('click', () => { endInboxPress(0); inboxPressed = false; }, true);
 $('inbox-list').addEventListener('click', (e) => {
   const answer = e.target.closest('[data-inbox-answer]');
   if (answer) {
     const id = answer.dataset.inboxAnswer;
+    // A held row can outlast its job.
+    const j = jobs.find((x) => x.id === id);
     if (inboxAnswer?.id === id) {
       inboxAnswer = null;
       renderInboxPage();
-    } else {
+    } else if (j) {
       const el = document.createElement('div');
       el.id = 'inbox-answer';
       el.className = 'inbox-answer muted';
       el.textContent = 'Loading the questions\u2026';
       inboxAnswer = { kind: 'needs', id, el, f: null, answersFile: null, saving: false };
       renderInboxPage();
-      openInboxAnswer(jobs.find((x) => x.id === id));
+      openInboxAnswer(j);
     }
   }
   const snooze = e.target.closest('[data-inbox-snooze]');
   if (snooze) {
     const id = snooze.dataset.inboxSnooze;
+    const j = jobs.find((x) => x.id === id);
     if (inboxAnswer?.id === id) {
       inboxAnswer = null;
       renderInboxPage();
       $('inbox-list').querySelector('[data-inbox-snooze="' + CSS.escape(id) + '"]')?.focus();
-    } else {
-      const j = jobs.find((x) => x.id === id);
+    } else if (j) {
       const el = document.createElement('div');
       el.id = 'inbox-answer';
       el.className = 'inbox-answer';
@@ -5125,7 +5153,11 @@ $('inbox-list').addEventListener('click', (e) => {
     if (!approve.disabled) inboxFocusRow = -1;
   }
   const rework = e.target.closest('[data-inbox-rework]');
-  if (rework) openReworkDialog({ id: rework.dataset.inboxRework, opener: () => rework });
+  if (rework) {
+    const id = rework.dataset.inboxRework;
+    // A redraw can replace the button while the dialog is open, so find it again on close.
+    openReworkDialog({ id, opener: () => $('inbox-list').querySelector('[data-inbox-rework="' + CSS.escape(id) + '"]') });
+  }
   const approveAsIs = e.target.closest('[data-inbox-approve-as-is]');
   if (approveAsIs) {
     approveAsIsAction({ id: approveAsIs.dataset.inboxApproveAsIs, button: approveAsIs, report: inboxReport, live: () => inboxShown() });
@@ -5182,25 +5214,27 @@ $('inbox-list').addEventListener('input', inboxNeedsInput);
 $('inbox-list').addEventListener('change', inboxNeedsInput);
 $('inbox-list').addEventListener('input', inboxSnoozeInput);
 $('inbox-list').addEventListener('change', inboxSnoozeInput);
-// toggle does not bubble, so listen in the capture phase.
-$('inbox-list').addEventListener('toggle', (e) => {
-  if (e.target.matches('.inbox-why-full')) {
-    if (e.target.open) whyOpen.add(e.target.dataset.key);
-    else whyOpen.delete(e.target.dataset.key);
+function keepInboxDetails(el) {
+  if (el.matches('.inbox-why-full')) {
+    if (el.open) whyOpen.add(el.dataset.key);
+    else whyOpen.delete(el.dataset.key);
   }
-  if (!e.target.matches('.inbox-proposal-note')) return;
-  if (e.target.open) proposalOpen.add(e.target.dataset.id);
-  else proposalOpen.delete(e.target.dataset.id);
-}, true);
+  if (!el.matches('.inbox-proposal-note')) return;
+  if (!el.open) proposalOpen.delete(el.dataset.id);
+  // A held row can show a proposal that has left the list.
+  else if (proposals.some((p) => p.id === el.dataset.id)) proposalOpen.add(el.dataset.id);
+}
+// toggle does not bubble, so listen in the capture phase.
+$('inbox-list').addEventListener('toggle', (e) => keepInboxDetails(e.target), true);
 $('inbox-list').addEventListener('submit', (e) => {
   if (e.target.matches('.inbox-snooze')) {
     e.preventDefault();
-    submitInboxSnooze();
+    if (inboxAnswer) submitInboxSnooze();
     return;
   }
   if (!e.target.matches('.inbox-needs')) return;
   e.preventDefault();
-  submitInboxAnswer();
+  if (inboxAnswer) submitInboxAnswer();
 });
 $('inbox-back').addEventListener('click', e => { e.preventDefault(); leaveSettings(); });
 // Notifications, newest first: board jobs waiting on you, with an open PR or merged, plus the
