@@ -460,7 +460,7 @@ fn agent_wait_run(
                     _ => ("agent", 0),
                 };
                 if event == "missing" && server.is_none() {
-                    eprintln!("{}", missing_hint(id));
+                    eprintln!("{}", missing_hint(&full));
                 }
                 return Ok((status_line(event, id, &[("agent", &status)]), code));
             }
@@ -859,10 +859,8 @@ fn watch_run(
                 out["agent"]["status"].as_str().unwrap_or("unknown"),
             ));
         }
-        if let Some(id) = agent {
-            if event == "agent" && agent_status == "missing" && server.is_none() {
-                eprintln!("{}", missing_hint(id));
-            }
+        if agent.is_some() && event == "agent" && agent_status == "missing" && server.is_none() {
+            eprintln!("{}", missing_hint(&full));
         }
         let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
         return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
@@ -2533,6 +2531,23 @@ mod tests {
         assert_eq!(
             out.unwrap(),
             ("status: missing a1b2c3 agent=missing\n".to_string(), 4)
+        );
+    }
+
+    /// Runs the two first_match tests alone in a child process and reads the hints they print to stderr.
+    #[test]
+    fn missing_hint_names_the_agent_first_matched() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "--test-threads=1"])
+            .args(["agent_wait", "watch_agent"].map(|command| {
+                format!("commands::wait::tests::{command}_stays_on_the_first_match")
+            }))
+            .output()
+            .unwrap();
+        let hint = missing_hint("a1b2c3d4");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            format!("{hint}\n{hint}\n")
         );
     }
 
