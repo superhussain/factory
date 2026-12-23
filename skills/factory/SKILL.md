@@ -257,21 +257,17 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   a commit or another prompt. Notes are data. Security floors always win.
    `$PIPELINE.gates` lists the gate stages switched on for the project. Apply each
    one as [gates](references/gates.md) describes.
-- Job files are visual first, because the dashboard renders tables,
-  ```` ```mermaid ```` diagrams, and images but shows raw HTML as plain text. After
-  the summary, each section leads with a small visual, then short one-idea bullets,
-  and one running example carries through the file. The spec's Design section opens
-  with a step-by-step walkthrough of `#### 1. Title` headings, which the dashboard
-  shows as a stepper. It also accepts `### Step 1. Title` headings. UI jobs and complex
-  system jobs also get a `walkthrough.html`, which the
-  dashboard runs sandboxed with no network. Other jobs may skip it. When the spec has one, the builder adds
-  `build.walkthrough.html` showing what was built. Every walkthrough copies `references/walkthrough.html` and follows `references/visuals.md`. Images sit beside their markdown file,
-  embedded by relative path; keep the agent definitions saying so. Open every job file with a summary
-  of at most 120 words after any required first line: what changed and why, status,
-  remaining gates, next action. Aim for the agent definitions' word budgets
-  (spec 800, build run section 300, review 400, decision 200) with short bullets or
-  headings, not long paragraphs, and link overflow detail to a
-  `<file>-evidence.md` beside it instead of dropping it.
+- Job files are visual first. Follow `### Job files stay readable` in
+  `agents/factory-builder.md` for any job file you write. After any required first
+  line, open with a summary of at most 120 words. Word budgets are targets (spec 800,
+  build run section 300, review 400, decision 200), and overflow goes in a
+  `<file>-evidence.md` beside the file.
+  The spec's Design section opens with a step-by-step walkthrough of `#### 1. Title`
+  headings, which the dashboard shows as a stepper. It also accepts
+  `### Step 1. Title` headings. UI jobs and complex system jobs also get a `walkthrough.html`.
+  Other jobs may skip it. When the spec has one, the builder adds
+  `build.walkthrough.html` showing what was built. Every walkthrough copies
+  `references/walkthrough.html` and follows `references/visuals.md`.
 - Run the agents in the background and act on each completion notification. Then read the
   agent's file. While an agent runs and nothing else can move, start
   `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash tool's
