@@ -1,0 +1,10 @@
+job 1026-run-quoted on example-host: 8 calls in 1 session, 6 flagged
+time                 session  agent            tool  flags                  target
+2026-11-10 14:00:01  s1       main             Bash  -                      git status
+2026-11-10 14:00:02  s1       factory-builder  Bash  -                      awk '{print $1}' notes.txt; echo 'rm -rf x'
+2026-11-10 14:00:03  s1       factory-builder  Bash  pr-merge               echo 'gh pr merge 7' | env $SHELL; grep -c x f
+2026-11-10 14:00:04  s1       factory-builder  Bash  pr-merge               echo 'gh pr merge 7' | $SHELL
+2026-11-10 14:00:05  s1       factory-builder  Bash  recursive-delete       env -S 'rm -rf x'
+2026-11-10 14:00:06  s1       factory-builder  Bash  recursive-delete,sudo  sudo -s 'rm -rf x'
+2026-11-10 14:00:07  s1       factory-builder  Bash  recursive-delete       osascript -e 'do shell script "rm -rf x"'
+2026-11-10 14:00:08  s1       factory-builder  Bash  recursive-delete       awk 'BEGIN{system("rm -rf x")}'
