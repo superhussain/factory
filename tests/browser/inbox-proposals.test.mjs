@@ -88,9 +88,9 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
     ]);
     await seedBacklog(origin, BACKLOG);
 
+    const postsOf = new WeakMap();
     // answers maps "approve" and "deny" to [status, body]; list is the GET answer or a status.
     // flagsReady holds the red flags answer, so a test picks when its late redraw comes.
-    const postsOf = new WeakMap();
     const openPage = async ({
       list = [PROPOSAL, PROJECT_PROPOSAL],
       answers = {},
@@ -258,7 +258,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
       await clickRow(page, PROPOSAL.summary, "summary");
       await page.waitForFunction(() => proposalOpen.size === 1, wait);
-      // The red flags answer redraws the list with the note open, which removes the first row element.
+      // The red flags answer redraws the list with the note open, which detaches the row found above.
       flags.resolve();
       await page.waitForFunction((el) => !el.isConnected, wait, row);
       await clickRow(page, PROJECT_PROPOSAL.summary, "[data-inbox-proposal=deny]");
@@ -333,10 +333,22 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
       const { page, errors, decided, state } = await openPage({
         answers: { approve: [200, { scope: "global", version: 11, saved: true }] },
       });
-      const row = await proposalRow(page, PROPOSAL.summary);
-      await row.$eval("summary", (s) => s.focus());
+      await page.waitForFunction(
+        (t) => {
+          const summary = [...document.querySelectorAll("#inbox-list .inbox-item")]
+            .find((el) => el.querySelector(".inbox-title").textContent === t)
+            ?.querySelector("summary");
+          summary?.focus();
+          return Boolean(summary);
+        },
+        wait,
+        PROPOSAL.summary,
+      );
       await page.keyboard.press("Space");
-      assert.equal(await row.$eval("details", (d) => d.open), true);
+      assert.equal(
+        await (await proposalRow(page, PROPOSAL.summary)).$eval("details", (d) => d.open),
+        true,
+      );
       // A poll rereads the list; the other proposal's new summary forces a redraw.
       state.list = [PROPOSAL, { ...PROJECT_PROPOSAL, summary: "Spec note: renamed" }];
       await page.evaluate(() => loadProposals());
