@@ -1862,6 +1862,114 @@
       "exit": 0
     },
     {
+      "id": "wait/watch-agent-short-id",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "a1b2c3",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "wait/watch-agent-short-id-fits-two",
+      "argv": [
+        "--home",
+        "{home}",
+        "watch",
+        "sample/042-sample-export",
+        "--agent",
+        "a1b2",
+        "--timeout",
+        "10"
+      ],
+      "home": "wait",
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "stdout": "[{\"id\": \"a1b2c3d4\", \"status\": \"idle\"}, {\"id\": \"a1b2ffff\", \"status\": \"running\"}]",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/44"
+              },
+              {
+                "id": "043-empty",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "build"
+              },
+              {
+                "id": "044-malformed",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "decide"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 2
+    },
+    {
       "id": "wait/watch-usage-server",
       "argv": [
         "--home",
