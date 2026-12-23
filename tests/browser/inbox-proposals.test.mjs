@@ -277,8 +277,26 @@ test("inbox pipeline proposals", { timeout: 240000 }, async (t) => {
       await page.browserContext().close();
     });
 
+    const touch = { width: 390, height: 844, hasTouch: true, isMobile: true };
+    // Presses a control by mouse, touch or Space, and returns its release.
+    const press = async (page, el, input) => {
+      await el.scrollIntoView();
+      const { x, y } = await el.clickablePoint();
+      if (input === "touch") {
+        await page.touchscreen.touchStart(x, y);
+        return () => page.touchscreen.touchEnd();
+      }
+      if (input === "Space") {
+        await el.focus();
+        await page.keyboard.down("Space");
+        return () => page.keyboard.up("Space");
+      }
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      return () => page.mouse.up();
+    };
+
     await t.test("a press on Deny survives a redraw before its release", async (t) => {
-      const touch = { width: 390, height: 844, hasTouch: true, isMobile: true };
       for (const input of ["mouse", "touch", "Space"]) {
         await t.test(input, async () => {
           const { page, errors, decided, state } = await openPage({
@@ -288,23 +306,11 @@ test("inbox pipeline proposals", { timeout: 240000 }, async (t) => {
           await proposalRow(page, PROJECT_PROPOSAL.summary);
           await page.waitForNetworkIdle({ idleTime: 250 });
           const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
-          const deny = await row.$("[data-inbox-proposal=deny]");
-          await deny.scrollIntoView();
-          const { x, y } = await deny.clickablePoint();
-          if (input === "touch") await page.touchscreen.touchStart(x, y);
-          else if (input === "Space") {
-            await deny.focus();
-            await page.keyboard.down("Space");
-          } else {
-            await page.mouse.move(x, y);
-            await page.mouse.down();
-          }
+          const release = await press(page, await row.$("[data-inbox-proposal=deny]"), input);
           // The reread drops the row above, so a redraw now would also move this one.
           state.list = [PROJECT_PROPOSAL];
           await page.evaluate(() => loadProposals());
-          if (input === "touch") await page.touchscreen.touchEnd();
-          else if (input === "Space") await page.keyboard.up("Space");
-          else await page.mouse.up();
+          await release();
           await status(page, "Denied. The pipeline did not change.");
           assert.deepEqual(decided, [[PROJECT_PROPOSAL.id, "deny"]]);
           assert.deepEqual(
@@ -315,6 +321,53 @@ test("inbox pipeline proposals", { timeout: 240000 }, async (t) => {
           await page.browserContext().close();
         });
       }
+    });
+
+    await t.test("a press on Show the note survives a redraw before its release", async (t) => {
+      for (const input of ["mouse", "touch", "Space"]) {
+        await t.test(input, async () => {
+          const { page, errors, state } = await openPage({
+            viewport: input === "touch" ? touch : undefined,
+          });
+          await proposalRow(page, PROJECT_PROPOSAL.summary);
+          await page.waitForNetworkIdle({ idleTime: 250 });
+          const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
+          // The row that leaves has its own note open, which must not be kept.
+          await clickRow(page, PROPOSAL.summary, "summary");
+          await page.waitForFunction(() => proposalOpen.size === 1, wait);
+          const release = await press(page, await row.$("summary"), input);
+          state.list = [PROJECT_PROPOSAL];
+          await page.evaluate(() => loadProposals());
+          await release();
+          await page.waitForFunction((el) => !el.isConnected, wait, row);
+          const redrawn = await proposalRow(page, PROJECT_PROPOSAL.summary);
+          assert.equal(await redrawn.$eval("details", (d) => d.open), true, "the note opens");
+          assert.deepEqual(await page.evaluate(() => [...proposalOpen]), [PROJECT_PROPOSAL.id]);
+          assert.deepEqual(errors, []);
+          await page.browserContext().close();
+        });
+      }
+    });
+
+    await t.test("Escape from Rework returns focus to it after a held redraw", async () => {
+      const { page, errors, state } = await openPage();
+      await proposalRow(page, PROPOSAL.summary);
+      await page.waitForNetworkIdle({ idleTime: 250 });
+      const rework = await page.$("#inbox-list [data-inbox-rework]");
+      const release = await press(page, rework, "Space");
+      state.list = [PROJECT_PROPOSAL];
+      await page.evaluate(() => loadProposals());
+      await release();
+      await page.waitForFunction((el) => !el.isConnected, wait, rework);
+      await page.waitForSelector("#rework-dlg[open]", wait);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#rework-dlg").open, wait);
+      assert.equal(
+        await page.evaluate(() => document.activeElement.dataset.inboxRework),
+        "046-sample-human",
+      );
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
     });
 
     await t.test(

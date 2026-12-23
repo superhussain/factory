@@ -157,6 +157,39 @@ test("inbox snooze", { timeout: 180000 }, async (t) => {
       await close(page);
     });
 
+    await it("a press on a held row whose job left the board does nothing", async (t) => {
+      for (const [id, selector] of [
+        ["042-sample-export", "[data-inbox-snooze]"],
+        ["042-sample-export", ".inbox-snooze [type=submit]"],
+        ["051-sample-retry", "[data-inbox-answer]"],
+        ["051-sample-retry", ".inbox-needs [type=submit]"],
+      ]) {
+        await t.test(selector, async () => {
+          const page = await openInbox();
+          const row = await rowOf(page, id);
+          if (selector.endsWith("[type=submit]")) {
+            await row.$eval("[data-inbox-snooze], [data-inbox-answer]", (b) => b.click());
+            await page.waitForSelector("#inbox-answer .ask-option input", wait);
+            await page.$eval("#inbox-answer .ask-option input", (el) => el.click());
+          }
+          await page.waitForNetworkIdle({ idleTime: 250 });
+          const control = await (await rowOf(page, id)).$(selector);
+          await control.focus();
+          await page.keyboard.down("Space");
+          await seedBoard(
+            origin,
+            JOBS.filter((j) => j.id !== id),
+          );
+          await page.evaluate(() => poll());
+          assert.equal(await control.evaluate((el) => el.isConnected), true, "the row waits");
+          await page.keyboard.up("Space");
+          await page.waitForFunction((el) => !el.isConnected, wait, control);
+          assert.deepEqual(errors.splice(0), []);
+          await close(page);
+        });
+      }
+    });
+
     await it("form uses the question UI", async () => {
       const page = await openInbox();
       await openForm(page);
