@@ -89,9 +89,16 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
     await seedBacklog(origin, BACKLOG);
 
     // answers maps "approve" and "deny" to [status, body]; list is the GET answer or a status.
-    const openPage = async ({ list = [PROPOSAL, PROJECT_PROPOSAL], answers = {} } = {}) => {
+    // flagsReady holds the red flags answer, so a test picks when its late redraw comes.
+    const postsOf = new WeakMap();
+    const openPage = async ({
+      list = [PROPOSAL, PROJECT_PROPOSAL],
+      answers = {},
+      flagsReady = Promise.resolve(),
+    } = {}) => {
       const page = await (await browser.createBrowserContext()).newPage();
       const decided = [];
+      postsOf.set(page, decided);
       const state = { list };
       await blockLiveEvents(page);
       await page.setBypassServiceWorker(true);
@@ -119,6 +126,7 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
             body: typeof body === "string" ? body : JSON.stringify(body),
           });
         }
+        if (path === "/api/audit-flags") return flagsReady.then(() => request.continue());
         return request.continue();
       });
       await page.setViewport({ width: 1280, height: 900 });
@@ -142,12 +150,21 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
         wait,
         title,
       );
-    const status = (page, text) =>
-      page.waitForFunction(
-        (s) => document.getElementById("inbox-status").textContent === s,
-        wait,
-        text,
-      );
+    const status = async (page, text) => {
+      try {
+        await page.waitForFunction(
+          (s) => document.getElementById("inbox-status").textContent === s,
+          wait,
+          text,
+        );
+      } catch (error) {
+        const shown = await page.$eval("#inbox-status", (el) => el.textContent).catch(String);
+        throw new Error(
+          `#inbox-status shows ${JSON.stringify(shown)}, not ${JSON.stringify(text)}; decided posts: ${JSON.stringify(postsOf.get(page))}`,
+          { cause: error },
+        );
+      }
+    };
 
     await t.test("rows sit after recoveries, oldest first, with the spec copy", async () => {
       const { page, errors } = await openPage();
@@ -220,11 +237,17 @@ test("inbox pipeline proposals", { timeout: 180000 }, async (t) => {
     });
 
     await t.test("Deny posts the decision and says the pipeline did not change", async () => {
+      const flags = Promise.withResolvers();
       const { page, decided } = await openPage({
         answers: { deny: [200, { id: PROJECT_PROPOSAL.id, denied: true }] },
+        flagsReady: flags.promise,
       });
-      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
       const row = await proposalRow(page, PROJECT_PROPOSAL.summary);
+      await (await proposalRow(page, PROPOSAL.summary)).$eval("summary", (s) => s.click());
+      await page.waitForFunction(() => proposalOpen.size === 1, wait);
+      // The red flags answer redraws the list with the note open, which removes the first row element.
+      flags.resolve();
+      await page.waitForFunction((el) => !el.isConnected, wait, row);
       await row.$eval("[data-inbox-proposal=deny]", (b) => b.click());
       await status(page, "Denied. The pipeline did not change.");
       assert.deepEqual(decided, [[PROJECT_PROPOSAL.id, "deny"]]);
