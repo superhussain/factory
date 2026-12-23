@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -217,6 +217,46 @@ fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, Str
         }
     }
     Ok(lines)
+}
+
+/// The file a running watch locks for artifact, in the job's temp folder.
+fn watch_lock(temp: &Path, artifact: &str) -> PathBuf {
+    temp.join(format!("watch-{}.lock", artifact.replace('/', "-")))
+}
+
+/// Hold a shared lock per artifact until the files drop, skipping any that cannot be locked.
+fn lock_files(temp: &Path, artifacts: &[&str]) -> Vec<File> {
+    artifacts
+        .iter()
+        .filter_map(|a| {
+            let file = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(watch_lock(temp, a))
+                .ok()?;
+            file.lock_shared().ok()?;
+            Some(file)
+        })
+        .collect()
+}
+
+/// The locks that tell `wait` a watch covers these job files.
+fn cover_files(slug: &str, job_id: &str, artifacts: &[&str]) -> Vec<File> {
+    if artifacts.is_empty() {
+        return Vec::new();
+    }
+    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| lock_files(&temp, artifacts))
+}
+
+/// True when a live process holds the watch lock of every artifact.
+fn watched(temp: &Path, artifacts: &[&str]) -> bool {
+    artifacts.iter().all(|a| {
+        File::options()
+            .write(true)
+            .open(watch_lock(temp, a))
+            .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+    })
 }
 
 /// A `--timeout` value of ASCII digits from min to max.
@@ -845,6 +885,11 @@ fn watch_run(
 
 pub fn watch_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let files: Vec<&str> = call.args[1..]
+        .iter()
+        .filter_map(|a| artifact_name(a))
+        .collect();
+    let _watching = cover_files(&slug, &job_id, &files);
     let session = session_set(std::env::var_os("FACTORY_SESSION"));
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
@@ -1084,6 +1129,16 @@ fn round_wait_run(
 
 pub fn round_wait_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let round = &call.args[1];
+    let files = if ROUND.is_full(round) {
+        REVIEWERS
+            .map(|r| format!("round-{round}/review-{r}.md"))
+            .to_vec()
+    } else {
+        Vec::new()
+    };
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let _watching = cover_files(&slug, &job_id, &files);
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
     let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
@@ -1117,7 +1172,6 @@ pub fn round_wait_cmd(call: &Call) -> Res<()> {
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
 
     #[cfg(unix)]
     #[test]
@@ -1158,6 +1212,30 @@ mod tests {
             &strings(args),
             io,
         )
+    }
+
+    #[test]
+    fn wait_floor_lock_lasts_as_long_as_the_watch() {
+        let temp = temp_dir("wait-floor-lock");
+        let files = ["build.md", "round-1/review-code.md"];
+        assert!(!watched(&temp, &files));
+        let first = lock_files(&temp, &files);
+        assert!(watched(&temp, &files));
+        assert!(!watched(
+            &temp,
+            &["build.md", "round-1/review-code.md", "spec.md"]
+        ));
+        let second = lock_files(&temp, &["build.md"]);
+        drop(first);
+        assert!(watched(&temp, &["build.md"]));
+        drop(second);
+        // Another test's child process can hold the file between fork and exec.
+        let end = Instant::now() + Duration::from_secs(10);
+        while watched(&temp, &["build.md"]) && Instant::now() < end {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!watched(&temp, &["build.md"]));
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]
