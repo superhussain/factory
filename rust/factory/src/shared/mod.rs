@@ -85,7 +85,9 @@ pub(crate) fn sh_git(cwd: &std::path::Path, args: &[&str]) -> String {
 /// Asserts check runs in linear time on prefix + count units + suffix, by comparing one run on
 /// it with eight runs on an eighth of the units, not with a wall-clock bound. Linear time makes
 /// the two about equal, quadratic makes the one run 8 times longer. Both samples last about as
-/// long, so machine load slows them alike, and each keeps its fastest of three interleaved tries.
+/// long, so steady machine load slows them alike, and each keeps its fastest interleaved try. A ratio
+/// still over the limit after three tries gets up to seven more, since a burst of load can slow
+/// three tries in a row, and more tries only bring both times closer to their unloaded values.
 #[cfg(test)]
 pub(crate) fn assert_linear(
     prefix: &str,
@@ -104,13 +106,15 @@ pub(crate) fn assert_linear(
         start.elapsed()
     };
     let (mut eight_small, mut one_large) = (std::time::Duration::MAX, std::time::Duration::MAX);
-    for _ in 0..3 {
+    for tried in 1..=10 {
         eight_small = eight_small.min(time(&small, 8));
         one_large = one_large.min(time(&large, 1));
+        if tried >= 3 && one_large < eight_small * 4 {
+            return;
+        }
     }
-    assert!(
-        one_large < eight_small * 4,
-        "{prefix}{unit}: {eight_small:?} for 8 runs on {} units, {one_large:?} for one on {count}",
+    panic!(
+        "{prefix}{unit}: {eight_small:?} for 8 runs on {} units, {one_large:?} for one on {count}, each the fastest of 10",
         count / 8
     );
 }
@@ -279,6 +283,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(ms));
         });
         assert!(large_runs.get() > 5);
+    }
+
+    /// Each `a` starts a match that runs to the end of the text and fails, so the search is quadratic.
+    #[test]
+    #[should_panic(expected = "each the fastest of 10")]
+    fn assert_linear_fails_a_quadratic_pattern() {
+        let quadratic = fancy_regex::RegexBuilder::new("(?=a)a*!")
+            .backtrack_limit(usize::MAX)
+            .build()
+            .unwrap();
+        assert_linear("", "a", "", 4_000, |text| {
+            assert!(!quadratic.is_match(text).unwrap());
+        });
     }
 
     #[cfg(unix)]
