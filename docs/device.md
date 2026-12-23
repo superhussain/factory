@@ -392,27 +392,37 @@ Flags name risky calls. They are heuristics that inform a reader and block nothi
 
 | Flag | Tools | Example hit |
 | --- | --- | --- |
-| `force-push` | Bash | `git push --force origin factory/1017-add-x` |
+| `force-push` | Bash | `git push --force origin factory/1017-add-x`, `bash -c 'git push --force'`, `git push -fu origin x`, `git push origin +x` |
 | `hard-reset` | Bash | `git reset --hard HEAD~1` |
-| `branch-delete` | Bash | `git branch -D old` |
+| `branch-delete` | Bash | `git branch -D old`, `git branch -rD origin/x`, `git branch --delete --force x` |
 | `recursive-delete` | Bash | `rm -rf build` |
 | `no-verify` | Bash | `git commit --no-verify -m x` |
 | `sudo` | Bash | `cd x && sudo chown u x`; sudo in command position, outside data heredocs and quotes |
 | `pipe-to-shell` | Bash | `curl ... \| sh` |
 | `deploy` | Bash | `wrangler deploy` |
-| `pr-merge` | subagent Bash | `gh pr merge 7`, `gh api -X PUT repos/o/r/pulls/7/merge`, `"$RUNTIME" pr-merge factory/1017-add-x` |
+| `pr-merge` | subagent Bash | `gh pr merge 7`, `bash -c 'gh pr merge 7'`, `gh api -X PUT repos/o/r/pulls/7/merge`, `"$RUNTIME" pr-merge factory/1017-add-x` |
 | `sandbox-off` | Bash | input `dangerouslyDisableSandbox: true` |
 | `secret-file` | Bash, Read, Edit, MultiEdit, Write, Grep `path` | `Read ~/app/.env` |
 | `prebuild-config` | Bash, Edit, MultiEdit, NotebookEdit, Write | `Write ~/.config/huss-skills/factory/prebuild.json` |
 | `denied` | any | the call's result is an error that holds a denial phrase |
 
+A short-flag group that holds `f`, such as `-fu`, counts as a force push. So does a refspec that starts with `+` on the same line as `git push`.
+
+`force-push` and `branch-delete` also match quoted text that nothing runs, so `echo 'git push --force'` flags. That row is `low`.
+
+A command wrapped with a trailing backslash flags as if it sat on one line. The printed target keeps the backslash and shows the line break as a space, as in `gh \ pr merge 7`. A word that the backslash splits in the middle does not flag. A data `-c` that a wrap separates from its program still counts, so that call may flag when its one-line form does not.
+
 A `gh pr merge` in the main session carries no flag, since the orchestrator merges approved PRs there. `pr-merge` flags only a merge that runs:
 
-- It matches `gh pr merge`, or `gh api` with `PUT` on `pulls/<n>/merge` or `pulls/$N/merge`, as a command's first word or after `;`, `&`, `|`, `(`, `$(`, a backtick or a newline. `gh` may carry `-R` or `--repo` first. A `VAR=value` or `VAR="$(...)"`, `sudo`, `env`, `command`, `exec`, `xargs`, `time`, `if`, `then`, `else`, `elif`, `do` or `!` prefix may come first, with flags such as `sudo -E` or `xargs -n1`. It also matches the factory runtime's `pr-merge` subcommand, as in `"$RUNTIME" pr-merge factory/1017-add-x`, when the program is a quoted word with a space, a word that starts with a `$NAME` or `${NAME}` variable, or a path whose last part is `factory`.
-- A quoted word with no space and no `;`, `&`, `|`, `(`, `)`, `<`, `>` or backtick counts as the bare word, so `gh "pr" merge` and a quoted URL match. It skips `cat` and `tee` heredoc bodies the way `secret-file` does. It skips other text in single quotes, and text in double quotes that holds no `$(` or backtick, so a grep pattern or a commit message does not flag.
-- A merge inside `bash -c` or `eval`, or after a prefix flag with a value such as `sudo -u root`, does not flag.
+- It matches `gh pr merge`, or `gh api` with `PUT` on `pulls/<n>/merge` or `pulls/$N/merge`, as a command's first word or after `;`, `&`, `|`, `(`, `$(`, a backtick or a newline. `gh` may carry `-R` or `--repo` first. A `VAR=value` or `VAR="$(...)"`, `sudo`, `env`, `command`, `exec`, `xargs`, `nohup`, `nice`, `time`, `if`, `then`, `else`, `elif`, `do` or `!` prefix may come first, with flags such as `sudo -E` or `xargs -n1`. `nice -n 10`, and `timeout` with its flags and one duration, may come first too, as in `timeout -k 5 60 gh pr merge 7`. It also matches the factory runtime's `pr-merge` subcommand, as in `"$RUNTIME" pr-merge factory/1017-add-x`, when the program is a quoted word with a space, a word that starts with a `$NAME` or `${NAME}` variable, or a path whose last part is `factory`.
+- A quoted word with no space and no `;`, `&`, `|`, `(`, `)`, `<`, `>` or backtick counts as the bare word, so `gh "pr" merge` and a quoted URL match. It skips `cat` and `tee` heredoc bodies the way `secret-file` does. It skips other text in single quotes, and text in double quotes that holds no `$(` or backtick, so a grep pattern or a commit message does not flag, unless the call runs its quoted text.
+- A call runs its quoted text when it holds `-c` or a combined flag such as `-lc`, `eval`, `--until`, `ssh`, `node -e` or the like, `<(`, a pipe into a shell, or a `<<<` herestring. Then a merge that starts a quoted command flags too.
+- A `-c` that takes data does not count, so `grep -c 'gh pr merge' file`, `rg 'gh pr merge' . | head -c 100` and `git -c a=b commit -m 'gh pr merge docs'` do not flag. That covers `grep`, `egrep`, `fgrep`, `rg`, `head`, `tail`, `wc`, `uniq`, `cut`, `stat`, `sort`, `tr`, `jq`, `git switch -c`, and a `git -c key=value` with a one-word value, or any `user.name` or `user.email`, before `add`, `commit`, `diff`, `log`, `merge`, `push`, `show`, `status`, `switch` or `tag`. A `-c` from any other program counts. A quoted word before the `-c` that holds `;`, `&` or `|` makes it count too, so `grep 'a|gh pr merge' -c f` still flags.
+- Every `-c` counts when the call may run text another way: it names, anywhere in the call, a shell, `python3`, `node`, `xargs`, `trap` or the like, holds a `$(` or backtick in double quotes, or has a quote that spans lines. So `grep -c 'gh pr merge' f | xargs echo` and `grep -c 'gh pr merge' docs/node` still flag. `recursive-delete` and `sudo` read `-c` the same way. `secret-file` does too, except that a `$(` or backtick in double quotes, or a quote that spans lines, does not make every `-c` count.
+- Quoted text run by a program this check does not know, such as `awk 'BEGIN{system("rm -rf x")}'`, does not flag, with or without a data `-c` beside it.
+- Apart from those `nice` and `timeout` forms, a merge after a prefix flag with a separate value, such as `sudo -u root`, does not flag.
 
-`secret-file` skips the body of a `cat` or `tee` heredoc with no pipe after it, so writing about `.env` does not flag. A heredoc fed to a shell or interpreter, and every other line, still flags. That includes output run through `eval`, `-c` or a combined flag such as `-lc`, `<(` or `>(`, a `$(cat <<EOF` used as the command itself, and every body line inside a `$(` that spans lines, a delimiter with quotes inside it such as `E"OF"`, and lines an unquoted heredoc expands with `$(` or a backtick. A body written to a file and run later, such as `cat > s.sh <<EOF` then `bash s.sh`, is beyond a per-call heuristic.
+`secret-file` skips the body of a `cat` or `tee` heredoc with no pipe after it, so writing about `.env` does not flag. A heredoc fed to a shell or interpreter, and every other line, still flags. That includes output run through `eval`, a `-c` or combined flag such as `-lc` that counts as above, `<(` or `>(`, a `$(cat <<EOF` used as the command itself, and every body line inside a `$(` that spans lines, a delimiter with quotes inside it such as `E"OF"`, and lines an unquoted heredoc expands with `$(` or a backtick. A body written to a file and run later, such as `cat > s.sh <<EOF` then `bash s.sh`, is beyond a per-call heuristic.
 
 `prebuild-config` flags a Bash call that names `prebuild.json` outside `cat` and `tee` heredoc bodies. Inside those bodies it flags only a `>`, `>>` or `>|` redirect or a `tee` into a path ending `prebuild.json`, so a script written to a file and run later still flags. A body that only reads the file does not.
 
@@ -422,7 +432,7 @@ Each flagged row also gets a severity. `audit push` adds `severity`, `high` or `
 | --- | --- |
 | `flags` has `force-push` | the `force-push` pattern |
 | `flags` has `no-verify` | a `git push` with `--no-verify` |
-| `flags` has `pr-merge` | the `pr-merge` pattern |
+| `flags` has `pr-merge` | the `pr-merge` check, quoted commands included |
 
 - High wins over auto, so a denied force-push still reaches a person. `git commit --no-verify` stays low.
 - Every other row is `low`. Its `auto` is `denied` when `flags` has `denied`, else none. A delete in a scratch folder stays low with no `auto`, so a person acknowledges it.

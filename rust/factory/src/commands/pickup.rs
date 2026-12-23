@@ -23,7 +23,7 @@ use serde_json::{json, Map, Number, Value};
 use crate::cli::Call;
 use crate::shared::board::{
     answered, branch_owner, branch_patterns, draft_pr, dump_board, escalated, lead_of, load_board,
-    own_branch, patch_job, snoozed,
+    own_branch, patch_job, snoozed, NOT_REMOVED,
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{

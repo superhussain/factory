@@ -1,0 +1,7 @@
+{"type": "assistant", "timestamp": "2026-11-10T14:00:02Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "grep -c 'gh pr merge' file"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:03Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "rg 'gh pr merge' . | head -c 100"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:04Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t4", "name": "Bash", "input": {"command": "git -c a=b commit -m 'gh pr merge docs'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:05Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t5", "name": "Bash", "input": {"command": "grep -c 'rm -rf x' file"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:06Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t6", "name": "Bash", "input": {"command": "bash -c 'gh pr merge 7'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:07Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t7", "name": "Bash", "input": {"command": "env A=1 /bin/sh -c 'rm -rf x'"}}]}}
+{"type": "assistant", "timestamp": "2026-11-10T14:00:08Z", "isSidechain": true, "message": {"content": [{"type": "tool_use", "id": "t8", "name": "Bash", "input": {"command": "mytool -c 'gh pr merge 7'"}}]}}
