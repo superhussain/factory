@@ -140,7 +140,7 @@ static AUDIT_DATA_C: Pattern = Pattern::new(
 );
 /// Something in the call that may run its quoted text without a `-c` of its own.
 static AUDIT_MAY_RUN: Pattern = Pattern::new(
-    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\|&?[ \t]*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
+    r#"(?<![\w.-])(?:(?:ba|z|da|k|fi|a|c|tc|pw)?sh|busybox|su|runuser|ssh|trap|alias|watch|tmux|xargs|parallel|entr|hyperfine|concurrently|python[\d.]*|node|perl|ruby|php|rebase|bisect|foreach|filter-branch|crontab|source|chmod)(?![\w./-])|--(?:exec|run|command|call|upload-pack|receive-pack)\b|<<<|\$'|\$\{?(?:SHELL|BASH)\b|\|&?\s*(?:["']?\$|at\b)|(?:^|[;&|(\n])[ \t]*\.[ \t]"#,
     Flags::NONE,
 );
 /// Double-quoted text that runs a command, which the quote readers cannot pair up when it holds quotes.
@@ -154,9 +154,19 @@ static AUDIT_PUSH_NO_VERIFY: Pattern = Pattern::new(
     r"(?:^|[;&|\n])(?>[^;&|\n]*?\bgit\b)(?>[^;&|\n]*?\bpush\b)[^;&|\n]*?\s--no-verify\b",
     Flags::NONE,
 );
-/// Quoted text that a shell still runs: a pipe into a shell, or a herestring.
-static AUDIT_SHELL_INPUT: Pattern =
-    Pattern::new(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|<<<", Flags::NONE);
+/// `env -S`, `sudo -s`, `sudo -i`, `osascript -e`, or awk with a quoted program that holds `system(`.
+/// It reads only the options of `env` and `sudo` themselves, so `sudo sed -i` does not match. No
+/// lookaround or `\b`, so it runs on the linear engine.
+static AUDIT_RUNS_ARGUMENT: Pattern = Pattern::new(
+    r#"(?:^|[^\w.-])env(?:[ \t]+(?:(?:-[iv0]*[uCPa]|--(?:unset|chdir|argv0))[ \t]+[^\s;&|]+|-[^\s;&|'"]*))*[ \t]+(?:-[iv0]*S|--split-string)|(?:^|[^\w.-])sudo(?:[ \t]+(?:(?:-[AbBEeHKklNnPSVv]*[CDghpRrTtUu]|--(?:close-from|chdir|group|host|prompt|chroot|role|type|command-timeout|other-user|user))[ \t]+[^\s;&|]+|-[^\s;&|'"]*|[A-Za-z_]\w*=[^\s;&|'"]*))*[ \t]+(?:-[AbBEeHKklNnPSVv]*[si]|--shell|--login)|osascript[^;&|\n]*[ \t]-e[\s'"]|(?:^|[^\w.-])[gmn]?awk[ \t](?:[^;&|\n'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")*(?:'[^']*|"(?:[^"\\]|\\.)*)system\s*\("#,
+    Flags::S,
+);
+/// Quoted text that a shell still runs: a pipe into a shell or a named shell variable, or a
+/// herestring. No lookaround or `\b`, so it runs on the linear engine.
+static AUDIT_SHELL_INPUT: Pattern = Pattern::new(
+    r#"\|&?\s*(?:(?:sudo|env|command|exec)(?:[ \t]+(?:-[^\s;&|]*|[A-Za-z_]\w*=[^\s;&|]*))*\s+)*(?:(?:ba|z|da|k)?sh|["']?\$\{?(?:SHELL|BASH))(?:\W|\Z)|<<<"#,
+    Flags::NONE,
+);
 /// The heredoc readers whose bodies are data for the flag scan.
 const AUDIT_DATA_READERS: &[&str] = &["cat", "tee"];
 /// The heredoc readers whose bodies the run text drops, since none of them runs a body as shell.
@@ -596,20 +606,17 @@ fn audit_strip_quotes_by_line(text: &str) -> String {
         .join("\n")
 }
 
-/// Whether the call runs text by a flag, ssh or a script string. Every `-c` counts when the quotes do
-/// not pair up within each line, since blanking them could hide a command.
-fn audit_runs_text(text: &str) -> Result<bool, String> {
+/// Whether the call runs text it holds in quotes. Every `-c` counts when the quotes do not pair up
+/// within each line, since blanking them could hide a command.
+fn audit_runs_quoted(text: &str) -> Result<bool, String> {
     let may_run = audit_hits(&AUDIT_MAY_RUN, text)?
         || audit_hits(&AUDIT_QUOTED_SUBSHELL, text)?
         || audit_strip_quotes_by_line(text) != audit_strip_quotes(text);
     Ok(audit_runs_output(text, may_run)?
         || audit_hits(&AUDIT_SSH, text)?
-        || audit_hits(&AUDIT_RUNS_SCRIPT, text)?)
-}
-
-/// Whether the call runs text it holds in quotes.
-fn audit_runs_quoted(text: &str) -> Result<bool, String> {
-    Ok(audit_runs_text(text)? || audit_hits(&AUDIT_SHELL_INPUT, text)?)
+        || audit_hits(&AUDIT_RUNS_SCRIPT, text)?
+        || audit_hits(&AUDIT_RUNS_ARGUMENT, text)?
+        || audit_hits(&AUDIT_SHELL_INPUT, text)?)
 }
 
 /// text with each quoted word bare and every other quote a newline, so quoted commands start a line.
@@ -636,23 +643,19 @@ fn audit_flags(
         _ => None,
     };
     if let Some(s) = &stripped {
-        let delete_text = if audit_runs_text(s)? {
-            s.replace(['\'', '"'], " ")
-        } else {
-            audit_strip_quotes_by_line(s)
-        };
-        let sudo_text = if audit_runs_quoted(s)? {
-            s.replace(['\'', '"'], "\n")
-        } else {
-            delete_text.clone()
-        };
+        let runs_quoted = audit_runs_quoted(s)?;
+        let blanked = audit_strip_quotes_by_line(s);
         for (flag, pattern) in &AUDIT_FLAGS {
-            let text = match *flag {
-                "recursive-delete" => &delete_text,
-                "sudo" => &sudo_text,
-                _ => raw,
+            let (text, quote) = match *flag {
+                "recursive-delete" => (blanked.as_str(), Some(" ")),
+                "sudo" => (blanked.as_str(), Some("\n")),
+                _ => (raw, None),
             };
-            if audit_hits(pattern, text)? {
+            let mut hit = audit_hits(pattern, text)?;
+            if let (false, true, Some(quote)) = (hit, runs_quoted, quote) {
+                hit = audit_hits(pattern, &s.replace(['\'', '"'], quote))?;
+            }
+            if hit {
                 flags.push(flag);
             }
         }
@@ -697,8 +700,7 @@ fn audit_flags(
     Ok(flags)
 }
 
-/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes treated as delete_text treats them.
-/// Quotes stay as spaces, not blanks, when the text pipes into a shell or holds a herestring.
+/// raw with cat, tee and interpreter heredoc bodies blanked, then quotes made spaces when the call runs its quoted text, else quoted text blanked.
 fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
     if audit_runs_quoted(&s)? {
@@ -3060,6 +3062,22 @@ mod tests {
         );
     }
 
+    /// These patterns hold no lookaround, so they run on the linear engine too.
+    #[test]
+    fn runs_quoted_text_never_reaches_the_backtrack_limit() {
+        for (pattern, command) in [
+            (&AUDIT_RUNS_ARGUMENT, "env -S 'rm -rf x'"),
+            (&AUDIT_RUNS_ARGUMENT, "awk 'BEGIN{system(\"rm -rf x\")}'"),
+            (&AUDIT_SHELL_INPUT, "echo '; rm -rf x' | env $SHELL"),
+        ] {
+            assert_eq!(
+                flags_at_limit(pattern, command, true),
+                Ok(vec!["recursive-delete"]),
+                "{command}"
+            );
+        }
+    }
+
     #[test]
     fn pipe_to_shell_flag_stops_at_the_backtrack_limit() {
         stops_at_limit(flag_pattern("pipe-to-shell"), "curl x | sh", true);
@@ -3666,6 +3684,10 @@ mod tests {
             (flag_pattern("recursive-delete"), "rm -", "r"),
             (&AUDIT_PREBUILD_WRITE, "", "tee "),
             (&AUDIT_PREBUILD_WRITE, "", "tee a "),
+            (&AUDIT_MAY_RUN, "", "|\n"),
+            (&AUDIT_MAY_RUN, "|", "\n"),
+            (&AUDIT_MAY_RUN, "", "| env "),
+            (&AUDIT_MAY_RUN, "", "${SHEL"),
         ] {
             let text = format!("{prefix}{}!", unit.repeat(65_536 / unit.len()));
             let limit = 100 * text.len();
@@ -4493,6 +4515,12 @@ mod tests {
             "echo '@' | sh",
             "echo '@' | $SHELL",
             "echo '@' |& $SHELL",
+            "echo '@' |\n$SHELL",
+            "echo '@' | sudo $SHELL",
+            "echo '@' | env A=1 $SHELL",
+            "echo '@' | command ${SHELL}",
+            "echo '@' | exec \"$BASH\"",
+            "echo '@' > s; $SHELL s",
             "echo '@' | at now",
             "echo '@' > s; . ./s",
             "echo '@' > s; chmod +x s; ./s",
@@ -4524,6 +4552,102 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// Calls that run quoted text with no `-c`, through a program option, an awk program or a pipe.
+    const RUNS_QUOTED: &[&str] = &[
+        "env -S '@'",
+        "env -i -u HOME -vS'@'",
+        "/usr/bin/env --split-string='@'",
+        "sudo -s '@'",
+        "sudo -u root -i '@'",
+        "sudo -nHs -- '@'",
+        "sudo --user root --login '@'",
+        "echo '@' | sudo -s",
+        "osascript -e 'do shell script \"@\"'",
+        "osascript -l JavaScript -e 'app.doShellScript(\"@\")'",
+        "awk 'BEGIN{system(\"@\")}'",
+        "gawk -F ';' -v a=\"b c\" '{ print; system (\"@\") }' f",
+        "awk \"BEGIN{system(\\\"@\\\")}\"",
+        "awk '\n/x/ { system(\"@\") }\n' f",
+        "env \\\n  -S '@'",
+        "echo '@' | $SHELL",
+        "echo '@' |& \"${SHELL}\"",
+        "echo '@' |\n  $BASH",
+        "echo '@' | sudo -n $SHELL",
+        "echo '@' | env -i A=1 $SHELL",
+        "echo '@' | command $SHELL",
+        "echo '@' | exec \"$SHELL\"",
+        "echo '@' | sh",
+        "bash <<< '@'",
+    ];
+
+    #[test]
+    fn quoted_text_run_by_a_program_flags() {
+        let mut lost = Vec::new();
+        for template in RUNS_QUOTED {
+            for (text, flag) in [
+                ("gh pr merge 7", "pr-merge"),
+                ("rm -rf x", "recursive-delete"),
+                ("sudo ls", "sudo"),
+            ] {
+                for call in [template.to_string(), format!("grep -c x f; {template}")] {
+                    let call = call.replace('@', text);
+                    let (flags, severity, _) = bash(&call, false, false);
+                    if !flags.contains(&flag) || (flag == "pr-merge" && severity != "high") {
+                        lost.push(format!("{call}: {flags:?} {severity}"));
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
+    }
+
+    /// A quote inside a word joins in the shell, so the flag stays when the call also runs quoted text.
+    #[test]
+    fn quote_inside_a_word_flags_beside_quoted_text_that_runs() {
+        for (call, flag) in [
+            ("rm -\"rf\" x | sh", "recursive-delete"),
+            ("rm -\"rf\" x; env -S 'ls'", "recursive-delete"),
+            ("s\"udo\" ls; env -S 'ls'", "sudo"),
+        ] {
+            assert_eq!(bash(call, false, false).0, [flag], "{call}");
+        }
+    }
+
+    /// The same programs without the option, program text or variable that runs a quoted command.
+    #[test]
+    fn quoted_text_beside_a_plain_program_does_not_flag() {
+        for template in [
+            "awk '{print $1}' f; echo '@'",
+            "awk '/@/ {print $1}' f",
+            "awk '{print $1}' f | grep 'system(@)'",
+            "env A=1 curl -sS -H '@' u",
+            "env -u HOME ls -S '@'",
+            "cat .env -S '@'",
+            "osascript notify.scpt '@'",
+            "osascript a.scpt; grep -e '@' f",
+            "echo '@' | grep $SHELL",
+            "echo '@' | tee $SHELL_LOG",
+            "echo '@' | $SHELLCHECK",
+            "echo $SHELL '@'",
+        ] {
+            for text in ["gh pr merge 7", "; rm -rf x", "; sudo ls"] {
+                let call = template.replace('@', text);
+                let (flags, ..) = bash(&call, false, false);
+                assert!(
+                    flags.iter().all(|f| *f == "secret-file"),
+                    "{call}: {flags:?}"
+                );
+            }
+        }
+        for call in [
+            "sudo -n sed -i 's/a/; rm -rf x/' f",
+            "sudo -u root sed -i 's/a/; rm -rf x/' f",
+            "sudo -uroot cp -s '; rm -rf x' f",
+        ] {
+            assert_eq!(bash(call, false, false).0, ["sudo"], "{call}");
+        }
     }
 
     #[test]
