@@ -116,6 +116,7 @@ pub(crate) fn limit_secret_file_for_test() {
     crate::shared::pyre::TEST_LIMIT_ONLY.with(|l| l.set(Some(&AUDIT_SECRET_FILE)));
 }
 /// A merge that runs. A bare gh pr merge --help or -h with nothing after it only prints help, so it does not match.
+/// It still matches after ), }, {, a backtick or an escaped separator, since those can end an xargs argument.
 /// The gh api branch reads no further than the next gh call, so repeated calls on a line are read once.
 static AUDIT_PR_MERGE: Pattern = Pattern::new(
     r#"(?:(?:^|[;&|(\n])[ \t]*(?!gh[ \t]+pr[ \t]+merge[ \t]+(?:--help|-h)(?:[ \t]+2>&1)?[ \t]*(?:$|[;|\n)]|&(?!>)))|(?:[)}{`]|(?<=\\)[;&|(])[ \t]*)(?:(?:!|if|then|else|elif|do|time|env|command|exec|sudo|xargs|nohup|nice)(?:[ \t]+-[^\s;&|(){}`]*)*[ \t]+|nice[ \t]+-n[ \t]+(?:-?\d+|\$\w+)[ \t]+|timeout(?:[ \t]+(?:(?:-k|-s|--kill-after|--signal)[ \t]+(?>[^\s;&|(){}`-][^\s;&|(){}`]*)|(?>-[^\s;&|(){}`]*)))*[ \t]+(?>[\d.$][^\s;&|(){}`]*)[ \t]+|[A-Za-z_]\w*=(?:"\$\([^()\n`"]*\)"|[^\s;&|(){}`]*)[ \t]+)*(?:gh(?:[ \t]+(?:-R|--repo)(?:[ \t]+|=)[^\s;&|(){}`]+)?\s+(?:pr\s+merge\b|api\b(?=(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*(?:-X\s*|--method[\s=]+)PUT\b)(?:(?!\bgh\s+(?:-R|--repo|api)\b)[^;&|\n(){}`]|\{\w+\})*\bpulls/(?:\d+|\$\{?[A-Za-z_]\w*\}?)/merge\b)|(?:""|''|\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_])[^\s;&|(){}`'"]*|(?:[^\s;&|(){}`'"]*/)?factory)[ \t]+pr-merge(?![\w-]))"#,
