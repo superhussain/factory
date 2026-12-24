@@ -284,8 +284,10 @@ stopped.
 On a timeout, `wait --agent`, `watch` and `wait` on job files print an `activity:` line.
 `last_activity`, `quiet` and `last_tool` come from the Paseo agent, or from the subagent output
 file given with `--output <path>`. `new_commits` counts commits in the job's worktree since the
-call started. A value it cannot read is `unknown`. For an agent on another host, `last_tool` is
-always `unknown`.
+call started. An agent value it cannot read is `unknown`. For an agent on another host,
+`last_tool` is always `unknown`. `new_commits` is left out on `wait --agent` and when the job has
+no readable worktree. `wait` and `watch` print no line when they have no agent, `--output` or
+readable worktree.
 
 ## Waiting on a condition
 
