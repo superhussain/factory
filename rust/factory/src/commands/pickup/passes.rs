@@ -56,14 +56,18 @@ pub(super) fn one_launch_pass(
         let given = values(j, tag, route);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &route.provider, &route.model);
-        let (ok, detail, log_path, wks) = launch_job(
+        let launched = launch_job(
             home,
             &given_entry(&given),
             &route.name,
             &argv,
             &env,
             paseo_agent(j).as_deref(),
-        )?;
+        );
+        if launched.is_err() {
+            (pass.release)(id, tag)?;
+        }
+        let (ok, detail, log_path, wks) = launched?;
         if ok {
             outln!(
                 io,
@@ -331,6 +335,9 @@ pub(super) fn close_out_pass(
         }
         let (id, project) = (get_str(j, "id").unwrap(), get_str(j, "project").unwrap());
         let head = format!("skip close-out {id} {project}");
+        if project_files(home, project).is_ok_and(|f| !f.0.exists()) {
+            return Ok(Some(format!("{head}: no project file on this host")));
+        }
         match close_out_owed(home, project, id) {
             Err(e) => Ok(Some(format!(
                 "{head}: cannot read its close-out state: exit {}",

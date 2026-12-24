@@ -15278,6 +15278,39 @@ mod close_out_test {
     }
 
     #[test]
+    fn launch_error_stays_due() {
+        let (fx, _files, _p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({"paseo": null}))]));
+        let logs = fx.home.join("logs/pickup");
+        fs::create_dir_all(logs.parent().unwrap()).unwrap();
+        fs::write(&logs, "").unwrap();
+        assert_eq!(fx.pickup(&[]).0, 1);
+        assert_due(&fx);
+        assert!(fx.launched().is_empty());
+        fs::remove_file(&logs).unwrap();
+        fx.pickup(&[]);
+        assert_eq!(fx.launched().len(), 1);
+        assert_eq!(fx.launched()[0].argv[7], prompt(&taken(&fx)));
+    }
+
+    #[test]
+    fn missing_project_file_keeps_the_mark() {
+        let (fx, _files, p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({}))]));
+        fs::remove_file(fx.home.join("projects/alpha.md")).unwrap();
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip close-out {ID} alpha: no project file on this host\n"),
+                ""
+            )
+        );
+        assert_due(&fx);
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+    }
+
+    #[test]
     fn clears_a_finished_close_out() {
         let (fx, files, p) = setup(true, "idle");
         fx.jobs(json!([due(json!({}))]));
