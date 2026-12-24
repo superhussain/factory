@@ -273,7 +273,8 @@ counts turns, tokens once per message, tools, errors and denials, and folds
 subagents in by type. A `general-purpose` entry also carries `guard_passes`: the
 lines the dispatch guard hook logged for that session in
 `~/.config/huss-skills/dispatch-guard.jsonl`, counted as `needs_tool` and
-`no_worker`. It is `null` when this host has no readable log. It covers the whole
+`no_worker` (the prompt named a tool the worker agent lacks, or the host has no
+worker agent). It is `null` when this host has no readable log. It covers the whole
 session, as `count` does. Malformed lines and unknown reasons are skipped, and the
 logged `tool` is left out. `human_msgs` counts person messages: user lines after the
 launch prompt, without daemon nudges, usage-limit resumes, compaction summaries,

@@ -17,11 +17,13 @@ Code projects root.
   `attachments_median` sizes are JSON bytes, not tokens. A role's own first-turn
   tokens are `subagents.<type>.first_turn_median`.
 - `guard_passes` on a `general-purpose` entry counts the calls the dispatch guard
-  let through, by reason. In a `digest` row, `null` means the host has no guard
-  log, and zeros mean the log has no pass for that session. When the passes add up
-  to less than `count`, the guard most likely did not run for the rest. In
-  `aggregate`, `no_log` counts calls from rows with no log, so nothing is known
-  about the guard there. Take `no_log` away too before you call a pass missing.
+  let through, by reason. `needs_tool` means the prompt named a tool the worker
+  agent lacks, and `no_worker` means the host has no worker agent. In a `digest`
+  row, `null` or no field means no readable guard log, or an older install, and
+  zeros mean the log has no pass for that session. When the passes add up to less
+  than `count`, the guard most likely did not run for the rest. In `aggregate`,
+  `no_log` counts calls from rows with no log, so nothing is known about the guard
+  there. Take `no_log` away too before you call a pass missing.
 - `human_msgs` counts person messages in every session, ad-hoc ones included. Use
   `human_msgs_jobs`, job sessions only, for person load per job. Orchestrator chats
   are ad-hoc, so the true load lies between the two.

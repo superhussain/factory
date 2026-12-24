@@ -4822,7 +4822,8 @@ mod tests {
 
     fn passes_of<'a>(rows: &'a [Value], session: &str) -> &'a Value {
         let row = rows.iter().find(|r| r["session"] == session).unwrap();
-        &row["subagents"]["by_type"]["general-purpose"]["guard_passes"]
+        let general = &row["subagents"]["by_type"]["general-purpose"];
+        general.get("guard_passes").unwrap()
     }
 
     #[test]
