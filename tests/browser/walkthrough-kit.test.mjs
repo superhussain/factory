@@ -194,6 +194,8 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         [],
         "every diagram fits beside the contents rail",
       );
+      // A smooth scroll still running when the test clicks moves the button away from the pointer.
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
       await frame.focus("nav.toc a");
       await page.keyboard.press("Tab");
       assert.equal(
