@@ -1,11 +1,11 @@
 use super::*;
 
-/// A pass that launches at most one session per run: deny notes, resolve or answers.
+/// A pass that launches at most one session per run: deny notes, close-out, resolve or answers.
 pub(super) struct OneLaunch<'a> {
     pub(super) noun: &'a str,
-    /// The command's own name in the one-per-run line: deny-notes, resolve or answers.
+    /// The command's own name in the one-per-run line: deny-notes, close-out, resolve or answers.
     pub(super) command_name: &'a str,
-    /// The agents row role of a send to the linked agent: deny-notes, resolve or answers.
+    /// The agents row role of a send to the linked agent: deny-notes, close-out, resolve or answers.
     pub(super) role: &'a str,
     pub(super) jobs: Vec<Value>,
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
@@ -288,6 +288,77 @@ pub(super) fn deny_notes_pass(
             claim: &claim,
             release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: None,
+        },
+    )
+}
+
+/// Launch at most one session for a job a person merged that still owes its rollout or questions.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn close_out_pass(
+    io: &mut Io,
+    home: &Path,
+    data: &mut Value,
+    device: &str,
+    minutes: u32,
+    paths: &[(String, String)],
+    settings: &mut Cache,
+    dry: bool,
+) -> Res<()> {
+    let jobs: Vec<Value> = jobs_of(data)
+        .iter()
+        .filter(|j| close_out_due(j))
+        .cloned()
+        .collect();
+    let skip = |io: &mut Io, j: &Value, settings: &mut Cache| {
+        let line = one_launch_skip(
+            io,
+            home,
+            j,
+            "close-out",
+            device,
+            minutes,
+            paths,
+            settings,
+            dry,
+            false,
+            None,
+        )?;
+        if line.is_some() {
+            return Ok(line);
+        }
+        let (id, project) = (get_str(j, "id").unwrap(), get_str(j, "project").unwrap());
+        let head = format!("skip close-out {id} {project}");
+        match close_out_owed(home, project, id) {
+            Err(e) => Ok(Some(format!(
+                "{head}: cannot read its close-out state: exit {}",
+                e.code
+            ))),
+            Ok(true) => Ok(None),
+            Ok(false) => {
+                if !dry {
+                    clear_close_out(home, id)?;
+                }
+                Ok(Some(format!("{head}: nothing left to close out")))
+            }
+        }
+    };
+    let claim = |id: &str| take_close_out(home, id, device, minutes, paths);
+    one_launch_pass(
+        io,
+        home,
+        paths,
+        settings,
+        dry,
+        OneLaunch {
+            noun: "close-out",
+            command_name: "close-out",
+            role: "close-out",
+            jobs,
+            skip: &skip,
+            command: &|_| "close-out".into(),
+            claim: &claim,
+            release: &|id, tag| untake_close_out(home, id, tag),
+            launch_role: Some("close-out"),
         },
     )
 }

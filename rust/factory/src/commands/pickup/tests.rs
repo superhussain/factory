@@ -15123,4 +15123,201 @@ mod close_out_test {
         );
         assert_eq!(mark(&fx), Value::Null);
     }
+    fn due(extra: Value) -> Value {
+        let github = json!({"merged": "2026-01-01T00:00:00Z",
+                            "close_out": {"due": "2026-01-01T00:00:00Z"}});
+        with(
+            with(open_pr(), json!({"stage": "merged", "github": github})),
+            extra,
+        )
+    }
+
+    /// The tag of a delivered close-out, whose mark must hold due, sent and session.
+    fn taken(fx: &Fx) -> String {
+        let mark = mark(fx);
+        assert!(is_stamp(&mark["due"]) && is_stamp(&mark["sent"]), "{mark}");
+        assert_eq!(mark.as_object().unwrap().len(), 3, "{mark}");
+        mark["session"].as_str().unwrap().to_string()
+    }
+
+    fn prompt(tag: &str) -> String {
+        format!("/factory close-out {ID} --session {tag}\n\n{UNATTENDED}")
+    }
+
+    #[test]
+    fn wakes_once_per_job() {
+        let (fx, _files, p) = setup(true, "idle");
+        fx.jobs(json!([open_pr()]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(0, "synced 042-sample-export alpha: merged on GitHub\n", "")
+        );
+        assert!(p.sent().is_empty());
+        let result = fx.pickup(&[]);
+        let tag = taken(&fx);
+        assert_eq!(
+            result,
+            out_err(
+                0,
+                &format!("sent close-out 042-sample-export alpha to agent synthetic-agent session {tag}\n"),
+                ""
+            )
+        );
+        assert_eq!(p.sent(), [(LINK.to_string(), prompt(&tag))]);
+        let row = last_row(&fx, ID);
+        assert_eq!(
+            (&row["role"], &row["delivery"], &row["session"]),
+            (&json!("close-out"), &json!("sent"), &json!(tag))
+        );
+        assert!(fx.job(ID).get("claim").is_none());
+        for _ in 0..2 {
+            assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        }
+        assert_eq!(p.sent().len(), 1);
+        assert!(fx.launched().is_empty());
+
+        let paths = [("alpha".to_string(), fx.repo_a.display().to_string())];
+        let take = || take_close_out(&fx.home, ID, DEVICE, 120, &paths).unwrap();
+        assert_eq!(take(), None);
+        fx.jobs(json!([due(json!({}))]));
+        assert!(take().is_some());
+        assert_eq!(take(), None);
+    }
+
+    #[test]
+    fn launches_without_a_linked_agent() {
+        let (fx, _files, p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({"paseo": null}))]));
+        let result = fx.pickup(&[]);
+        let tag = taken(&fx);
+        assert_eq!(
+            result,
+            out_err(
+                0,
+                &format!("launched close-out {ID} alpha on primary session {tag}\n"),
+                ""
+            )
+        );
+        let launched = fx.launched();
+        assert_eq!(launched.len(), 1);
+        assert_eq!(launched[0].argv[7], prompt(&tag));
+        assert!(p.sent().is_empty());
+        let row = last_row(&fx, ID);
+        assert_eq!(
+            (&row["role"], &row["delivery"], &row["session"]),
+            (&json!("close-out"), &json!("new"), &json!(tag))
+        );
+        assert!(fx.job(ID).get("claim").is_none());
+        fx.pickup(&[]);
+        assert_eq!(fx.launched().len(), 1);
+    }
+
+    #[test]
+    fn waits_for_a_running_agent() {
+        let (fx, _files, p) = setup(true, "running");
+        fx.jobs(json!([due(json!({}))]));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip close-out {ID} alpha: agent {LINK} is running\n"),
+                ""
+            )
+        );
+        assert_due(&fx);
+        *p.statuses.borrow_mut() = agents(&[(LINK, "idle")]);
+        fx.pickup(&[]);
+        assert_eq!(p.sent(), [(LINK.to_string(), prompt(&taken(&fx)))]);
+        assert!(fx.launched().is_empty());
+    }
+
+    #[test]
+    fn failed_delivery_stays_due() {
+        let (fx, _files, p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({}))]));
+        *p.send_ok.borrow_mut() = false;
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                "",
+                &format!("pickup could not send close-out {ID} to agent {LINK}: paseo send failed; the next run retries\n")
+            )
+        );
+        assert_due(&fx);
+        assert!(fx.launched().is_empty());
+        *p.send_ok.borrow_mut() = true;
+        fx.pickup(&[]);
+        assert_eq!(p.sent().last().unwrap().1, prompt(&taken(&fx)));
+
+        fx.jobs(json!([due(json!({"paseo": null}))]));
+        fx.configure("boom", 3, 0);
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, out), (0, format!("released {ID}\n")));
+        assert!(
+            err.starts_with(&format!("launch of {ID} on primary failed: exit 3; see ")),
+            "{err}"
+        );
+        assert_due(&fx);
+        fx.configure("started", 0, 0);
+        fx.clear_launched();
+        fx.pickup(&[]);
+        assert_eq!(fx.launched()[0].argv[7], prompt(&taken(&fx)));
+    }
+
+    #[test]
+    fn clears_a_finished_close_out() {
+        let (fx, files, p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({}))]));
+        files.put(MERGE_DECISION, &format!("{DECIDED}{ROLLOUT}"));
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip close-out {ID} alpha: nothing left to close out\n"),
+                ""
+            )
+        );
+        assert_eq!(
+            fx.job(ID)["github"],
+            json!({"merged": "2026-01-01T00:00:00Z"})
+        );
+
+        fx.jobs(json!([due(json!({}))]));
+        fail_reads(&fx, MERGE_DECISION);
+        assert_eq!(
+            fx.pickup(&[]),
+            out_err(
+                0,
+                &format!("skip close-out {ID} alpha: cannot read its close-out state: exit 5\n"),
+                ""
+            )
+        );
+        assert_due(&fx);
+        assert!(p.sent().is_empty() && fx.launched().is_empty());
+    }
+
+    #[test]
+    fn dry_run_writes_nothing() {
+        let (fx, files, p) = setup(true, "idle");
+        fx.jobs(json!([due(json!({}))]));
+        for (decision, line) in [
+            (
+                DECIDED.to_string(),
+                format!("would send close-out {ID} alpha to agent {LINK}"),
+            ),
+            (
+                format!("{DECIDED}{ROLLOUT}"),
+                format!("skip close-out {ID} alpha: nothing left to close out"),
+            ),
+        ] {
+            files.put(MERGE_DECISION, &decision);
+            assert_eq!(
+                fx.pickup(&["--dry-run"]),
+                out_err(0, &format!("{line}\nhost {DEVICE}: would launch 0\n"), "")
+            );
+            assert_due(&fx);
+        }
+        assert!(fx.puts().is_empty() && p.sent().is_empty() && fx.launched().is_empty());
+    }
 }
