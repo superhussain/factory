@@ -292,7 +292,7 @@ readable worktree.
 ## Low disk space
 
 `start`, `worktree` and `pre-review` exit 10 when the disk that holds the factory home
-has less than 5 GiB free. The message lists the merged job worktrees that cleanup can remove.
+has less than 5 GiB free. The message lists the merged job worktrees still on this host.
 
 1. Stop. Start no builder and no review round. Never run `cleanup`, delete files or
    retry the command to get past it.

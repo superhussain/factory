@@ -270,7 +270,13 @@ transcript changed in the last N days (default 1, at most 90). It reads
 `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when that is set, and
 takes the host name from `device:` in `config.md`, else the hostname. Each row
 counts turns, tokens once per message, tools, errors and denials, and folds
-subagents in by type. `human_msgs` counts person messages: user lines after the
+subagents in by type. A `general-purpose` entry also carries `guard_passes`: the
+lines the dispatch guard hook logged for that session in
+`~/.config/huss-skills/dispatch-guard.jsonl`, counted as `needs_tool` and
+`no_worker` (the prompt named a tool the worker agent lacks, or the host has no
+worker agent). It is `null` when this host has no readable log. It covers the whole
+session, as `count` does. Malformed lines and unknown reasons are skipped, and the
+logged `tool` is left out. `human_msgs` counts person messages: user lines after the
 launch prompt, without daemon nudges, usage-limit resumes, compaction summaries,
 Paseo agent messages or finish notices. `interrupts` counts an interrupt marker
 only when a person message or the session end follows it. `human_days` and
@@ -310,7 +316,9 @@ most 30), oldest date first, into a new run folder `<home>/retro/<run>/`. It kee
 one row per host and session, the one with the latest `end`, and sums `human_days`
 and `interrupt_days` over the window's dates only. A row without them adds its
 totals. `human_msgs_jobs` sums `human_days` the same way over job sessions only,
-the rows whose `job` is not `ad-hoc`. The run
+the rows whose `job` is not `ad-hoc`. The `general-purpose` entry under
+`subagents` sums `guard_passes` and adds `no_log`, the calls from rows where it is
+`null` or absent. The run
 tag is the UTC time plus 6 random hex digits. It writes `digest.jsonl`, the rows,
 and `aggregate.json`: token sums, context medians (job sessions only, a missing
 attachment kind counted as 0), `review_rounds` (each job counted once at its
