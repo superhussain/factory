@@ -194,6 +194,41 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         [],
         "every diagram fits beside the contents rail",
       );
+      await frame.focus("nav.toc a");
+      await page.keyboard.press("Tab");
+      assert.equal(
+        await frame.evaluate(() => {
+          const link = document.activeElement;
+          const { outlineWidth, outlineOffset } = getComputedStyle(link);
+          const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+          const rail = document.querySelector("nav.toc").getBoundingClientRect();
+          return (
+            link.matches("nav.toc a") && link.getBoundingClientRect().right + ring <= rail.right
+          );
+        }),
+        true,
+        "the contents rail shows a link's whole focus ring",
+      );
+      await page.setViewport({ width: 1160, height: 900, deviceScaleFactor: 1 });
+      await frame.waitForFunction(() => innerWidth < 1160);
+      const cut = [];
+      await frame.$eval("#svg-road [data-id=s1]", (node) => node.focus());
+      for (const id of ["s2", "s3", "s4", "s5", "s6"]) {
+        await page.keyboard.press("Tab");
+        const shown = await frame.$eval("#svg-road", (svg) => {
+          const box = document.activeElement.getBoundingClientRect();
+          const view = svg.parentElement.getBoundingClientRect();
+          return {
+            id: document.activeElement.dataset.id,
+            whole: box.left >= view.left - 1 && box.right <= view.right + 1,
+          };
+        });
+        assert.equal(shown.id, id);
+        if (!shown.whole) cut.push(id);
+      }
+      assert.deepEqual(cut, [], "a focused diagram box scrolls into view");
+      await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+      await frame.waitForFunction(() => innerWidth > 1160);
       await frame.click("[data-st=exp]");
       await page.evaluate(() => {
         window.__kitBarrier = new Promise((resolve) =>

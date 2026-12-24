@@ -110,6 +110,7 @@ const INPUTS = {
     "{workspaceRoot}/tests/fixtures/walkthrough-rich.html",
     "{workspaceRoot}/tests/fixtures/retro-backlog-context.txt",
     "{workspaceRoot}/skills/factory/references/pickup.md",
+    "{workspaceRoot}/skills/factory/references/walkthrough.html",
     "{workspaceRoot}/tsconfig.json",
     "{workspaceRoot}/tests/support/**/*",
     "{workspaceRoot}/worker/**/*",
