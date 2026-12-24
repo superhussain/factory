@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
-use crate::commands::retro::RETRO_POLLS;
+use crate::commands::retro::polled_output;
 use crate::shared::exit::Res;
 use crate::shared::fs::{read_text, write_atomic};
 use crate::shared::home::factory_home;
@@ -57,9 +57,7 @@ fn poll_key(event: &Value) -> Option<String> {
         "Read" => event["tool_input"]["file_path"].as_str()?,
         _ => return None,
     };
-    let (_, task_output) = RETRO_POLLS.iter().find(|(k, _)| *k == "task_output")?;
-    let m = task_output.search(text)?;
-    Some(m[0].to_string())
+    polled_output(text)
 }
 
 /// Whether this session read key before. Records key when it did not. IO errors count as false.
@@ -101,6 +99,20 @@ mod tests {
             read_text(&home.join("poll-nudge/s-demo-1.txt")).unwrap(),
             state
         );
+    }
+
+    #[test]
+    fn followed_output_is_not_a_poll() {
+        let home = temp_dir("poll-nudge-followed");
+        let path = "/tmp/claude-1000/p/s-demo-1/tasks/b7k2.output";
+        let watch = format!("factory watch sample/042-sample-export build.md --output {path}");
+        for _ in 0..2 {
+            assert_eq!(nudges(&home, &read("Bash", "command", &watch)), None);
+        }
+        assert!(!home.join("poll-nudge").exists());
+        let tail = read("Bash", "command", &format!("tail {path}"));
+        assert_eq!(nudges(&home, &tail), None);
+        assert_eq!(nudges(&home, &tail), Some(POLL_NUDGE));
     }
 
     #[test]
