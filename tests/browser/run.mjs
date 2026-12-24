@@ -2574,6 +2574,13 @@ async function capture(outdir, referencePath) {
       );
     };
     await view("kit-states-1280", 1280, 900, "light", openKitStates);
+    // The kit at its widest, where the contents rail shows.
+    const openKitExpanded = async (page) => {
+      await openTemplatePage(page);
+      await page.click("#d-doc .html-page-expand");
+      await page.waitForSelector("#d-doc .html-page.expanded");
+    };
+    await view("kit-expanded-1280", 1280, 900, "light", openKitExpanded);
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");

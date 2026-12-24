@@ -301,9 +301,11 @@ fn walkthrough_template() {
     );
     for name in [
         "header",
+        "picture",
         "summary",
         "kpis",
         "nav",
+        "pair",
         "before-after",
         "flow",
         "ui-states",
@@ -311,8 +313,10 @@ fn walkthrough_template() {
         "matrix",
         "criteria",
         "bar-chart",
+        "evidence",
         "risks",
         "roadmap",
+        "details",
     ] {
         has(&text, &format!("<!-- kit:{name} -->"));
     }

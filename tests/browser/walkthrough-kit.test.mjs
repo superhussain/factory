@@ -1,7 +1,9 @@
 // The walkthrough kit in the decision tab's sandboxed frame: the UI-state toggle shows only the
 // picked state, and keeps every pane in one place, the number card keeps its
 // path on one line at 1280, and Escape in the sample Expanded state resets the sample
-// without collapsing the dashboard box. The next Escape collapses it.
+// without collapsing the dashboard box. The next Escape collapses it. Its colors and fonts are the
+// dashboard's own in both themes, and an expanded page puts its contents beside the text
+// with every diagram whole. On a phone every toggle label fits.
 // node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,6 +16,39 @@ const KIT_HTML = await readFile(
   new URL("../../skills/factory/references/walkthrough.html", import.meta.url),
   "utf8",
 );
+
+// Kit token on the left, the dashboard token it copies on the right.
+const TOKENS = {
+  bg: "bg",
+  surface: "panel",
+  surface2: "code-bg",
+  text: "fg",
+  "text-dim": "muted",
+  border: "line",
+  "border-bright": "muted",
+  accent: "accent",
+  "accent-dim": "accent-soft",
+  ok: "pass-fg",
+  "ok-bg": "pass-bg",
+  warn: "changes-fg",
+  "warn-bg": "changes-bg",
+  risk: "alert",
+  "risk-bg": "alert-bg",
+  sans: "font-sans",
+  mono: "font-mono",
+};
+const readTokens = (names) => {
+  const style = getComputedStyle(document.documentElement);
+  return names.map((name) => style.getPropertyValue("--" + name).trim());
+};
+
+test("the kit's system dark block matches its picked dark block", () => {
+  const vars = (start) =>
+    KIT_HTML.split(start)[1]
+      .split("}")[0]
+      .match(/--[\w-]+:[^;]+/g);
+  assert.deepEqual(vars(":root:not([data-theme=light]){"), vars(":root[data-theme=dark]{"));
+});
 
 // Chrome can swap the frame right after it attaches, so poll for a live one that rendered.
 async function kitFrame(page) {
@@ -92,6 +127,20 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         { text: "web/dashboard.html", lines: 1 },
       );
 
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((value) => {
+          const select = document.getElementById("display-theme");
+          select.value = value;
+          select.dispatchEvent(new Event("change"));
+        }, theme);
+        await frame.waitForFunction((t) => document.documentElement.dataset.theme === t, {}, theme);
+        assert.deepEqual(
+          await frame.evaluate(readTokens, Object.keys(TOKENS)),
+          await page.evaluate(readTokens, Object.values(TOKENS)),
+          `the kit follows the dashboard's ${theme} tokens`,
+        );
+      }
+
       await frame.click("[data-st=md]");
       assert.deepEqual(
         await frame.$$eval("[data-statepane]", (panes) =>
@@ -125,6 +174,26 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
 
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
+      assert.deepEqual(
+        await frame.evaluate(() => ({
+          beside:
+            document.querySelector("nav.toc").getBoundingClientRect().right <=
+            document.querySelector("main").getBoundingClientRect().left,
+          sideways: document.documentElement.scrollWidth > innerWidth,
+        })),
+        { beside: true, sideways: false },
+        "the contents rail sits beside the expanded page",
+      );
+      await frame.click("[data-flow=today]");
+      assert.deepEqual(
+        await frame.$$eval("svg.wide", (svgs) =>
+          svgs
+            .filter((svg) => svg.parentElement.scrollWidth > svg.parentElement.clientWidth)
+            .map((svg) => svg.getAttribute("aria-label")),
+        ),
+        [],
+        "every diagram fits beside the contents rail",
+      );
       await frame.click("[data-st=exp]");
       await page.evaluate(() => {
         window.__kitBarrier = new Promise((resolve) =>
@@ -151,6 +220,15 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
           () => document.activeElement === document.querySelector("#d-doc .html-page-expand"),
         ),
         true,
+      );
+
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+      frame = await kitFrame(page);
+      await frame.waitForFunction(() => innerWidth < 390);
+      assert.deepEqual(
+        await frame.$$eval(".seg", (segs) => segs.map((s) => s.scrollWidth <= s.clientWidth)),
+        [true, true],
+        "every toggle label fits on a phone",
       );
 
       assert.deepEqual(errors, []);
