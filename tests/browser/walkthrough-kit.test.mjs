@@ -172,6 +172,52 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
       );
       await frame.click("[data-st=page]");
 
+      const names = await frame.$$eval("nav.toc a", (links) => links.map((a) => a.textContent));
+      assert.equal(await frame.evaluate(() => innerWidth < 980), true, "the contents are a strip");
+      await frame.focus("nav.toc a");
+      const back = names.slice(0, -1).reverse();
+      const cutLinks = [];
+      for (const [i, name] of [...names.slice(1), ...back].entries()) {
+        if (i >= back.length) await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+        const shown = await frame.evaluate(() => {
+          const link = document.activeElement;
+          const { outlineWidth, outlineOffset } = getComputedStyle(link);
+          const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+          const box = link.getBoundingClientRect();
+          const strip = link.parentElement.getBoundingClientRect();
+          return {
+            name: link.textContent,
+            whole: box.left - ring >= strip.left && box.right + ring <= strip.right,
+          };
+        });
+        assert.equal(shown.name, name);
+        if (!shown.whole) cutLinks.push(name);
+      }
+      assert.deepEqual(cutLinks, [], "the contents strip shows each link's whole focus ring");
+
+      // A smooth scroll still running when the test clicks moves the button away from the pointer.
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      const target = await frame.$eval("nav.toc .wrap", (strip) => {
+        document.activeElement.blur();
+        strip.scrollLeft = 0;
+        const { right } = strip.getBoundingClientRect();
+        const link = [...strip.children].find((a) => a.getBoundingClientRect().right > right);
+        const box = link.getBoundingClientRect();
+        strip.scrollLeft = box.left + box.width / 2 - right;
+        return link.hash;
+      });
+      const nav = await frame.$("nav.toc .wrap");
+      await nav.scrollIntoView();
+      const strip = await nav.boundingBox();
+      await page.mouse.click(strip.x + strip.width - 4, strip.y + strip.height / 2);
+      assert.equal(
+        await frame.evaluate(() => location.hash),
+        target,
+        "a press at the strip's edge opens a partly cut link",
+      );
+
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
       assert.deepEqual(
@@ -194,6 +240,41 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         [],
         "every diagram fits beside the contents rail",
       );
+      await frame.focus("nav.toc a");
+      await page.keyboard.press("Tab");
+      assert.equal(
+        await frame.evaluate(() => {
+          const link = document.activeElement;
+          const { outlineWidth, outlineOffset } = getComputedStyle(link);
+          const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+          const rail = document.querySelector("nav.toc").getBoundingClientRect();
+          return (
+            link.matches("nav.toc a") && link.getBoundingClientRect().right + ring <= rail.right
+          );
+        }),
+        true,
+        "the contents rail shows a link's whole focus ring",
+      );
+      await page.setViewport({ width: 1160, height: 900, deviceScaleFactor: 1 });
+      await frame.waitForFunction(() => innerWidth < 1160);
+      const cut = [];
+      await frame.$eval("#svg-road [data-id=s1]", (node) => node.focus());
+      for (const id of ["s2", "s3", "s4", "s5", "s6"]) {
+        await page.keyboard.press("Tab");
+        const shown = await frame.$eval("#svg-road", (svg) => {
+          const box = document.activeElement.getBoundingClientRect();
+          const view = svg.parentElement.getBoundingClientRect();
+          return {
+            id: document.activeElement.dataset.id,
+            whole: box.left >= view.left - 1 && box.right <= view.right + 1,
+          };
+        });
+        assert.equal(shown.id, id);
+        if (!shown.whole) cut.push(id);
+      }
+      assert.deepEqual(cut, [], "a focused diagram box scrolls into view");
+      await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+      await frame.waitForFunction(() => innerWidth > 1160);
       await frame.click("[data-st=exp]");
       await page.evaluate(() => {
         window.__kitBarrier = new Promise((resolve) =>

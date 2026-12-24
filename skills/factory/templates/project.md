@@ -76,6 +76,11 @@ Which diffs need a device build (say, any change under the mobile app), and the
 commands that trigger one batched build from the base branch. Leave this out if
 the project has no device builds.
 
+## Rollout
+
+What must happen on which host after a merge, which diffs need it, and the command that
+checks it. Name any step only a person may run. Leave this out if a merge needs nothing more.
+
 ## Orchestrator
 
 Load limits, ports the factory must not use, and secrets rules for build output.

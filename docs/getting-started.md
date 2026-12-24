@@ -64,6 +64,7 @@ The slug comes from the checkout's `origin` remote, so `example-org/example-app`
 | Code | Conventions the code reviewer enforces |
 | Escalate | Extra triggers that hold a PR for a human |
 | Device builds | Which diffs need a device build, or leave it out |
+| Rollout | What each host needs after a merge, or leave it out |
 | Orchestrator | Load limits, ports to avoid, secrets rules for build output |
 | PRs | How PR descriptions are written |
 

@@ -2581,6 +2581,24 @@ async function capture(outdir, referencePath) {
       await page.waitForSelector("#d-doc .html-page.expanded");
     };
     await view("kit-expanded-1280", 1280, 900, "light", openKitExpanded);
+    const kitPage = (page) =>
+      page.frames().find((f) => f.url().split("#")[0].endsWith("/pre-review.walkthrough.html"));
+    // Tab from the link before Flow, so the ring shows as it does for a keyboard user.
+    await view("kit-rail-focus-1280", 1280, 900, "light", async (page) => {
+      await openKitExpanded(page);
+      await kitPage(page).focus("nav.toc a");
+      await page.keyboard.press("Tab");
+    });
+    // Tab from box 5 to box 6. At this width the kit's diagram scrolls and box 6 starts mostly hidden.
+    await view("kit-box-focus-1160", 1160, 900, "light", async (page) => {
+      await openKitExpanded(page);
+      const frame = kitPage(page);
+      await frame.$eval("#svg-road", (el) =>
+        el.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+      await frame.$eval("#svg-road [data-id=s5]", (node) => node.focus());
+      await page.keyboard.press("Tab");
+    });
     await view("frame-only-1280", 1280, 900, "light", async (page) => {
       await page.goto(origin + "/jobs/sample/130-ground-export/walkthrough.html");
       await page.waitForSelector("p");

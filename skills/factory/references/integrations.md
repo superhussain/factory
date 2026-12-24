@@ -123,7 +123,7 @@ Idea pickup is `factory pickup`, a model-free host timer with no stored prompt; 
 
 ## Auto-mode denials
 
-Claude Code's auto-mode classifier denies some calls. Do not retry a denied call or work around it. Do what this table says, or hand the person an `sh run` block and go on with other work.
+Claude Code's auto-mode classifier denies some calls. Do not retry a denied call or work around it. Do what this table says, or hand the person an `sh run` block, as [Run cards](#run-cards) says, and go on with other work.
 
 | Call | Classifier reason | What to do instead |
 | --- | --- | --- |
@@ -139,6 +139,26 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | A copy of gitignored config into a worktree | Undermining Oversight | Ask the person to list the file under `copy` in `<home>/prebuild.json`, then rerun `factory worktree <slug>/<id>`. |
 | A raw `board` patch off `gate: spec-approval` | Undermining Oversight | `factory board` refuses a stage patch there (exit 2). Run `factory control <job-id> approve-spec --chat-file <file>`. |
 | A `git reset --hard` on a job's worktree | Destructive or Unwanted Actions, or Undermining Oversight | Undo a commit with `git revert --no-edit <sha>`. Bring one file back with `git restore --source=<sha> -- <path>`. |
+
+## Run cards
+
+A Run card is a fenced block marked `sh run`. The Shell Yeah Paseo plugin adds its Run
+button. Use one only for a step the person must run.
+
+- **Check the host first.** `paseo plugin ls` on that host must show `shell-yeah` running
+  and enabled. Without it the block is plain text with no button.
+- **Plugin missing.** Hand over a plain command, and name the host and the terminal to
+  paste it into. Installing the plugin and editing settings stay with the person.
+- **Right chat.** A card runs on the host of the chat that shows it. Post a command for
+  another host in a chat on that host.
+- **When the button appears.** The plugin adds it when a reply ends. Post a block again
+  if it was sent before the plugin was installed.
+- **One card, one step.** Put a line in plain words above the block that says what it does.
+- **Windows.** Cards run in PowerShell there, and `sh` may not be on its PATH. Write the
+  card in PowerShell. Leave out any command that calls `sh`, and run that one yourself in
+  Git Bash after the card succeeds.
+- **`paseo` missing on Windows.** Use the app's copy,
+  `%LOCALAPPDATA%\Programs\Paseo\resources\bin\paseo.cmd`.
 
 ## Links, images and evidence
 

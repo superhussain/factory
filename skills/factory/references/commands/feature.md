@@ -198,9 +198,11 @@ feature.
    dropping nits.
 10. Run `"$RUNTIME" usage record "$SLUG/<id>"`, then `"$RUNTIME" audit push <id>`.
     A non-zero exit from either never stops close-out.
+    Then follow [close-out](../close-out.md). Its order is Rollout, the `merged:` line and
+    the final summary, the workspace check below, Held items, Commands, and the archive last.
     After the `merged:` line and the final summary are sent, run
     `"$RUNTIME" archive-workspace "$SLUG/<id>" --check`. If the output has a
-    `reason` (the workspace is gone, protected or not this job's), stop without filing anything.
+    `reason` (the workspace is gone, protected or not this job's), file nothing and go on to Held items.
     Leftovers never include untracked `.context/` scratch, so a non-empty list means real work would be lost.
     If `leftovers` is not empty, write a file that starts with
     `Recommend: approve`, then `Left in Paseo workspace <would_archive> when <id> merged:`,
@@ -209,9 +211,9 @@ feature.
     `Workspace <would_archive> kept: <keep>.` Then run
     `"$RUNTIME" backlog add "<slug>: Recover or drop what <id> left in Paseo workspace <would_archive> (follow-up-of <id>)" --context <file>`.
     If that exits non-zero, skip the archive: patch
-    `{"note": "workspace kept: leftovers follow-up not queued: <stderr line>"}` and stop.
+    `{"note": "workspace kept: leftovers follow-up not queued: <stderr line>"}` and go on to Held items.
     An `already in backlog:` line exits 0 and counts as queued.
-    As the session's last command, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
+    As the session's last command, once Held items and Commands allow it, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
     It archives this session's Paseo workspace when it is the job's own worktree workspace,
     or its orchestrator worktree workspace once
     every job its workspace's agents ran is merged or closed, and can end the session.
@@ -220,7 +222,7 @@ feature.
     one with `keep` set, or one whose save failed, and prints the reason instead.
     An output with a `reason` is patched as `{"note": "<reason>"}`.
     A session that will start another job after this one skips both archive-workspace
-    calls. It prints its JSON and exits 0. A detached child archives the workspace about 3 seconds
+    calls and asks about held items once, at its end. `archive-workspace` prints its JSON and exits 0. A detached child archives the workspace about 3 seconds
     later, then this session's agent if it is still running, and writes any failure, with a UTC
     timestamp and the job, to `<home>/logs/archive-workspace.log`, which moves to
     `archive-workspace.log.1` at 1 MiB.
@@ -286,11 +288,12 @@ first line `CLOSED: <reason>`, pushed before the stage moves to `closed`.
    Add `--why-file <file>` when a person should judge the fact first. Skip it when the
    reason only names an outcome, such as duplicate, already fixed, superseded or out of
    scope. Never infer a fact the reason does not state. Record at most one lesson per job.
-3. After the `closed:` line and the final summary are sent, run step 10 with `closed`
-   in place of `merged`, so the archive is the session's last command.
+3. Run step 10 with `closed` in place of `merged`. When the `closed:` line and the summary
+   are already sent, do not send them again. The archive is the session's last command.
 
 End with a short summary: the job's final stage, its rounds, what a human needs to
 do, if anything (usually nothing), and the final stage's deep link from the table
 in [dashboard](../dashboard.md#stage-change-deep-links). If that is a decision
 for him, ask it through `needs.md` as Rules describes and link `#<id>/needs`.
-For a merged or closed job, give that summary before step 10, since archiving can end the session.
+For a merged or closed job, send that summary where step 10 places it, and ask every decision
+with the question tool as [close-out](../close-out.md) says, never through `needs.md`.
