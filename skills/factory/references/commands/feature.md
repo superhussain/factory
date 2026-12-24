@@ -195,7 +195,8 @@ feature.
    `already queued` or `for a person`) columns, or `None.` when there are none, and run
    `push "$SLUG/<id>"`. When a person merges the PR on GitHub, pickup's
    `merged_close_out` runs this step and step 10's usage and audit instead, without
-   dropping nits.
+   dropping nits. When a rollout or a held item is still owed, pickup then hands the
+   job to one session with `/factory close-out <id>`.
 10. Run `"$RUNTIME" usage record "$SLUG/<id>"`, then `"$RUNTIME" audit push <id>`.
     A non-zero exit from either never stops close-out.
     Then follow [close-out](../close-out.md). Its order is Rollout, the `merged:` line and

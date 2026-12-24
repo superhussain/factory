@@ -487,6 +487,7 @@ or `factory pickup`.
 | `/factory idea <id>` | [idea](references/commands/idea.md) |
 | `/factory next` | [next](references/commands/next.md) |
 | `/factory deny-notes <id>` | [deny-notes](references/commands/deny-notes.md) |
+| `/factory close-out <id>` | [close-out](references/close-out.md) |
 | `/factory babysit <id>` | [babysit](references/commands/babysit.md) |
 | `/factory approve <id>`, `/factory approve <id> --session <tag>` | [approve](references/commands/approve.md) |
 | `/factory approve-spec <id>` | [approve-spec](references/commands/approve-spec.md) |

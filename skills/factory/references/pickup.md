@@ -144,7 +144,18 @@ Each run, in order:
   `backlog add`, then runs `deny-notes <id> done`. Notes that fail admission are
   skipped. This launch does not count against `--limit` or the in-flight cap.
   It sends to the job's linked agent first, as Resolve does, with row role `deny-notes`.
-- Resolve: right after deny notes, launches at most one `/factory rework <id> --session <tag>`
+- Close-out: right after deny notes, sends or launches at most one
+  `/factory close-out <id> --session <tag>` session for a `merged` job whose
+  `github.close_out` has `due` and no `sent`. The PR sync sets `due` when a person merged
+  the PR, `decision.md` has no `## Rollout` line, and the project file has a `## Rollout`
+  section or an open backlog line ends with `(follow-up-of <id>)` or `(sub-job-of <id>)`.
+  Pickup sets `sent` and `session` before it delivers, so a job gets at most one session.
+  It takes no claim. A failed send or launch removes `sent` and `session`, and the next run
+  tries again. When nothing is owed any more, it removes `close_out` and prints
+  `skip close-out <id> <project>: nothing left to close out`. This launch does not count
+  against `--limit` or the in-flight cap. It sends to the job's linked agent first, as
+  Resolve does, with row role `close-out`.
+- Resolve: right after close-out, launches at most one `/factory rework <id> --session <tag>`
   or `/factory approve <id> --session <tag>` session for a `needs-human` job whose
   `resolve` the dashboard's Rework or Approve as is set. It claims the job and changes
   nothing else. The note never enters argv; the session reads it with `factory job`
@@ -251,7 +262,7 @@ Each run, in order:
   prints `pickup could not send <kind> <id> to agent <agent>: paseo send failed; the next
   run retries` on stderr.
 - Workspace reuse: every launch (idea, approved start, moved job, takeover, babysit,
-  resolve, deny notes, retro catch-up) first looks for the job's active Paseo workspace:
+  resolve, deny notes, close-out, retro catch-up) first looks for the job's active Paseo workspace:
   the `workspaceId` from `paseo ls -a -g --json` of the linked agent, when that agent is
   labelled `factory-job=<id>`, else that of the first agent labelled `factory-job=<id>`,
   kept only when `paseo workspace ls --json` lists it. For a
@@ -383,6 +394,7 @@ keep a claim on it.
   where `{prompt}` is `/factory idea <id> --session <tag>`, a blank line, and the
   standing instruction below. A deny-notes launch sends
   `/factory deny-notes <id> --session <tag>` in place of the idea command.
+  A close-out launch sends `/factory close-out <id> --session <tag>`.
   A babysit launch sends `/factory babysit <id> --session <tag>`.
   Pass `{prompt}` as one whole argument, as the
   examples below do. Its line breaks would split a shell command string or a
@@ -836,7 +848,7 @@ Numbers use `,` thousands separators. The last three lines go to stderr. A real 
 - Candidates are grouped by repo. Each repo gets one `gh api graphql` call that reads `state` for up to 100 pull requests in board order. With more, it prints `pickup syncs the first 100 of <n> pull requests in <repo>` on stderr.
 - When the call fails, it prints `pickup skips the PR sync for <repo>: <why>` on stderr and the run goes on: gh is not installed, timed out after 60 seconds, exited non-zero (check `gh auth status`), or returned no repository (check the project file's `repo` and `gh auth status`). A non-zero exit whose answer still holds `data.repository` syncs the pull requests that resolved.
 - `MERGED`: the pass's board write moves the job to `merged`, sets the note to `merged on GitHub` and `github = {merged, head}`, with `github.head` the PR's `headRefOid`, and removes `needs`, `automerge`, `babysit` and `claim`. It prints `synced <id> <project>: merged on GitHub`. The close cleanup then runs `cleanup` on each host that holds the worktree or branch, as for a closed job.
-- Close-out of a merge: right after each `synced` line for a merge, pickup runs feature.md steps 9 and 10 without an agent's judgment. It also runs after the idle PR check's merge. When `decision.md` already has a `## Follow-ups` line, it skips the queuing. Otherwise it reads the `### Left open` bullets of `build.md`'s last run and the `### Follow-up` bullets of each final-round review whose verdict is not `SKIPPED`, drops exact duplicates, and queues them as one backlog line, `<slug>: Triage the open items <id> left when a person merged PR #<n> (follow-up-of <id>)`, whose context lists each item with its source file. It prints `queued <k> open items of <id> <project> as one follow-up`, or `open items of <id> <project> already queued` when any backlog line holds `(follow-up-of <id>)`, an agent's or its own, and then writes no new line. It appends `## Follow-ups` to `decision.md` as an Item, Source and Outcome table, or `None.` with no open items, and writes nothing when `decision.md` is missing. A failure prints `pickup could not queue the open items of <id>: exit <code>; queue them as feature.md step 9 says` on stderr and is not retried. When this host has the job's transcripts, it then records usage and pushes the audit. A dry run does none of this.
+- Close-out of a merge: right after each `synced` line for a merge, pickup runs feature.md steps 9 and 10 without an agent's judgment. It also runs after the idle PR check's merge. When `decision.md` already has a `## Follow-ups` line, it skips the queuing. Otherwise it reads the `### Left open` bullets of `build.md`'s last run and the `### Follow-up` bullets of each final-round review whose verdict is not `SKIPPED`, drops exact duplicates, and queues them as one backlog line, `<slug>: Triage the open items <id> left when a person merged PR #<n> (follow-up-of <id>)`, whose context lists each item with its source file. It prints `queued <k> open items of <id> <project> as one follow-up`, or `open items of <id> <project> already queued` when any backlog line holds `(follow-up-of <id>)`, an agent's or its own, and then writes no new line. It appends `## Follow-ups` to `decision.md` as an Item, Source and Outcome table, or `None.` with no open items, and writes nothing when `decision.md` is missing. A failure prints `pickup could not queue the open items of <id>: exit <code>; queue them as feature.md step 9 says` on stderr and is not retried. When this host has the job's transcripts, it then records usage and pushes the audit. Last, it sets `github.close_out.due` when a session still owes the rollout or the questions (see Close-out above). When that fails, it prints `pickup could not mark the close-out of <id>: exit <code>; run /factory close-out <id> in a session` on stderr. A dry run does none of this.
 - `CLOSED`: the pass's board write queues `close = {reason: "PR closed on GitHub", at, via: "github"}` and removes `babysit`. It prints `synced <id> <project>: PR closed on GitHub`. The close pass in the same run closes the job without calling `gh pr`, and `decision.md` starts `CLOSED: PR closed on GitHub` and says GitHub reported the close.
 - The pass puts every row it syncs in one run into a single board write. That write re-checks every candidate condition and the same `pr` for each row, so a second host that read the same state writes nothing for it.
 - An open PR, or one GitHub does not return, changes nothing and prints nothing.
