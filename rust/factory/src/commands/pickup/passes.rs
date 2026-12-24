@@ -11,6 +11,8 @@ pub(super) struct OneLaunch<'a> {
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
     pub(super) command: &'a dyn Fn(&Value) -> String,
     pub(super) claim: &'a dyn Fn(&str) -> Res<Option<String>>,
+    /// Undoes claim after a failed delivery, given the job id and the tag claim returned.
+    pub(super) release: &'a dyn Fn(&str, &str) -> Res<Parked>,
     /// The agents row role of a new session, or None to record no row.
     pub(super) launch_role: Option<&'a str>,
 }
@@ -18,7 +20,6 @@ pub(super) struct OneLaunch<'a> {
 pub(super) fn one_launch_pass(
     io: &mut Io,
     home: &Path,
-    device: &str,
     paths: &[(String, String)],
     settings: &mut Cache,
     dry: bool,
@@ -48,7 +49,7 @@ pub(super) fn one_launch_pass(
         let template = match route_launcher(home, route) {
             Ok(t) => t,
             Err(e) => {
-                release_pickup_claim(home, id, device, tag)?;
+                (pass.release)(id, tag)?;
                 return Err(e);
             }
         };
@@ -76,7 +77,7 @@ pub(super) fn one_launch_pass(
                 record_launch(io, home, id, row);
             }
         } else {
-            let mut release = || release_pickup_claim(home, id, device, tag);
+            let mut release = || (pass.release)(id, tag);
             launch_failed(
                 io,
                 home,
@@ -138,12 +139,12 @@ pub(super) fn one_launch_pass(
                         "pickup could not send {noun} {id} to agent {agent}: paseo send failed; {next}"
                     );
                     if idle {
-                        release_pickup_claim(home, id, device, &tag)?;
+                        (pass.release)(id, &tag)?;
                         continue;
                     }
                     let Some(route) = pick_route(home)? else {
                         outln!(io, "{}", no_route_line(home)?);
-                        release_pickup_claim(home, id, device, &tag)?;
+                        (pass.release)(id, &tag)?;
                         continue;
                     };
                     launch(io, j, &tag, &route)?;
@@ -274,7 +275,6 @@ pub(super) fn deny_notes_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -286,6 +286,7 @@ pub(super) fn deny_notes_pass(
             skip: &skip,
             command: &|_| "deny-notes".into(),
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: None,
         },
     )
@@ -349,7 +350,6 @@ pub(super) fn resolve_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -361,6 +361,7 @@ pub(super) fn resolve_pass(
             skip: &skip,
             command: &command,
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: None,
         },
     )
@@ -415,7 +416,6 @@ pub(super) fn answers_wake_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -427,6 +427,7 @@ pub(super) fn answers_wake_pass(
             skip: &skip,
             command: &|_| "recover".into(),
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: Some("answers"),
         },
     )
