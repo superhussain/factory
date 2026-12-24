@@ -82,7 +82,7 @@ pub(super) fn one_launch_pass(
             }
         } else {
             let mut release = || (pass.release)(id, tag);
-            launch_failed(
+            let failed = launch_failed(
                 io,
                 home,
                 &route.name,
@@ -93,7 +93,12 @@ pub(super) fn one_launch_pass(
                 false,
                 false,
                 None,
-            )?;
+            );
+            // It can fail on the log or the limits file before it releases.
+            if failed.is_err() {
+                (pass.release)(id, tag)?;
+            }
+            failed?;
         }
         Ok(())
     };

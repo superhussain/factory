@@ -15294,6 +15294,33 @@ mod close_out_test {
     }
 
     #[test]
+    fn failed_launch_with_a_file_error_stays_due() {
+        for limits in [false, true] {
+            let (fx, _files, _p) = setup(true, "idle");
+            fx.jobs(json!([due(json!({"paseo": null}))]));
+            fx.set_fakes(|f| {
+                f.launch_idea = Some(Rc::new(move |home, entry, _, _, _| {
+                    let log = home.join(format!("{}.log", entry.id));
+                    if limits {
+                        fs::write(&log, "usage limit reached").unwrap();
+                        fs::create_dir(home.join("route-limits.json")).unwrap();
+                    }
+                    Ok((false, Some("exit 3".into()), log))
+                }))
+            });
+            assert_eq!(fx.pickup(&[]).0, 1);
+            assert_due(&fx);
+            if limits {
+                fs::remove_dir(fx.home.join("route-limits.json")).unwrap();
+            }
+            fx.set_fakes(|f| f.launch_idea = None);
+            fx.pickup(&[]);
+            assert_eq!(fx.launched().len(), 1);
+            assert_eq!(fx.launched()[0].argv[7], prompt(&taken(&fx)));
+        }
+    }
+
+    #[test]
     fn missing_project_file_keeps_the_mark() {
         let (fx, _files, p) = setup(true, "idle");
         fx.jobs(json!([due(json!({}))]));
