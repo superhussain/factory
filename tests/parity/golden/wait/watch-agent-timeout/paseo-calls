@@ -1,0 +1,2 @@
+{"argv": ["ls", "-g", "--background", "--json"]}
+{"argv": ["logs", "agent-1", "--filter", "tools", "--tail", "20", "--json"]}

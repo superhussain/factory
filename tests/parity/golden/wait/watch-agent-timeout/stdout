@@ -1,0 +1,3 @@
+activity: last_activity=unknown quiet=unknown last_tool=Bash
+{"event": "timeout", "files": {}, "pr": null, "elapsed": {n}, "agent": {"id": "agent-1", "status": "running"}}
+status: timeout sample/042-sample-export agent=running

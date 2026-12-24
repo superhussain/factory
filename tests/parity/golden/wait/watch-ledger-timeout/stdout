@@ -1,0 +1,3 @@
+activity: last_activity=unknown quiet=unknown last_tool=unknown
+{"event": "timeout", "files": {"build.md": ""}, "pr": null, "elapsed": {n}}
+status: timeout sample/042-sample-export build.md=pending

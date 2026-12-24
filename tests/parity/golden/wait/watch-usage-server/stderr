@@ -1,1 +1,1 @@
---server takes one Paseo server id and needs --agent. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]
+--server takes one Paseo server id and needs --agent. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--output <path>] [--timeout S]
