@@ -6,39 +6,38 @@
 <title>Job 2899 spec: the HTML artifact becomes the page</title>
 <script>document.documentElement.classList.add('js')</script>
 <style>
-/* kit:tokens - shared CSS tokens, theme blocks and base styles. Edit colors here only. */
+/* kit:tokens - the dashboard's theme tokens, values copied from web/dashboard.html. Never invent a color here. */
 :root{
-  --bg:#f6f7f9;--surface:#fff;--surface2:#eef1f5;--text:#14181f;--text-dim:#4d5766;
-  --border:#d9dee6;--border-bright:#7b8696;--accent:#0b5fb3;--accent-dim:#dcebfa;
-  --ok:#17692c;--ok-bg:#e1f3e5;--warn:#8a5a00;--warn-bg:#fbefd0;--risk:#a62a2a;--risk-bg:#fbe3e3;
-  --grid:rgba(20,40,80,.06);--lift:0 2px 10px rgba(10,30,60,.12);
-  --sans:ui-sans-serif,"Helvetica Neue","Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
-  --r1:4px;--r2:8px;
+  color-scheme:light dark;
+  --bg:#f9fafb;--surface:#ffffff;--surface2:#f3f4f6;--text:#1f2937;--text-dim:#6b7280;
+  --border:#e5e7eb;--border-bright:#6b7280;--accent:#7c3aed;--accent-dim:#ede9fe;
+  --ok:#17663a;--ok-bg:#dcf2e3;--warn:#9a3b0c;--warn-bg:#fde4d6;--risk:#d1342f;--risk-bg:#fdecea;
+  --sans:ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --mono:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --lift:0 2px 10px rgba(17,24,39,.16);--r1:6px;--r2:8px;--r3:12px;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
-  --bg:#0f141b;--surface:#171e28;--surface2:#1e2733;--text:#e8edf4;--text-dim:#a2adbc;
-  --border:#2b3644;--border-bright:#76859a;--accent:#6db3f2;--accent-dim:#1b3552;
-  --ok:#6fd08a;--ok-bg:#16301f;--warn:#e6b751;--warn-bg:#3a2d10;--risk:#f08585;--risk-bg:#3b1a1a;
-  --grid:rgba(140,180,255,.07);--lift:0 2px 12px rgba(0,0,0,.5)}}
-:root[data-theme=dark]{
-  --bg:#0f141b;--surface:#171e28;--surface2:#1e2733;--text:#e8edf4;--text-dim:#a2adbc;
-  --border:#2b3644;--border-bright:#76859a;--accent:#6db3f2;--accent-dim:#1b3552;
-  --ok:#6fd08a;--ok-bg:#16301f;--warn:#e6b751;--warn-bg:#3a2d10;--risk:#f08585;--risk-bg:#3b1a1a;
-  --grid:rgba(140,180,255,.07);--lift:0 2px 12px rgba(0,0,0,.5)}
+  --bg:#111827;--surface:#1f2937;--surface2:#273244;--text:#f3f4f6;--text-dim:#9ca3af;
+  --border:#374151;--border-bright:#9ca3af;--accent:#a78bfa;--accent-dim:rgba(167, 139, 250, 0.16);
+  --ok:#7fd9a1;--ok-bg:#163824;--warn:#f5a372;--warn-bg:#45230f;--risk:#ff6b5e;--risk-bg:#3a1714;
+}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --bg:#111827;--surface:#1f2937;--surface2:#273244;--text:#f3f4f6;--text-dim:#9ca3af;
+  --border:#374151;--border-bright:#9ca3af;--accent:#a78bfa;--accent-dim:rgba(167, 139, 250, 0.16);
+  --ok:#7fd9a1;--ok-bg:#163824;--warn:#f5a372;--warn-bg:#45230f;--risk:#ff6b5e;--risk-bg:#3a1714;
+}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:64px}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--sans);
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--sans)}
 code,.mono{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
-code{background:var(--surface2);padding:1px 5px;border-radius:var(--r1)}
+code{background:var(--surface2);color:var(--text);padding:1px 5px;border-radius:var(--r1)}
 a{color:var(--accent)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:var(--r1)}
 button{font:inherit;color:inherit;cursor:pointer}
 .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
-.tag{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim)}
-h1{font:700 clamp(26px,4.4vw,42px)/1.12 var(--serif);margin:8px 0 14px;max-width:24ch}
-h2{font:700 clamp(21px,3vw,28px)/1.2 var(--serif);margin:0 0 6px}
+h1{font:700 clamp(26px,4vw,38px)/1.15 var(--sans);letter-spacing:-.02em;margin:4px 0 12px;text-wrap:balance}
+h2{font:700 clamp(21px,3vw,27px)/1.25 var(--sans);letter-spacing:-.01em;margin:0 0 6px;text-wrap:balance}
 h3{font-size:16px;margin:0 0 6px}
 .lede{font-size:18px;max-width:62ch;margin:0 0 18px}
 .lane{font:600 12px var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
@@ -46,30 +45,52 @@ h3{font-size:16px;margin:0 0 6px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 section.sec{padding:48px 0 8px}
 footer{padding:40px 0 60px;color:var(--text-dim);font-size:14px}
+.skip{position:absolute;left:-999px}
+.skip:focus{left:12px;top:12px;z-index:30;background:var(--surface);padding:8px 14px;border-radius:var(--r2)}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* kit:header and kit:picture */
+.top{padding:20px 0 8px}
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:center;background:var(--accent-dim);border:1px solid var(--border);border-radius:var(--r3);padding:28px}
+.hero .meta{margin:0;font-size:14px}
+.hero .lede{margin:0}
+.picture>div{background:var(--surface);border:1px solid var(--border);border-left:6px solid var(--accent);border-radius:var(--r2);padding:9px 14px;font-weight:700}
+.picture>div span{display:block;font-weight:400;font-size:14px;color:var(--text-dim)}
+.picture>i{display:block;text-align:center;font-style:normal;line-height:22px}
+@media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr);padding:20px}}
 
 /* kit:chip */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .chip{display:inline-flex;align-items:center;gap:6px;font:600 12px/1.35 var(--mono);padding:3px 9px;border-radius:var(--r1);border:1px solid var(--border-bright);background:var(--surface);max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.chip.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok)}
-.chip.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn)}
-.chip.risk{color:var(--risk);background:var(--risk-bg);border-color:var(--risk)}
-.chip.acc{color:var(--accent);background:var(--accent-dim);border-color:var(--accent)}
+.chip.ok{background:var(--ok-bg);border-color:var(--ok)}
+.chip.warn{background:var(--warn-bg);border-color:var(--warn)}
+.chip.risk{background:var(--risk-bg);border-color:var(--risk)}
+.chip.acc{background:var(--accent-dim);border-color:var(--accent)}
 
 /* kit:nav */
-nav.toc{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border);border-top:1px solid var(--border)}
+nav.toc{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
 nav.toc .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:6px;padding-bottom:6px;scrollbar-width:thin}
-nav.toc a{flex:none;text-decoration:none;color:var(--text-dim);padding:6px 12px;border-radius:var(--r1);font-size:14px;font-weight:600;border:1px solid transparent}
+nav.toc a{flex:none;text-decoration:none;color:var(--text-dim);display:flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:var(--r1);font-size:14px;font-weight:600;border:1px solid transparent}
 nav.toc a:hover{color:var(--text);background:var(--surface2)}
-nav.toc a[aria-current=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-dim)}
+nav.toc a[aria-current=true]{color:var(--text);border-color:var(--accent);background:var(--accent-dim)}
+.page{min-width:0}
+/* A wide frame gets a contents rail beside the page. A narrow one keeps the sticky bar on top. */
+@media(min-width:980px){
+  html{scroll-padding-top:20px}
+  .layout{display:grid;grid-template-columns:200px minmax(0,1fr);max-width:1240px;margin:0 auto}
+  nav.toc{height:100vh;overflow-y:auto;border:0;padding:20px 0 20px 20px}
+  nav.toc .wrap{flex-direction:column;gap:0;padding:0;overflow:visible}
+  nav.toc a{min-height:36px;border:0;border-left:3px solid var(--border);border-radius:0}
+}
 
 /* kit:summary and kit:kpis */
-.three{border:1px solid var(--border-bright);border-left:6px solid var(--accent);border-radius:var(--r2);background:var(--surface);padding:14px 18px;margin:18px 0}
+.three{border:1px solid var(--border);border-left:6px solid var(--accent);border-radius:var(--r2);background:var(--surface);padding:14px 18px;margin:18px 0}
 .three h2{font-size:18px;margin-bottom:8px}
 .three dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
 .three dt{font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--accent);padding-top:3px}
 .three dd{margin:0;max-width:72ch}
 @media(max-width:560px){.three dl{grid-template-columns:1fr;gap:0}.three dd{margin-bottom:8px}}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--surface);margin:20px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);margin:20px 0}
 .kpi{padding:12px 16px;border-right:1px solid var(--border)}
 .kpi:last-child{border-right:0}
 .kpi b{display:block;font:700 26px var(--mono);font-variant-numeric:tabular-nums}
@@ -77,7 +98,7 @@ nav.toc a[aria-current=true]{color:var(--accent);border-color:var(--accent);back
 @media(max-width:760px){.kpi{border-right:0;border-bottom:1px solid var(--border)}}
 
 /* kit:figure, svg and controls */
-figure{margin:18px 0;background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:14px}
+figure{margin:18px 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:14px}
 figcaption{font-size:14px;color:var(--text-dim);margin-top:10px;max-width:80ch}
 figcaption b{color:var(--text)}
 .scroll{overflow-x:auto;max-width:100%;position:relative}
@@ -85,7 +106,7 @@ svg{display:block}
 svg.wide{max-width:none;height:auto}
 svg text{font-family:var(--mono);font-size:12px;fill:var(--text)}
 svg .dim{fill:var(--text-dim)}
-svg .node rect,svg .node path.sh{fill:var(--surface2);stroke:var(--border-bright);stroke-width:1.5}
+svg .node rect,svg .node path.sh{fill:var(--bg);stroke:var(--border-bright);stroke-width:1.5}
 svg .node{cursor:pointer}
 svg .node:hover rect,svg .node:hover path.sh{stroke:var(--accent)}
 svg .node.on rect,svg .node.on path.sh{stroke:var(--accent);stroke-width:3;fill:var(--accent-dim)}
@@ -93,9 +114,9 @@ svg .node.up rect{stroke:var(--warn);stroke-dasharray:5 3;stroke-width:2.2}
 svg .node.down rect{stroke:var(--ok);stroke-width:2.2}
 svg .node.new rect{fill:var(--ok-bg);stroke:var(--ok);stroke-width:2.2}
 svg .node.static{cursor:default}
-svg .node.static rect{fill:var(--surface2)}
 svg .node.chg rect{fill:var(--accent-dim);stroke:var(--accent);stroke-width:2}
 svg .node.none rect{fill:var(--surface);stroke-dasharray:5 3}
+svg .node:is(.on,.new,.chg) .dim{fill:var(--text)}
 svg .node:focus-visible{outline:none}
 svg .node:focus-visible rect,svg .node:focus-visible path.sh{stroke:var(--accent);stroke-width:4}
 svg .edge{fill:none;stroke:var(--border-bright);stroke-width:1.5}
@@ -104,15 +125,15 @@ svg .edge.dash{stroke-dasharray:6 4}
 svg .edge.faded,svg .node.faded{opacity:.35}
 svg .lbl{font-size:12px;font-weight:600;fill:var(--text-dim)}
 svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06em}
-.panel{background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:14px 16px;margin-top:12px;min-height:92px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:14px 16px;margin-top:12px;min-height:92px}
 .panel p{margin:4px 0;max-width:70ch}
 .seg{display:inline-flex;border:1px solid var(--border-bright);border-radius:var(--r2);overflow:hidden;background:var(--surface)}
-.seg button{border:0;background:transparent;padding:8px 16px;font-weight:600;min-height:40px}
+.seg button{border:0;background:transparent;padding:8px 16px;font-weight:600;min-height:44px}
 .seg button+button{border-left:1px solid var(--border-bright)}
-.seg button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
-.btn{border:1px solid var(--border-bright);background:var(--surface);padding:8px 14px;border-radius:var(--r1);font-weight:600;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--surface)}
+.btn{border:1px solid var(--border-bright);background:var(--surface);padding:8px 14px;border-radius:var(--r1);font-weight:600;min-height:44px}
 .btn:hover{border-color:var(--accent)}
-.btn[aria-pressed=true]{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}
+.btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
 .filters .lab{font:600 12px var(--mono);color:var(--text-dim);margin-right:4px}
 .count{font:600 13px var(--mono);color:var(--text-dim);margin-left:auto}
@@ -129,13 +150,13 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 /* kit:mock - browser wireframe used by before/after and ui-states */
 .mock{border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--bg);overflow:hidden;font-size:13px;position:relative}
 .mock .tabs{display:flex;gap:2px;padding:6px 8px 0;background:var(--surface2);border-bottom:1px solid var(--border);overflow:hidden}
-.mock .tabs span{padding:5px 10px;border:1px solid var(--border);border-bottom:0;border-radius:var(--r1) var(--r1) 0 0;color:var(--text-dim);white-space:nowrap}
+.mock .tabs span{padding:5px 10px;border:1px solid var(--border);border-bottom:0;border-radius:var(--r1) var(--r1) 0 0;white-space:nowrap}
 .mock .tabs span.cur{background:var(--bg);color:var(--text);font-weight:700}
 .mock .body{padding:10px;display:flex;flex-direction:column;gap:8px;min-height:250px;position:relative}
 .mock .bar{display:flex;gap:8px;align-items:center;border:1px solid var(--border-bright);border-radius:var(--r1);padding:5px 8px;background:var(--surface);flex-wrap:wrap}
 .mock .bar .sp{margin-left:auto}
 .mock .pill{border:1px solid var(--border-bright);border-radius:var(--r1);padding:1px 8px;font-weight:600;font-size:12px}
-.mock .pill.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.mock .pill.on{background:var(--accent);color:var(--surface);border-color:var(--accent)}
 .mock .md{border:1px dashed var(--border-bright);border-radius:var(--r1);padding:8px;color:var(--text-dim)}
 .mock .md i{display:block;height:7px;background:var(--border);border-radius:3px;margin:6px 0}
 .mock .frame{border:2px solid var(--accent);border-radius:var(--r1);background:var(--surface);flex:1;min-height:150px;padding:10px;position:relative}
@@ -147,15 +168,15 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 .mock.exp .body{min-height:290px}
 
 /* kit:table */
-.tbl{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border-bright);font-size:14.5px}
+.tbl{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);font-size:14.5px}
 .tbl th,.tbl td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
-.tbl th{font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text-dim);background:var(--surface2)}
+.tbl th{font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;background:var(--surface2)}
 .tbl td.n{font:700 14px var(--mono);width:44px}
 .tblwrap{overflow-x:auto;border-radius:var(--r2);max-width:100%}
 .tbl tr[hidden]{display:none}
 
 /* kit:checklist */
-.check{list-style:none;margin:0;padding:0;border:1px solid var(--border-bright);border-radius:var(--r2);background:var(--surface)}
+.check{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface)}
 .check li{display:flex;gap:10px;align-items:baseline;padding:7px 12px;border-bottom:1px solid var(--border);font-size:14px}
 .check li:last-child{border-bottom:0}
 .check li b{flex:none;font:700 12px var(--mono);min-width:64px}
@@ -164,10 +185,10 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 .check li span{min-width:0;overflow-wrap:anywhere}
 
 /* kit:matrix */
-.matrix{border-collapse:collapse;table-layout:fixed;width:720px;background:var(--surface);border:1px solid var(--border-bright)}
+.matrix{border-collapse:collapse;table-layout:fixed;width:720px;background:var(--surface);border:1px solid var(--border)}
 .matrix col.l{width:240px}.matrix col.t{width:80px}
 .matrix th,.matrix td{border-bottom:1px solid var(--border);padding:6px 8px;font-size:13px;text-align:center}
-.matrix th{font:600 12px var(--mono);color:var(--text-dim);background:var(--surface2);vertical-align:bottom}
+.matrix th{font:600 12px var(--mono);background:var(--surface2);vertical-align:bottom}
 .matrix th.l,.matrix td.l{text-align:left}
 .matrix td.l{border-right:1px solid var(--border)}
 .matrix tbody th{font:400 13px var(--sans);color:var(--text);text-align:left;background:var(--surface);border-right:1px solid var(--border)}
@@ -186,24 +207,62 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 /* kit:risks */
 .risk-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:560px){.risk-grid{grid-template-columns:1fr}}
-.card{background:var(--surface);border:1px solid var(--border-bright);border-radius:var(--r2);padding:12px 14px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:12px 14px;min-width:0}
 .card .chip{margin-bottom:8px}
 .card p{margin:4px 0;font-size:14.5px}
 .mini{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0;font:600 12px var(--mono)}
 .mini span{border:1px solid var(--border-bright);padding:2px 7px;border-radius:var(--r1);background:var(--surface2)}
 .mini .ar{border:0;background:none;color:var(--text-dim);padding:0}
-.mini .g{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
-.mini .w{border-color:var(--warn);color:var(--warn);background:var(--warn-bg)}
-.mini .x{border-color:var(--risk);color:var(--risk);background:var(--risk-bg)}
+.mini .g{border-color:var(--ok);background:var(--ok-bg)}
+.mini .w{border-color:var(--warn);background:var(--warn-bg)}
+.mini .x{border-color:var(--risk);background:var(--risk-bg)}
 .note{font-size:14.5px;max-width:72ch;color:var(--text-dim)}
+
+/* kit:pair */
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+.pair>div{border-radius:var(--r2);padding:14px 16px;border-left:6px solid var(--risk);background:var(--risk-bg)}
+.pair>div.will{border-left-color:var(--ok);background:var(--ok-bg)}
+.pair small{font-weight:600}
+.pair b{display:block;font-size:20px;line-height:1.25}
+.pair p{margin:6px 0 0}
+@media(max-width:560px){.pair{grid-template-columns:1fr}}
+
+/* kit:evidence */
+.sure{display:inline-block;white-space:nowrap;font-size:13px;font-weight:600;border-radius:var(--r1);padding:2px 8px;background:var(--surface2)}
+
+/* kit:details */
+details{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);margin:10px 0}
+summary{cursor:pointer;font-weight:600;padding:12px 16px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--accent);font-size:22px;line-height:1.1}
+details[open]>summary::after{content:"\2212"}
+.in{padding:0 16px 12px}
+.in>:first-child{margin-top:0}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the page</a>
+<div class="layout">
+<!-- kit:nav -->
+<nav class="toc" aria-label="Sections"><div class="wrap">
+  <a href="#why">Before and after</a><a href="#flow">Flow</a><a href="#states">UI states</a><a href="#areas">Areas</a><a href="#coverage">Coverage</a><a href="#criteria">Criteria</a><a href="#evidence">What we know</a><a href="#risks">Risks</a><a href="#roadmap">Roadmap</a><a href="#details">Questions</a>
+</div></nav>
+<div class="page">
 <!-- kit:header -->
-<header class="top" style="padding:40px 0 8px"><div class="wrap">
-  <div class="tag">Factory job 2899 &middot; spec review</div>
-  <h1>A job page&rsquo;s HTML file becomes the page</h1>
-  <p class="lede">When a page has its HTML file, the dashboard tab opens on that file, full height, in today&rsquo;s sandboxed frame. Markdown moves behind a switch.</p>
+<header class="top"><div class="wrap">
+  <div class="hero">
+    <div>
+      <p class="meta">Factory job 2899 &middot; spec review</p>
+      <h1>A job page&rsquo;s HTML file becomes the page</h1>
+      <p class="lede">When a page has its HTML file, the dashboard tab opens on that file, full height, in today&rsquo;s sandboxed frame. Markdown moves behind a switch.</p>
+    </div>
+    <!-- kit:picture -->
+    <div class="picture" role="img" aria-label="Open the spec tab, the HTML page shows at once, and Markdown is one press away.">
+      <div>Open the spec tab<span>made-up job 130-ground-export</span></div><i>&darr;</i>
+      <div>The HTML page shows<span>full height, no Show button</span></div><i>&darr;</i>
+      <div>Press Markdown<span>the text and stepper come back</span></div>
+    </div>
+  </div>
   <div class="chips">
     <span class="chip ok">Status: spec ready</span>
     <span class="chip acc">Gate: spec approval</span>
@@ -214,11 +273,12 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 
   <!-- kit:summary -->
   <aside class="three" aria-labelledby="three-h">
-    <h2 id="three-h">In three lines</h2>
+    <h2 id="three-h">The short version</h2>
     <dl>
-      <dt>What</dt><dd>A spec tab whose page has an HTML file opens on it, full height, with a Page and Markdown switch and an Expand button.</dd>
-      <dt>Why</dt><dd>The agent&rsquo;s best artifact sits one click away in a small box. The request asks for the opposite.</dd>
+      <dt>Problem</dt><dd>The agent&rsquo;s best artifact sits one click away in a small box. The request asks for the opposite.</dd>
+      <dt>Idea</dt><dd>A spec tab whose page has an HTML file opens on it, full height, with a Page and Markdown switch and an Expand button.</dd>
       <dt>What stays</dt><dd>The frame, the CSP and the stored file names. Merged round pages keep today&rsquo;s per-round bar.</dd>
+      <dt>We need</dt><dd>Spec approval, so the builder can start Tasks 1 to 6.</dd>
     </dl>
   </aside>
 
@@ -232,19 +292,18 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
   </div>
 </div></header>
 
-<!-- kit:nav -->
-<nav class="toc" aria-label="Sections"><div class="wrap">
-  <a href="#why">Before and after</a><a href="#flow">Flow</a><a href="#states">UI states</a><a href="#areas">Areas</a><a href="#coverage">Coverage</a><a href="#criteria">Criteria</a><a href="#risks">Risks</a><a href="#roadmap">Roadmap</a>
-</div></nav>
-
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--border-bright)"/></marker>
         <marker id="ahk" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--accent)"/></marker></defs></svg>
-<main class="wrap">
+<main class="wrap" id="main">
 
 <section class="sec" id="why">
-  <div class="tag">What changes and why</div>
   <h2>The best artifact stops hiding behind a small bar</h2>
   <p class="lede">The request swaps markdown job pages for secure, interactive HTML pages. That spans the dashboard, the Worker allowlist, the Rust CLI, role prompts and goldens, so it splits into seven PRs. This first slice touches the dashboard only.</p>
+  <!-- kit:pair -->
+  <div class="pair">
+    <div class="was"><small>Today</small><b>Markdown first</b><p>The HTML page loads only after Show, in a small box.</p></div>
+    <div class="will"><small>Proposed</small><b>HTML page first</b><p>The page loads on open, at full height.</p></div>
+  </div>
   <!-- kit:before-after -->
   <figure>
     <div class="cols">
@@ -283,7 +342,6 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 </section>
 
 <section class="sec" id="flow">
-  <div class="tag">Today vs proposed</div>
   <h2>One new branch in renderDetail decides the page</h2>
   <p class="lede">Switch between the two call chains. Select a box to see what it does.</p>
   <!-- kit:flow -->
@@ -334,7 +392,6 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 </section>
 
 <section class="sec" id="states">
-  <div class="tag">New UI states</div>
   <h2>Page, Markdown and Expand are three switches on one section</h2>
   <p class="lede">Pick a state. The mock follows the spec, and the checklist lists which elements exist in that state.</p>
   <!-- kit:ui-states -->
@@ -426,7 +483,6 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 </section>
 
 <section class="sec" id="areas">
-  <div class="tag">Affected areas</div>
   <h2>Three of seven areas change; the product code is one file</h2>
   <!-- kit:lanes -->
   <figure>
@@ -449,12 +505,11 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
       <text class="lbl" x="450" y="244">none</text><text class="lbl" x="450" y="288">none</text>
     </svg></div>
     <div class="legend"><span><i class="k"></i>changed</span><span><i></i>no change</span></div>
-    <figcaption><b>Edits land in one product file.</b> The blue arrows show the tests and docs following the dashboard change. Runtime, bundle, Worker and deployment stay as they are.</figcaption>
+    <figcaption><b>Edits land in one product file.</b> The arrows show the tests and docs following the dashboard change. Runtime, bundle, Worker and deployment stay as they are.</figcaption>
   </figure>
 </section>
 
 <section class="sec" id="coverage">
-  <div class="tag">Coverage</div>
   <h2>Six tasks cover all eleven criteria</h2>
   <p class="lede">A dot means the task serves the criterion. Every row has at least one dot. Hover a label for its full text.</p>
   <!-- kit:matrix -->
@@ -481,7 +536,6 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 </section>
 
 <section class="sec" id="criteria">
-  <div class="tag">Acceptance criteria</div>
   <h2>Eleven criteria, each tied to one command</h2>
   <p class="lede">Filter by how a criterion is checked. Run <code>mise exec -- node tests/browser/provision.mjs</code> once before the browser checks.</p>
   <!-- kit:criteria -->
@@ -524,8 +578,20 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
   </figure>
 </section>
 
+<section class="sec" id="evidence">
+  <h2>We counted the churn, and nothing has run yet</h2>
+  <!-- kit:evidence -->
+  <div class="tblwrap"><table class="tbl" aria-label="How sure each claim is">
+    <thead><tr><th>How sure</th><th>Claim</th><th>Where it comes from</th></tr></thead>
+    <tbody>
+      <tr><td><span class="sure">Measured</span></td><td>Four browser tests use selectors that change.</td><td>The spec&rsquo;s Tasks section</td></tr>
+      <tr><td><span class="sure">Estimated</span></td><td>The whole request takes seven PRs.</td><td>The roadmap below</td></tr>
+      <tr><td><span class="sure">Not tested</span></td><td>All eleven criteria. A spec describes work that has not started.</td><td>The criteria table above</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
 <section class="sec" id="risks">
-  <div class="tag">Risks</div>
   <h2>Test churn is the main risk; security does not move</h2>
   <!-- kit:risks -->
   <div class="risk-grid">
@@ -538,7 +604,6 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 </section>
 
 <section class="sec" id="roadmap">
-  <div class="tag">Roadmap</div>
   <h2>Seven PRs; three of them wait on the rename</h2>
   <p class="lede">This slice (dashboard only) is the first PR. Sub-jobs 1 to 6 follow. Select a sub-job to see what it needs (dashed amber) and what it unlocks (solid green).</p>
   <!-- kit:roadmap -->
@@ -574,8 +639,17 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
   </tbody></table></div>
 </section>
 
+<section class="sec" id="details">
+  <h2>Questions a reader may ask</h2>
+  <!-- kit:details -->
+  <details><summary>Why seven PRs?</summary><div class="in"><p>The request spans the dashboard, the Worker allowlist, the Rust CLI, role prompts and goldens. This first slice touches the dashboard only.</p></div></details>
+  <details><summary>What happens to a page with no HTML file?</summary><div class="in"><p><code>htmlPageFor(f)</code> returns <code>null</code>, and the markdown renders exactly as it does today.</p></div></details>
+</section>
+
 </main>
 <footer><div class="wrap">Source: job 2899 <code>spec.md</code> and <code>spec-evidence.md</code>. Every fact on this page comes from those two files.</div></footer>
+</div>
+</div>
 
 <script>
 (function(){
@@ -595,7 +669,7 @@ function press(btns,on){btns.forEach(function(b){b.setAttribute('aria-pressed',b
 
 /* nav highlight */
 var links=$$('nav.toc a');
-function spy(){var cur=null;links.forEach(function(a){var s=$(a.getAttribute('href'));if(s&&s.getBoundingClientRect().top<120)cur=a});links.forEach(function(a){a.removeAttribute('aria-current')});if(cur)cur.setAttribute('aria-current','true')}
+function spy(){var cur=null;links.forEach(function(a){var s=$(a.getAttribute('href'));if(s&&s.getBoundingClientRect().top<120)cur=a});if(cur&&innerHeight+scrollY>root.scrollHeight-8)cur=links[links.length-1];links.forEach(function(a){a.removeAttribute('aria-current')});if(cur)cur.setAttribute('aria-current','true')}
 addEventListener('scroll',spy,{passive:true});spy();
 
 /* panel for node details */
