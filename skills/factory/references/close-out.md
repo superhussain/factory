@@ -59,7 +59,8 @@ A rollout result never reopens the job or undoes the merge.
   [Run cards](integrations.md#run-cards) says.
 - Post them at the end of your last reply, after every question is answered. Then end the
   turn without archiving, because the archive closes the chat and its cards.
-- When the person says a command ran, check the result, set its row to `done`, push, and
-  then archive. If the check fails, post a corrected command. If the person declines the
-  step, keep its row `for a person`, add `declined`, push, and archive.
+- When the person says a command ran, check the result, set its row to `done`, and push.
+  If the check fails, post a corrected command. If the person declines the step, keep its
+  row `for a person`, add `declined`, and push.
+- Archive once every `for a person` row is `done` or `declined`.
 - With no command to hand over, archive now, unless step 10 told you to skip the archive.
