@@ -197,6 +197,27 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
       }
       assert.deepEqual(cutLinks, [], "the contents strip shows each link's whole focus ring");
 
+      // A smooth scroll still running when the test clicks moves the button away from the pointer.
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      const target = await frame.$eval("nav.toc .wrap", (strip) => {
+        document.activeElement.blur();
+        strip.scrollLeft = 0;
+        const { right } = strip.getBoundingClientRect();
+        const link = [...strip.children].find((a) => a.getBoundingClientRect().right > right);
+        const box = link.getBoundingClientRect();
+        strip.scrollLeft = box.left + box.width / 2 - right;
+        return link.hash;
+      });
+      const nav = await frame.$("nav.toc .wrap");
+      await nav.scrollIntoView();
+      const strip = await nav.boundingBox();
+      await page.mouse.click(strip.x + strip.width - 4, strip.y + strip.height / 2);
+      assert.equal(
+        await frame.evaluate(() => location.hash),
+        target,
+        "a press at the strip's edge opens a partly cut link",
+      );
+
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
       assert.deepEqual(
@@ -219,8 +240,6 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         [],
         "every diagram fits beside the contents rail",
       );
-      // A smooth scroll still running when the test clicks moves the button away from the pointer.
-      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
       await frame.focus("nav.toc a");
       await page.keyboard.press("Tab");
       assert.equal(

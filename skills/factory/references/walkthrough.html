@@ -676,8 +676,8 @@ function press(btns,on){btns.forEach(function(b){b.setAttribute('aria-pressed',b
 
 /* nav highlight */
 var links=$$('nav.toc a');
-/* a narrow frame's contents strip scrolls sideways: bring a focused link and its ring into view */
-links.forEach(function(a){a.addEventListener('focus',function(){var s=a.parentElement,r=a.getBoundingClientRect(),v=s.getBoundingClientRect();s.scrollLeft+=Math.min(0,r.left-8-v.left)+Math.max(0,r.right+8-v.right)})});
+/* a narrow frame's contents strip scrolls sideways: bring a link the keyboard focused and its ring into view. A press keeps the strip still, so it still lands on the link */
+links.forEach(function(a){a.addEventListener('focus',function(){if(!a.matches(':focus-visible'))return;var s=a.parentElement,r=a.getBoundingClientRect(),v=s.getBoundingClientRect();s.scrollLeft+=Math.min(0,r.left-8-v.left)+Math.max(0,r.right+8-v.right)})});
 function spy(){var cur=null;links.forEach(function(a){var s=$(a.getAttribute('href'));if(s&&s.getBoundingClientRect().top<120)cur=a});if(cur&&innerHeight+scrollY>root.scrollHeight-8)cur=links[links.length-1];links.forEach(function(a){a.removeAttribute('aria-current')});if(cur)cur.setAttribute('aria-current','true')}
 addEventListener('scroll',spy,{passive:true});spy();
 
