@@ -3,6 +3,7 @@
 // path on one line at 1280, and Escape in the sample Expanded state resets the sample
 // without collapsing the dashboard box. The next Escape collapses it. Its colors and fonts are the
 // dashboard's own in both themes, and an expanded page puts its contents beside the text.
+// On a phone every toggle label fits.
 // node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -209,6 +210,15 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
           () => document.activeElement === document.querySelector("#d-doc .html-page-expand"),
         ),
         true,
+      );
+
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+      frame = await kitFrame(page);
+      await frame.waitForFunction(() => innerWidth < 390);
+      assert.deepEqual(
+        await frame.$$eval(".seg", (segs) => segs.map((s) => s.scrollWidth <= s.clientWidth)),
+        [true, true],
+        "every toggle label fits on a phone",
       );
 
       assert.deepEqual(errors, []);
