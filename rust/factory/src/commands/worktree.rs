@@ -1437,7 +1437,7 @@ fn pr_merged_head(home: &Path, pr: &str) -> Option<String> {
 }
 
 /// The board's jobs, or why they could not be read.
-fn board_jobs(home: &Path) -> Result<Vec<Value>, String> {
+pub(crate) fn board_jobs(home: &Path) -> Result<Vec<Value>, String> {
     let r = match board_client::read(home) {
         Ok(r) => r,
         Err(e) => {
