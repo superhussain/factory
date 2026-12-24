@@ -154,6 +154,13 @@
       "from": "tests/cli/test_retro.py::RetroDigestTest.test_window_job_and_host"
     },
     {
+      "id": "retro/digest-guard-passes",
+      "argv": ["--home", "{home}", "retro", "digest", "--days", "90"],
+      "home": "retro-digest-guard",
+      "stubs": {},
+      "exit": 0
+    },
+    {
       "id": "retro/digest-no-transcripts",
       "argv": ["--home", "{home}", "retro", "digest"],
       "home": "minimal",
