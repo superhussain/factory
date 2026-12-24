@@ -15123,6 +15123,7 @@ mod close_out_test {
         );
         assert_eq!(mark(&fx), Value::Null);
     }
+
     fn due(extra: Value) -> Value {
         let github = json!({"merged": "2026-01-01T00:00:00Z",
                             "close_out": {"due": "2026-01-01T00:00:00Z"}});
@@ -15263,6 +15264,17 @@ mod close_out_test {
         fx.clear_launched();
         fx.pickup(&[]);
         assert_eq!(fx.launched()[0].argv[7], prompt(&taken(&fx)));
+    }
+
+    #[test]
+    fn unreadable_routes_keep_it_due() {
+        let (fx, _files, p) = setup(true, "closed");
+        fx.jobs(json!([due(json!({}))]));
+        *p.send_ok.borrow_mut() = false;
+        std::fs::write(fx.home.join("routes.md"), "").unwrap();
+        assert_eq!(fx.pickup(&[]).0, 2);
+        assert_eq!(p.sent().len(), 1);
+        assert_due(&fx);
     }
 
     #[test]

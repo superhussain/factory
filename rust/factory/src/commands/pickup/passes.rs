@@ -142,9 +142,12 @@ pub(super) fn one_launch_pass(
                         (pass.release)(id, &tag)?;
                         continue;
                     }
-                    let Some(route) = pick_route(home)? else {
-                        outln!(io, "{}", no_route_line(home)?);
+                    let picked = pick_route(home);
+                    if !matches!(picked, Ok(Some(_))) {
                         (pass.release)(id, &tag)?;
+                    }
+                    let Some(route) = picked? else {
+                        outln!(io, "{}", no_route_line(home)?);
                         continue;
                     };
                     launch(io, j, &tag, &route)?;
