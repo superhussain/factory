@@ -9,6 +9,8 @@ feature.
 1. Run `sync "$SLUG"`. Claim the id, add the job to the board at stage `spec`,
    round 0, rounds `[]`, `project`, and `idea` (the feature text), and create the worktree with
    `git -C "$REPO_PATH" worktree add "$WT" -b factory/<id> "$BASE"`.
+   Right before that command, run `"$RUNTIME" worktree "$SLUG/<id>"`. Exit 4 is expected,
+   since no branch exists yet. Exit 10 follows [Low disk space](../execution.md#low-disk-space).
    Then batch related work into this job as `/factory idea` step 5 describes.
    `/factory idea` step 4 skips this sentence, since its own step 5 batches.
 2. Spawn `factory-spec-writer` with the pointer to its `prompt "$SLUG/<id>" spec --out`
@@ -78,8 +80,9 @@ feature.
    `structural` or `canceled`, run `push "$SLUG/<id>"`, patch
    `{"stage": "needs-human", "note": "pre-review: <name> could not finish (<class>, exit <exit>)", "needs": "fix what stopped <name> at $DASHBOARD#<id>/pre-review, then run /factory rework <id> <note>"}`
    from the first such check, and do not resume the builder. A second exit 1 in one builder run counts as the Rules row for verification
-   failing twice. Any other nonzero exit puts its stderr line in the board `note`, and
-   the round goes ahead. A disputed-only round skips pre-review, since the head did not
+   failing twice. Exit 10 follows
+   [Low disk space](../execution.md#low-disk-space), and no review round starts. Any other
+   nonzero exit puts its stderr line in the board `note`, and the round goes ahead. A disputed-only round skips pre-review, since the head did not
    move. Its JSON `budget` never changes the exit code or the stage. The code reviewer
    reads it from `pre-review.md`. The built-in `screenshots` check can fail even when
    the project has no `.factory/checks.json`. Handle it like any failed check, and give

@@ -9,7 +9,8 @@ does steps 1 to 4 in one call and prints step 5's candidates. On exit 0 with no
 `rework:` line, go to step 5's picks. Then follow the numbered `== next` lines.
 They carry loop step 2, so read feature.md only once spec.md lands. On a
 non-zero exit, follow the step that the last `==` header names and continue by
-hand from there.
+hand from there. Exit 10 is different: follow
+[Low disk space](../execution.md#low-disk-space) and stop.
 
 1. Run `<this skill's dir>/runtime/factory job <id>`. Immediately check
    `project`. If absent, null, or empty, report `Assign a registered project in the idea drawer before starting this idea`
@@ -45,8 +46,9 @@ hand from there.
 4. Do step one of `/factory <feature>` without the claim. Run `sync "$SLUG"`,
    then patch `{"stage": "spec", "round": 0, "rounds": [], "branch": "factory/<id>"}`,
    which keeps `project`, `title`, `idea`, and `refs`. Create the worktree with
-   `git -C "$REPO_PATH" worktree add "$WT" -b factory/<id> "$BASE"`. Don't use the
-   `worktree` command, since no branch exists yet.
+   `git -C "$REPO_PATH" worktree add "$WT" -b factory/<id> "$BASE"`.
+   Right before it, run `worktree <project>/<id>` as that step says. Exit 4 is expected, and
+   exit 10 follows [Low disk space](../execution.md#low-disk-space).
 5. Batch related ideas and backlog lines. Run
    `<this skill's dir>/runtime/factory batch <project>/<id>`.
    Its `candidates` are the project's other runnable ideas, then its unchecked

@@ -6,7 +6,7 @@ use crate::cli::Call;
 use crate::commands::claims::{board_write, hold_target, WriteOpts};
 use crate::commands::pipeline::{batch_cmd, documents_cmd, fetch_pipeline};
 use crate::commands::worktree::new_job_worktree;
-use crate::commands::{intake, lookup, sync};
+use crate::commands::{disk, intake, lookup, sync};
 use crate::shared::board::{draft_pr, read_board};
 use crate::shared::exit::{fail, Res};
 use crate::shared::home::factory_home;
@@ -115,6 +115,7 @@ pub fn start(call_in: &Call) -> Res<()> {
         dumps(&versions, DEFAULT)
     );
     header("worktree");
+    disk::require_space(&home)?;
     let wt = new_job_worktree(&home, &project, id, stack_base.as_deref())?;
     println!("{}", wt.display());
     header("documents");

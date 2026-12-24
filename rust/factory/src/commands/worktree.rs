@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
+use crate::commands::disk;
 use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board, NOT_REMOVED};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
@@ -374,6 +375,7 @@ pub(crate) fn new_job_worktree(
 
 pub fn worktree(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    disk::require_space(&home)?;
     let branch = job_branch(&read_board(&home)?, &job_id)?;
     let wt = worktree_in(&home, &slug, &job_id, &branch)?;
     println!("{}", wt.display());
@@ -1437,7 +1439,7 @@ fn pr_merged_head(home: &Path, pr: &str) -> Option<String> {
 }
 
 /// The board's jobs, or why they could not be read.
-fn board_jobs(home: &Path) -> Result<Vec<Value>, String> {
+pub(crate) fn board_jobs(home: &Path) -> Result<Vec<Value>, String> {
     let r = match board_client::read(home) {
         Ok(r) => r,
         Err(e) => {

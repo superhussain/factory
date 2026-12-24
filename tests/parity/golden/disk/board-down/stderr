@@ -1,0 +1,4 @@
+low disk: 4.9 GiB free on the disk that holds {home}, below the 5 GiB floor
+The board could not be read (GET {api}/api/board returned 500:), so merged job worktrees are not listed.
+factory cleanup --all removes every merged or closed job's worktree on this host and saves uncommitted work as a patch first.
+Nothing was removed.
