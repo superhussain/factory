@@ -106,6 +106,10 @@ static RETRO_JOB: Pattern = Pattern::new(r"factory-(\d{2,5})-", Flags::NONE);
 static RED_FLAG_TITLE: Pattern = Pattern::new(r"Red flag: (\S+) via (\S+)", Flags::NONE);
 static BACKLOG_ITEM: Pattern = Pattern::new(r"- \[([ x])\] ([\w-]+): \S", Flags::NONE);
 const RETRO_PUSH_FILE: &str = "retro-push.json";
+/// The dispatch guard's log under the user's home: one line per general-purpose call it let through.
+const RETRO_GUARD_LOG: &str = ".config/huss-skills/dispatch-guard.jsonl";
+/// Digest key and logged reason of each dispatch guard pass.
+const RETRO_GUARD: [(&str, &str); 2] = [("needs_tool", "needs-tool"), ("no_worker", "no-worker")];
 static RETRO_PATH: Pattern = Pattern::new(r#"(?:~|\.{1,2})?/[^\s:'"()]+"#, Flags::NONE);
 static RETRO_ASSIGN: Pattern = Pattern::new(
     r#"^\s*(?:[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|\S*)\s+)+"#,
@@ -892,8 +896,38 @@ fn mtime(path: &Path) -> io::Result<f64> {
     })
 }
 
+/// Each session's dispatch guard passes, in RETRO_GUARD order.
+type GuardPasses = HashMap<String, [i64; 2]>;
+
+/// The dispatch guard log's lines counted by session and reason, or None when it cannot be read.
+/// A line without a session or a known reason is skipped. `tool` is prompt text and stays out.
+fn guard_passes(log: &Path) -> Option<GuardPasses> {
+    let mut passes = GuardPasses::new();
+    transcript_lines(log, |line| {
+        let Ok(row) = loads_lenient(line) else {
+            return;
+        };
+        let Some(session) = row.get("session").and_then(Value::as_str) else {
+            return;
+        };
+        let known = RETRO_GUARD.iter().position(|(_, r)| row["reason"] == *r);
+        if let Some(n) = known {
+            passes.entry(session.to_string()).or_default()[n] += 1;
+        }
+    })
+    .ok()?;
+    Some(passes)
+}
+
 /// The clipped digest rows of every transcript under root changed since cutoff, oldest session first.
-fn rows_in(root: &Path, host: &str, home: &str, cutoff: f64) -> Vec<Value> {
+/// guard holds the dispatch guard's passes, None when this host has no log.
+fn rows_in(
+    root: &Path,
+    host: &str,
+    home: &str,
+    cutoff: f64,
+    guard: Option<&GuardPasses>,
+) -> Vec<Value> {
     let mut rows = Vec::new();
     for project in listed(root, "").into_iter().filter(|p| p.is_dir()) {
         let project_name = project.file_name().unwrap().to_string_lossy().into_owned();
@@ -960,6 +994,14 @@ fn rows_in(root: &Path, host: &str, home: &str, cutoff: f64) -> Vec<Value> {
                     add(&mut row["env_noise"], key, &d["env_noise"][key]);
                 }
             }
+            if let Some(t) = by_type.get_mut("general-purpose") {
+                // The whole session's passes, because count covers the whole session too.
+                t["guard_passes"] = guard.map_or(Value::Null, |g| {
+                    let passes = g.get(&session).copied().unwrap_or_default();
+                    let keys = RETRO_GUARD.iter().map(|(key, _)| key.to_string());
+                    keys.zip(passes.map(Value::from)).collect()
+                });
+            }
             row.insert(
                 "subagents".into(),
                 json!({"count": subagents, "by_type": by_type}),
@@ -986,7 +1028,9 @@ fn rows(days: i64) -> Res<Vec<Value>> {
     let host = host(&factory_home()?)?;
     let now = unix_now() as f64;
     let home = home_text(std::env::home_dir())?;
-    Ok(rows_in(&root, &host, &home, now - days as f64 * 86400.0))
+    let guard = guard_passes(&Path::new(&home).join(RETRO_GUARD_LOG));
+    let cutoff = now - days as f64 * 86400.0;
+    Ok(rows_in(&root, &host, &home, cutoff, guard.as_ref()))
 }
 
 /// `str(Path.home())`, which raises when there is no home directory.
@@ -1817,6 +1861,21 @@ fn aggregate_in(home: &Path, today: &str, run: &str, days: i64, get: &mut Get) -
             }
             sum_into(s["tokens"].as_object_mut().unwrap(), field("tokens"));
             sum_into(&mut sub, field("tokens"));
+            if kind == "general-purpose" {
+                let g = s
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("guard_passes")
+                    .or_insert_with(|| json!({"needs_tool": 0, "no_worker": 0, "no_log": 0}));
+                match dict_of(field("guard_passes")) {
+                    Some(passes) => {
+                        for (key, _) in RETRO_GUARD {
+                            g[key] = json!(int_of(g.get(key)) + int_of(passes.get(key)));
+                        }
+                    }
+                    None => g["no_log"] = json!(int_of(g.get("no_log")) + int_of(field("count"))),
+                }
+            }
             let firsts = firsts.entry(kind.clone()).or_default();
             for v in field("first_turns")
                 .and_then(Value::as_array)
@@ -4175,6 +4234,7 @@ mod tests {
             "host-x",
             "/nonexistent/home",
             now - days * 86400.0,
+            None,
         )
     }
 
@@ -4743,6 +4803,72 @@ mod tests {
             digest_of(&projects, 1.0)[0]["subagents"]["by_type"]["unknown"]["errors"],
             1
         );
+    }
+
+    /// Rows for sessions g1 and g2, which made two and one general-purpose calls.
+    fn guarded(projects: &Path, guard: Option<&GuardPasses>) -> Vec<Value> {
+        let said = [json!({"type": "user", "message": {"content": "hi"}})];
+        for (name, calls) in [("g1", 2), ("g2", 1)] {
+            session(projects, "-home-u-scratch", name, &said);
+            for n in 0..calls {
+                let slug = format!("-home-u-scratch/{name}/subagents");
+                let sub = session(projects, &slug, &format!("agent-{n}"), &said);
+                let meta = r#"{"agentType": "general-purpose"}"#;
+                fs::write(sub.with_extension("meta.json"), meta).unwrap();
+            }
+        }
+        rows_in(projects, "host-x", "/nonexistent/home", 0.0, guard)
+    }
+
+    fn passes_of<'a>(rows: &'a [Value], session: &str) -> &'a Value {
+        let row = rows.iter().find(|r| r["session"] == session).unwrap();
+        &row["subagents"]["by_type"]["general-purpose"]["guard_passes"]
+    }
+
+    #[test]
+    fn digest_guard_passes_by_reason() {
+        let projects = projects("guard");
+        let log = projects.with_file_name("dispatch-guard.jsonl");
+        fs::write(
+            &log,
+            concat!(
+                r#"{"at": "2020-01-01T00:00:00+00:00", "session": "g1", "reason": "needs-tool", "tool": "SecretTool"}"#,
+                "\n",
+                r#"{"at": "2026-11-10T10:00:00+00:00", "session": "g1", "reason": "no-worker", "tool": null}"#,
+                "\n",
+                r#"{"session": "gone", "reason": "needs-tool"}"#,
+                "\n",
+                r#"{"session": "g2", "reason": "other"}"#,
+                "\n",
+                r#"{"session": null, "reason": "needs-tool"}"#,
+                "\nnot json\n[1]\n\n",
+                r#"{"session": "g2", "reason": "needs"#,
+            ),
+        )
+        .unwrap();
+        let rows = guarded(&projects, guard_passes(&log).as_ref());
+        assert_eq!(
+            passes_of(&rows, "g1"),
+            &json!({"needs_tool": 1, "no_worker": 1})
+        );
+        assert_eq!(
+            passes_of(&rows, "g2"),
+            &json!({"needs_tool": 0, "no_worker": 0})
+        );
+        assert!(!dumps(&json!(rows), DEFAULT).contains("SecretTool"));
+        let s1 = rows.iter().find(|r| r["session"] == "s1").unwrap();
+        assert!(s1["subagents"]["by_type"]["factory-builder"]
+            .get("guard_passes")
+            .is_none());
+    }
+
+    #[test]
+    fn digest_guard_log_missing_is_null() {
+        let projects = projects("guard-missing");
+        let guard = guard_passes(&projects.with_file_name("dispatch-guard.jsonl"));
+        assert!(guard.is_none());
+        let rows = guarded(&projects, guard.as_ref());
+        assert_eq!(passes_of(&rows, "g1"), &Value::Null);
     }
 
     #[test]
@@ -5690,6 +5816,30 @@ mod tests {
                     "factory/decisions.md": {"version": 0, "text": "# Decisions\n"},
                     "factory/runbook.md": {"version": 1, "text": "# Runbook\n"}},
                 "merged": [], "fixes": [], "red_flags": [], "lessons": [], "reviewers": reviewers})
+        );
+    }
+
+    #[test]
+    fn aggregate_sums_guard_passes() {
+        let row = |session: &str, general: Value| {
+            let subagents = json!({"count": 1, "by_type": {"general-purpose": general}});
+            digest_row("host-a", session, "1017", json!({"subagents": subagents}))
+        };
+        let rows = lines(&[
+            row(
+                S1,
+                json!({"count": 4, "guard_passes": {"needs_tool": 2, "no_worker": 1}}),
+            ),
+            row(S2, json!({"count": 5, "guard_passes": null})),
+            row(S3, json!({"count": 6})),
+        ]);
+        let pushed = [(0, vec![("host-a", rows)])];
+        let (_, agg) = aggregate_of("guard", &window(7, &pushed), 7);
+        let general = &agg["subagents"]["general-purpose"];
+        assert_eq!(general["count"], 15);
+        assert_eq!(
+            general["guard_passes"],
+            json!({"needs_tool": 2, "no_worker": 1, "no_log": 11})
         );
     }
 
