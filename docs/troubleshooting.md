@@ -71,7 +71,7 @@ hand.
 
 - `factory start`, `factory worktree` and `factory pre-review` exit 10 when less than 5 GiB is free on the disk that holds the factory home. They delete nothing.
 - The message lists merged job worktrees. `factory cleanup <project>/<id>` removes one, and keeps it if it has uncommitted changes.
-- `factory cleanup --all` removes the worktrees of all merged and closed jobs on this host, and saves uncommitted changes as patches first.
+- `factory cleanup --all` removes the worktrees of all merged and closed jobs on this host, and saves uncommitted changes as patches first. The patch leaves out untracked files under `.context/` and gitignored files, and cleanup deletes them.
 - `disk check skipped: ...` means the free space could not be read, so the command went on without the check.
 - The check reads one disk. In WSL, also check the Windows drive that holds the virtual disk. A temp folder or `CARGO_TARGET_DIR` on another disk is not checked.
 

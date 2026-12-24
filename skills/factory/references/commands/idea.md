@@ -46,8 +46,9 @@ hand from there. Exit 10 is different: follow
 4. Do step one of `/factory <feature>` without the claim. Run `sync "$SLUG"`,
    then patch `{"stage": "spec", "round": 0, "rounds": [], "branch": "factory/<id>"}`,
    which keeps `project`, `title`, `idea`, and `refs`. Create the worktree with
-   `git -C "$REPO_PATH" worktree add "$WT" -b factory/<id> "$BASE"`. Don't use the
-   `worktree` command, since no branch exists yet.
+   `git -C "$REPO_PATH" worktree add "$WT" -b factory/<id> "$BASE"`.
+   Right before it, run `worktree <project>/<id>` as that step says. Exit 4 is expected, and
+   exit 10 follows [Low disk space](../execution.md#low-disk-space).
 5. Batch related ideas and backlog lines. Run
    `<this skill's dir>/runtime/factory batch <project>/<id>`.
    Its `candidates` are the project's other runnable ideas, then its unchecked
