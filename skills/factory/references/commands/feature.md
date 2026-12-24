@@ -288,8 +288,8 @@ first line `CLOSED: <reason>`, pushed before the stage moves to `closed`.
    Add `--why-file <file>` when a person should judge the fact first. Skip it when the
    reason only names an outcome, such as duplicate, already fixed, superseded or out of
    scope. Never infer a fact the reason does not state. Record at most one lesson per job.
-3. After the `closed:` line and the final summary are sent, run step 10 with `closed`
-   in place of `merged`, so the archive is the session's last command.
+3. Run step 10 with `closed` in place of `merged`. When the `closed:` line and the summary
+   are already sent, do not send them again. The archive is the session's last command.
 
 End with a short summary: the job's final stage, its rounds, what a human needs to
 do, if anything (usually nothing), and the final stage's deep link from the table
