@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
-use crate::commands::build_landed::run_unfinished;
+use crate::commands::build_landed::run_gap;
 use crate::commands::pipeline::{run_check, CheckExit, PRE_REVIEW_RUNNING};
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::{job_base, read_board};
@@ -194,7 +194,7 @@ pub(crate) fn status_line(event: &str, target: &str, pairs: &[(&str, &str)]) -> 
 /// latest run is unfinished.
 fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
     let text = universal_newlines(String::from_utf8_lossy(&fs::read(p)?).into_owned());
-    if artifact == "build.md" && run_unfinished(&text) {
+    if artifact == "build.md" && run_gap(&text).is_some() {
         return Ok(String::new());
     }
     Ok(splitlines(&text, false)
@@ -202,16 +202,15 @@ fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
         .map_or(String::new(), |l| l.to_string()))
 }
 
-/// True when `build.md` reads empty because its latest run section is unfinished, not because the
-/// file is empty.
-fn unfinished_build(folder: &Path, artifact: &str, line: &str) -> bool {
-    artifact == "build.md"
-        && line.is_empty()
-        && fs::read(folder.join(artifact)).is_ok_and(|b| {
-            run_unfinished(&universal_newlines(
-                String::from_utf8_lossy(&b).into_owned(),
-            ))
-        })
+/// Why `build.md` reads empty though it holds text, worded to follow its file name.
+fn build_gap(folder: &Path, artifact: &str, line: &str) -> Option<String> {
+    if artifact != "build.md" || !line.is_empty() {
+        return None;
+    }
+    let bytes = fs::read(folder.join(artifact)).ok()?;
+    run_gap(&universal_newlines(
+        String::from_utf8_lossy(&bytes).into_owned(),
+    ))
 }
 
 /// Each present artifact's first line, refusing any linked file, parent or job folder.
@@ -374,12 +373,9 @@ fn wait_run(
             }
             let read: Vec<String> = malformed
                 .iter()
-                .map(|a| {
-                    if unfinished_build(&folder, a, &lines[*a]) {
-                        format!("{a} latest run section is not filled in yet")
-                    } else {
-                        format!("{a} reads \"{}\"", printable_line(&lines[*a], 60))
-                    }
+                .map(|a| match build_gap(&folder, a, &lines[*a]) {
+                    Some(gap) => format!("{a} {gap}"),
+                    None => format!("{a} reads \"{}\"", printable_line(&lines[*a], 60)),
                 })
                 .collect();
             return Err(fail(format!("no valid first line: {}", read.join(", ")), 5));
