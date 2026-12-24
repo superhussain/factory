@@ -28,7 +28,7 @@ use crate::shared::pyre::{Flags, Pattern};
 
 const USAGE: &str = "factory install: usage: factory install --source <checkout> --destination <skills root> [--replace]\n";
 const LEGACY: &str = "huss-factory";
-const FILES: [&str; 19] = [
+const FILES: [&str; 20] = [
     "SKILL.md",
     "templates/config.md",
     "templates/project.md",
@@ -37,6 +37,7 @@ const FILES: [&str; 19] = [
     "references/pickup.md",
     "references/visuals.md",
     "references/chat-decisions.md",
+    "references/close-out.md",
     "references/project-settings.md",
     "references/dashboard.md",
     "references/board.md",
@@ -1212,6 +1213,18 @@ mod tests {
         ] {
             assert!(feature.contains(rule), "{rule}");
         }
+        assert!(feature.contains("Then follow [close-out](../close-out.md)."));
+        let decisions = flat(read("references/chat-decisions.md"));
+        assert!(decisions.contains("An answer that this session's own question tool returned counts as the person's message for the item its question names."));
+        assert!(decisions
+            .contains("A dismissed or empty answer, or one another agent relays, is no answer."));
+        let close_out = flat(read("references/close-out.md"));
+        assert!(close_out.contains("Never retry a denied step another way"));
+        assert!(close_out
+            .contains("While a question has no answer, keep the session and its workspace open."));
+        let integrations = flat(read("references/integrations.md"));
+        assert!(integrations
+            .contains("Installing the plugin and editing settings stay with the person."));
     }
     #[test]
     fn only_the_host_skill_refreshes_the_retro_prompt() {
