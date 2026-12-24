@@ -10,11 +10,12 @@ test(=commands::audit::tests::pr_merge_is_linear)
 '''
 priority = 100
 
-# Tests that wait 5 to 6 s on a real timer.
+# Tests that wait 5 to 8 s on a real timer.
 [[profile.default.overrides]]
 filter = '''
 test(=commands::tracer::tests::slow_streaming_body_is_read)
 | test(=commands::tracer::tests::slow_tracer_times_out_once)
 | test(=commands::daemon::tests::sigterm_logs_stop_closes_and_returns_ok)
+| test(=shared::tests::assert_linear_fails_a_quadratic_pattern)
 '''
 priority = 50
