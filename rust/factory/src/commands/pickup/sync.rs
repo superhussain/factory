@@ -258,8 +258,58 @@ fn queue_open_items(io: &mut Io, home: &Path, row: &Value) -> Res<()> {
     })
 }
 
+/// True when a merged job's rollout or held items still need a session: the project file has a
+/// `## Rollout` line or an open backlog line follows up the job, and decision.md has no
+/// `## Rollout` line.
+pub(super) fn close_out_owed(home: &Path, project: &str, id: &str) -> Res<bool> {
+    let has_rollout = |text: &str| text.lines().any(|l| l == "## Rollout");
+    let read = |path: &str| -> Res<String> {
+        let r = api(home, "GET", path, None, &[200, 404], &[])?;
+        if r.status == 200 {
+            r.text()
+        } else {
+            Ok(String::new())
+        }
+    };
+    let md = fs::read_to_string(project_files(home, project)?.0).unwrap_or_default();
+    if !has_rollout(&md) {
+        let tags = [format!("(follow-up-of {id})"), format!("(sub-job-of {id})")];
+        let held = crate::commands::intake::unchecked_lines(&read("/api/backlog")?)
+            .iter()
+            .any(|(_, _, feature, _)| tags.iter().any(|t| feature.trim_end().ends_with(t)));
+        if !held {
+            return Ok(false);
+        }
+    }
+    let decision = read(&format!("/api/jobs/{project}/{id}/decision.md"))?;
+    Ok(!has_rollout(&decision))
+}
+
+/// Mark a merged job as owed one close-out session, unless it already carries a mark.
+pub(super) fn mark_close_out(home: &Path, id: &str) -> Res<()> {
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let unmarked = job_index(&data, id)
+            .map(|i| &data["jobs"][i])
+            .is_some_and(|j| {
+                get_str(j, "stage") == Some("merged")
+                    && j.get("github").and_then(|g| g.get("close_out")).is_none()
+            });
+        if !unmarked {
+            return Ok((None, ()));
+        }
+        patch_job(
+            &mut data,
+            id,
+            &json!({"github": {"close_out": {"due": now()}}}),
+        );
+        Ok((Some(dump_board(&data)), ()))
+    })
+}
+
 /// After pickup syncs a person merge: queue the job's open items, then record its usage and push
-/// its audit when this host has its transcripts. Best effort, never retried.
+/// its audit when this host has its transcripts, then mark the job when a session still owes its
+/// close-out. Best effort, never retried.
 pub(super) fn merged_close_out(io: &mut Io, home: &Path, row: &Value) {
     let id = text_of(row.get("id"));
     if let Err(e) = queue_open_items(io, home, row) {
@@ -277,6 +327,21 @@ pub(super) fn merged_close_out(io: &mut Io, home: &Path, row: &Value) {
         if let Err(e) = audit_push(&id) {
             let _ = audit_push_stopped(io, e);
         }
+    }
+    let marked = close_out_owed(home, &text_of(row.get("project")), &id).and_then(|owed| {
+        if owed {
+            mark_close_out(home, &id)
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(e) = marked {
+        let _ = io.err.write_all(e.stderr.as_bytes());
+        errln!(
+            io,
+            "pickup could not mark the close-out of {id}: exit {}; run /factory close-out {id} in a session",
+            e.code
+        );
     }
 }
 

@@ -669,7 +669,7 @@ fn backlog_rows(text: &str) -> Vec<&str> {
 }
 
 /// (raw line, slug, feature, context) for each well-formed unchecked backlog line.
-fn unchecked_lines(text: &str) -> Vec<(String, String, String, String)> {
+pub(crate) fn unchecked_lines(text: &str) -> Vec<(String, String, String, String)> {
     let lines = backlog_rows(text);
     let mut found = Vec::new();
     for (i, line) in lines.iter().enumerate() {
