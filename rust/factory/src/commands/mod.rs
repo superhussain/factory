@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod audit;
 pub mod bootstrap;
 pub mod build_landed;

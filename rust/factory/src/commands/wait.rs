@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
-use crate::commands::build_landed::run_unfinished;
+use crate::commands::activity::{
+    activity_line, new_commits, output_activity, paseo_tool, updated_at, worktree_head, Agent,
+};
+use crate::commands::build_landed::run_gap;
 use crate::commands::pipeline::{run_check, CheckExit, PRE_REVIEW_RUNNING};
 use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::{job_base, read_board};
@@ -27,6 +30,7 @@ use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, unive
 use crate::shared::pyjson::{dumps, DEFAULT};
 use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_eq, truthy};
+use crate::shared::time::unix_now;
 
 static WAIT_ARTIFACT: Pattern = Pattern::new(
     r"spec\.md|spec-evidence\.md|build\.md|decision\.md|pre-review\.md|walkthrough\.html|build\.walkthrough\.html|(spec|build|decision)\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.(md|html)",
@@ -34,9 +38,10 @@ static WAIT_ARTIFACT: Pattern = Pattern::new(
 );
 static SKIPPED_REVIEW: Pattern = Pattern::new(r"round-[1-9][0-9]*/review-(ux|ui)\.md", Flags::NONE);
 const WAIT_NAMES: &str = "Names: spec, build, decision (each reads its .md file), spec.md, spec-evidence.md, build.md, decision.md, pre-review.md, walkthrough.html, build.walkthrough.html, spec.html, build.html, decision.html, round-<N>/review-<security|ux|ui|code>.md or .html.";
-const WAIT_USAGE: &str = "usage: wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]";
+const WAIT_USAGE: &str =
+    "usage: wait <project-slug>/<job-id> <artifact>... [--output <path>] [--timeout S] [--hold]";
 const WATCH_USAGE: &str =
-    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]";
+    "usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--output <path>] [--timeout S]";
 const TARGET_WAIT_USAGE: &str = "usage: wait --pr <pull-request-url> | --commit <commit-url> [--check <name>] [--timeout S], or wait --agent <id> [--server <server-id>] [--timeout S]";
 const UNTIL_WAIT_USAGE: &str =
     "usage: wait <project-slug>/<job-id> --until <command> [--timeout S]";
@@ -58,6 +63,26 @@ const ALIVE_SECONDS: f64 = 30.0;
 
 /// `agent_rows` as the wait loops take it: the server and agent id to the rows that can hold it.
 type AgentRows<'a> = dyn Fn(Option<&str>, &str) -> Res<Option<Value>> + 'a;
+
+/// The last tool a Paseo agent id on this host called, `paseo_tool` outside tests.
+type AgentTool<'a> = dyn Fn(&str) -> Option<String> + 'a;
+
+/// A Paseo agent last updated at, with its last tool when it runs on this host.
+fn paseo_agent(at: Option<i64>, server: Option<&str>, id: &str, tool: &AgentTool) -> Agent {
+    let local = routed(server, paseo_server().as_deref()).is_none();
+    Agent {
+        at,
+        tool: local.then(|| tool(id)).flatten(),
+    }
+}
+
+/// The path after `--output`, unless one was already given.
+fn output_arg<'a>(given: Option<&Path>, value: Option<&'a String>, usage: &str) -> Res<&'a Path> {
+    value
+        .filter(|v| given.is_none() && !v.is_empty() && !v.starts_with('-'))
+        .map(Path::new)
+        .ok_or_else(|| fail(format!("--output takes one path. {usage}"), 2))
+}
 
 fn bad_server(usage: &str) -> Exit {
     fail(
@@ -194,7 +219,7 @@ pub(crate) fn status_line(event: &str, target: &str, pairs: &[(&str, &str)]) -> 
 /// latest run is unfinished.
 fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
     let text = universal_newlines(String::from_utf8_lossy(&fs::read(p)?).into_owned());
-    if artifact == "build.md" && run_unfinished(&text) {
+    if artifact == "build.md" && run_gap(&text).is_some() {
         return Ok(String::new());
     }
     Ok(splitlines(&text, false)
@@ -202,16 +227,15 @@ fn first_line(artifact: &str, p: &Path) -> io::Result<String> {
         .map_or(String::new(), |l| l.to_string()))
 }
 
-/// True when `build.md` reads empty because its latest run section is unfinished, not because the
-/// file is empty.
-fn unfinished_build(folder: &Path, artifact: &str, line: &str) -> bool {
-    artifact == "build.md"
-        && line.is_empty()
-        && fs::read(folder.join(artifact)).is_ok_and(|b| {
-            run_unfinished(&universal_newlines(
-                String::from_utf8_lossy(&b).into_owned(),
-            ))
-        })
+/// Why `build.md` reads empty though it holds text, worded to follow its file name.
+fn build_gap(folder: &Path, artifact: &str, line: &str) -> Option<String> {
+    if artifact != "build.md" || !line.is_empty() {
+        return None;
+    }
+    let bytes = fs::read(folder.join(artifact)).ok()?;
+    run_gap(&universal_newlines(
+        String::from_utf8_lossy(&bytes).into_owned(),
+    ))
 }
 
 /// Each present artifact's first line, refusing any linked file, parent or job folder.
@@ -314,6 +338,7 @@ fn wait_run(
     say: &dyn Fn(&str),
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut refresh) = (Vec::new(), None, false);
+    let mut output = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--hold" {
@@ -327,6 +352,9 @@ fn wait_run(
                 (None, Some(t)) => timeout = Some(t),
                 _ => return Err(fail("--timeout takes one value from 0 to 600 seconds", 2)),
             }
+            i += 2;
+        } else if args[i] == "--output" {
+            output = Some(output_arg(output, args.get(i + 1), WAIT_USAGE)?);
             i += 2;
         } else if let Some(name) = artifact_name(&args[i]) {
             artifacts.push(name);
@@ -349,6 +377,7 @@ fn wait_run(
     let start = (io.now)();
     let deadline = start + timeout as f64;
     let mut said = false;
+    let head = worktree_head(home, slug, job_id);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let missing: Vec<&str> = artifacts
@@ -369,20 +398,29 @@ fn wait_run(
         }
         let now = (io.now)();
         if now >= deadline && !(now < start + WAIT_FLOOR as f64 && covered(&artifacts)) {
+            let activity = activity_line(
+                output.map(output_activity).as_ref(),
+                head.as_ref().and_then(new_commits).as_ref(),
+                unix_now(),
+            )
+            .map_or(String::new(), |line| format!("\n{line}"));
             if !missing.is_empty() {
-                return Err(fail(format!("still missing: {}", missing.join(", ")), 3));
+                return Err(fail(
+                    format!("still missing: {}{activity}", missing.join(", ")),
+                    3,
+                ));
             }
             let read: Vec<String> = malformed
                 .iter()
-                .map(|a| {
-                    if unfinished_build(&folder, a, &lines[*a]) {
-                        format!("{a} latest run section is not filled in yet")
-                    } else {
-                        format!("{a} reads \"{}\"", printable_line(&lines[*a], 60))
-                    }
+                .map(|a| match build_gap(&folder, a, &lines[*a]) {
+                    Some(gap) => format!("{a} {gap}"),
+                    None => format!("{a} reads \"{}\"", printable_line(&lines[*a], 60)),
                 })
                 .collect();
-            return Err(fail(format!("no valid first line: {}", read.join(", ")), 5));
+            return Err(fail(
+                format!("no valid first line: {}{activity}", read.join(", ")),
+                5,
+            ));
         }
         if now >= deadline && !said {
             said = true;
@@ -498,15 +536,18 @@ fn agent_wait_run(
     timeout: u64,
     io: &Io,
     rows: &AgentRows,
+    tool: &AgentTool,
 ) -> Res<(String, i32)> {
     let start = (io.now)();
     let (mut usable, mut was_stopped) = (false, false);
     let mut status = "unknown".to_string();
     let mut full = id.to_string();
+    let mut at = None;
     loop {
         if let Some(list) = rows(server, id)? {
             let row = paseo_row(&full, &list)?;
             full = full_id(full, row);
+            at = updated_at(row);
             status = row
                 .map_or("missing", |a| a["status"].as_str().unwrap_or("unknown"))
                 .to_string();
@@ -533,7 +574,10 @@ fn agent_wait_run(
             return Err(fail(why, 5));
         }
         if elapsed >= timeout as f64 {
-            return Ok((status_line("timeout", id, &[("agent", &status)]), 3));
+            let agent = paseo_agent(at, server, &full, tool);
+            let activity = activity_line(Some(&agent), None, unix_now()).unwrap_or_default();
+            let status = status_line("timeout", id, &[("agent", &status)]);
+            return Ok((format!("{activity}\n{status}"), 3));
         }
         let wait = if was_stopped {
             AGENT_CONFIRM_SECONDS
@@ -560,7 +604,14 @@ fn target_wait_cmd(call: &Call) -> Res<()> {
                 now: &now,
                 sleep: &sleep,
             };
-            agent_wait_run(&id, server.as_deref(), timeout, &io, &agent_rows)?
+            agent_wait_run(
+                &id,
+                server.as_deref(),
+                timeout,
+                &io,
+                &agent_rows,
+                &paseo_tool,
+            )?
         }
     };
     print!("{text}");
@@ -726,7 +777,7 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
 
 /// Run hold once when a session tag is set, then return one JSON line and the `status:` line when
 /// every artifact has a valid first line, --timeout passes, or a file keeps an invalid non-empty
-/// first line for two reads.
+/// first line for two reads. A timeout puts the `activity:` line first.
 #[allow(clippy::too_many_arguments)]
 fn watch_run(
     home: &Path,
@@ -737,9 +788,11 @@ fn watch_run(
     session: bool,
     io: &Io,
     rows: &AgentRows,
+    tool: &AgentTool,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
     let (mut agent, mut server): (Option<&str>, Option<&str>) = (None, None);
+    let mut output = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--pr" {
@@ -776,6 +829,9 @@ fn watch_run(
                 _ => return Err(bad_server(WATCH_USAGE)),
             }
             i += 2;
+        } else if args[i] == "--output" {
+            output = Some(output_arg(output, args.get(i + 1), WATCH_USAGE)?);
+            i += 2;
         } else if let Some(name) = artifact_name(&args[i]) {
             artifacts.push(name);
             i += 1;
@@ -791,6 +847,12 @@ fn watch_run(
     }
     if server.is_some() && agent.is_none() {
         return Err(bad_server(WATCH_USAGE));
+    }
+    if output.is_some() && agent.is_some() {
+        return Err(fail(
+            format!("pass --output or --agent, not both. {WATCH_USAGE}"),
+            2,
+        ));
     }
     if artifacts.is_empty() && !watch_pr && agent.is_none() {
         return Err(fail(WATCH_USAGE, 2));
@@ -844,6 +906,8 @@ fn watch_run(
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
     let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
     let mut full = agent.unwrap_or_default().to_string();
+    let mut updated = None;
+    let head = worktree_head(home, slug, job_id);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
         let bad: BTreeMap<String, String> = artifacts
@@ -867,6 +931,7 @@ fn watch_run(
                 if let Some(list) = rows(server, id)? {
                     let row = paseo_row(&full, &list)?;
                     full = full_id(full, row);
+                    updated = updated_at(row);
                     agent_status = row.map_or(Value::from("missing"), |a| a["status"].clone());
                     agent_stopped = stopped(row);
                 }
@@ -930,7 +995,17 @@ fn watch_run(
             eprintln!("{}", missing_hint(&full));
         }
         let status = status_line(event, &format!("{slug}/{job_id}"), &pairs);
-        return Ok(format!("{}\n{status}", dumps(&out, DEFAULT)));
+        let activity = if event == "timeout" {
+            let seen = agent
+                .map(|_| paseo_agent(updated, server, &full, tool))
+                .or_else(|| output.map(output_activity));
+            let commits = head.as_ref().and_then(new_commits);
+            activity_line(seen.as_ref(), commits.as_ref(), unix_now())
+                .map_or(String::new(), |line| line + "\n")
+        } else {
+            String::new()
+        };
+        return Ok(format!("{activity}{}\n{status}", dumps(&out, DEFAULT)));
     }
 }
 
@@ -961,6 +1036,7 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             session,
             &io,
             &agent_rows,
+            &paseo_tool,
         )?
     );
     Ok(())
@@ -1240,6 +1316,8 @@ mod tests {
 
     use crate::shared::exit::exit;
     use crate::shared::fs::temp_dir;
+    use crate::shared::proc::git;
+    use crate::shared::time::PINNED_NOW;
 
     /// A temp home holding `jobs/sample/<job>/round-1`, and that job folder.
     fn home(name: &str, job: &str) -> (PathBuf, PathBuf) {
@@ -1527,6 +1605,162 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    /// A git worktree for sample/<job> under home, with one commit.
+    fn job_worktree(home: &Path, job: &str) -> PathBuf {
+        let wt = home.join("worktrees/sample").join(job);
+        fs::create_dir_all(&wt).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Sample"],
+            &["config", "user.email", "sample@example.test"],
+            &["commit", "-q", "--allow-empty", "-m", "Start"],
+        ] {
+            git(&wt, args);
+        }
+        wt
+    }
+
+    const UNTESTED: &str = "## Run 1\n\nRouting: synthetic\n\n### Assertion ledger\n\n| 2 | Header row is present | untested | pending |\n";
+
+    #[test]
+    fn wait_timeout_prints_activity() {
+        let (home, folder) = home("wait-activity", "001-sample-job");
+        let wt = job_worktree(&home, "001-sample-job");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| {
+                if clock.get() == 0.0 {
+                    git(
+                        &wt,
+                        &[
+                            "commit",
+                            "-q",
+                            "--allow-empty",
+                            "-m",
+                            "Add the export route",
+                        ],
+                    );
+                }
+                clock.set(clock.get() + s);
+            },
+        };
+        let e = wait(&home, &["build.md", "--timeout", "0"], &io).unwrap_err();
+        assert_eq!(
+            (e.code, e.stderr.as_str()),
+            (3, "still missing: build.md\nactivity: new_commits=0\n")
+        );
+        fs::write(folder.join("build.md"), UNTESTED).unwrap();
+        let missing = home.join("missing.output");
+        let args = [
+            "build.md",
+            "--output",
+            missing.to_str().unwrap(),
+            "--timeout",
+            "5",
+        ];
+        let e = wait(&home, &args, &io).unwrap_err();
+        let sha = git(&wt, &["rev-parse", "--short", "HEAD"]);
+        assert_eq!(
+            (e.code, e.stderr),
+            (5, format!("no valid first line: build.md latest run still has untested rows: 2\nactivity: last_activity=unknown quiet=unknown last_tool=unknown new_commits=1 latest=\"{sha} Add the export route\"\n"))
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn watch_timeout_prints_activity() {
+        let (home, folder) = home("watch-activity", "042-sample-export");
+        PINNED_NOW.with(|p| p.set(Some(1_798_120_920)));
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        fs::write(folder.join("build.md"), UNTESTED).unwrap();
+        let json = "{\"event\": \"timeout\", \"files\": {\"build.md\": \"\"}, \"pr\": null, \"elapsed\": 60";
+        let status = "status: timeout sample/042-sample-export build.md=pending";
+        assert_eq!(
+            watch(&home, &["build.md", "--timeout", "60"], &io).unwrap(),
+            format!("{json}}}\n{status}\n")
+        );
+        let transcript = home.join("a1.output");
+        fs::write(&transcript, "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}}\n").unwrap();
+        let output = [
+            "build.md",
+            "--timeout",
+            "60",
+            "--output",
+            transcript.to_str().unwrap(),
+        ];
+        let out = watch(&home, &output, &io).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 3, "{out}");
+        assert!(lines[0].starts_with("activity: last_activity=2"), "{out}");
+        assert!(lines[0].ends_with("s last_tool=Bash"), "{out}");
+        assert_eq!(lines[1..], [&format!("{json}}}"), status]);
+
+        job_worktree(&home, "042-sample-export");
+        let paseo = || {
+            Some(
+                json!([{"id": "a1b2c3d4", "status": "running", "updatedAt": "2026-12-24T14:01:20.123Z"}]),
+            )
+        };
+        let agent = ["build.md", "--timeout", "60", "--agent", "a1b2c3"];
+        assert_eq!(
+            watch_paseo(&home, &agent, &io, &paseo).unwrap(),
+            format!("activity: last_activity=2026-12-24T14:01:20Z quiet=40s last_tool=tool-a1b2c3d4 new_commits=0\n{json}, \"agent\": {{\"id\": \"a1b2c3\", \"status\": \"running\"}}}}\n{status} agent=running\n")
+        );
+        let remote = [&agent[..], &["--server", "srv_far"]].concat();
+        let out = watch_paseo(&home, &remote, &io, &paseo).unwrap();
+        assert!(out.contains(" quiet=40s last_tool=unknown "), "{out}");
+
+        let idle = || Some(json!([{"id": "a1b2c3", "status": "idle"}]));
+        let out = watch_paseo(&home, &agent, &io, &idle).unwrap();
+        assert!(out.starts_with("{\"event\": \"agent\""), "{out}");
+        fs::write(folder.join("build.md"), "## Run 1\n\nRouting: synthetic\n").unwrap();
+        let out = watch(&home, &output, &io).unwrap();
+        assert!(out.starts_with("{\"event\": \"files\""), "{out}");
+        assert!(!out.contains("activity:"), "{out}");
+        PINNED_NOW.with(|p| p.set(None));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn output_option_usage() {
+        let (home, _) = home("output-usage", "042-sample-export");
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| {},
+        };
+        let code = |r: Res<String>| r.map_err(|e| (e.code, e.stderr)).unwrap_err();
+        for args in [
+            &["build.md", "--output"][..],
+            &["build.md", "--output", ""],
+            &["build.md", "--output", "--hold"],
+            &["build.md", "--output", "a", "--output", "b"],
+        ] {
+            let why = |usage| (2, format!("--output takes one path. {usage}\n"));
+            assert_eq!(code(wait(&home, args, &io)), why(WAIT_USAGE));
+            assert_eq!(code(watch(&home, args, &io)), why(WATCH_USAGE));
+        }
+        assert_eq!(
+            code(watch(&home, &["--output", "a", "--agent", "a1b2c3"], &io)),
+            (
+                2,
+                format!("pass --output or --agent, not both. {WATCH_USAGE}\n")
+            )
+        );
+        assert_eq!(
+            code(watch(&home, &["--output", "a"], &io)),
+            (2, format!("{WATCH_USAGE}\n"))
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
+
     fn watch(home: &Path, args: &[&str], io: &Io) -> Res<String> {
         watch_run(
             home,
@@ -1537,6 +1771,7 @@ mod tests {
             true,
             io,
             &|_, _| Ok(None),
+            &|_| None,
         )
     }
 
@@ -1555,6 +1790,7 @@ mod tests {
             true,
             io,
             &|_, _| Ok(paseo()),
+            &|id| Some(format!("tool-{id}")),
         )
     }
 
@@ -1633,7 +1869,7 @@ mod tests {
         };
         assert_eq!(
             watch_paseo(&home, &["--agent", "a1b2c3", "--timeout", "540"], &io, &|| None).unwrap(),
-            "{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\nstatus: timeout sample/042-sample-export agent=unknown\n"
+            "activity: last_activity=unknown quiet=unknown last_tool=tool-a1b2c3\n{\"event\": \"timeout\", \"files\": {}, \"pr\": null, \"elapsed\": 540, \"agent\": {\"id\": \"a1b2c3\", \"status\": null}}\nstatus: timeout sample/042-sample-export agent=unknown\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1955,6 +2191,7 @@ mod tests {
             false,
             &io,
             &|_, _| Ok(None),
+            &|_| None,
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
@@ -2684,7 +2921,14 @@ mod tests {
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let out = agent_wait_run("a1b2c3", None, timeout, &io, &|_, _| Ok(paseo(clock.get())));
+        let out = agent_wait_run(
+            "a1b2c3",
+            None,
+            timeout,
+            &io,
+            &|_, _| Ok(paseo(clock.get())),
+            &|id| Some(format!("tool-{id}")),
+        );
         (out, clock.get())
     }
 
@@ -2700,7 +2944,15 @@ mod tests {
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let e = agent_wait_run("a1b2c3", Some("srv_far"), 7080, &io, &|_, _| Ok(None)).unwrap_err();
+        let e = agent_wait_run(
+            "a1b2c3",
+            Some("srv_far"),
+            7080,
+            &io,
+            &|_, _| Ok(None),
+            &|_| None,
+        )
+        .unwrap_err();
         assert_eq!(
             (e.code, e.stderr.as_str()),
             (
@@ -2785,7 +3037,7 @@ mod tests {
         let (out, _) = agent_wait(100, &|_| row("idle", 1));
         assert_eq!(
             out.unwrap(),
-            ("status: timeout a1b2c3 agent=idle\n".to_string(), 3)
+            ("activity: last_activity=unknown quiet=unknown last_tool=tool-a1b2c3\nstatus: timeout a1b2c3 agent=idle\n".to_string(), 3)
         );
     }
 
@@ -2804,7 +3056,7 @@ mod tests {
         let (out, at) = agent_wait(7080, &|_| row("running", 0));
         assert_eq!(
             out.unwrap(),
-            ("status: timeout a1b2c3 agent=running\n".to_string(), 3)
+            ("activity: last_activity=unknown quiet=unknown last_tool=tool-a1b2c3\nstatus: timeout a1b2c3 agent=running\n".to_string(), 3)
         );
         assert_eq!(at, 7080.0);
         let (out, at) = agent_wait(7080, &|_| None);

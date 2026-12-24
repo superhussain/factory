@@ -75,7 +75,7 @@ static RETRO_ENV_NOISE: [(&str, Pattern); 4] = [
     ),
     ("node_crash", Pattern::new(r"^Node\.js v\d", Flags::M)),
 ];
-pub(crate) static RETRO_POLLS: [(&str, Pattern); 3] = [
+static RETRO_POLLS: [(&str, Pattern); 3] = [
     (
         "until_file",
         Pattern::new(r"\buntil \[ -[fs] ", Flags::NONE),
@@ -89,6 +89,19 @@ pub(crate) static RETRO_POLLS: [(&str, Pattern); 3] = [
         Pattern::new(r"stat -c %Y|stat -f %m", Flags::NONE),
     ),
 ];
+
+/// The first background task output text names, other than as the value of `--output`, which a
+/// wait follows for the caller.
+pub(crate) fn polled_output(text: &str) -> Option<String> {
+    let (_, task_output) = RETRO_POLLS.iter().find(|(k, _)| *k == "task_output")?;
+    let mut last = "";
+    text.split_whitespace().find_map(|word| {
+        let followed = std::mem::replace(&mut last, word) == "--output";
+        let m = task_output.search(word).filter(|_| !followed)?;
+        Some(m[0].to_string())
+    })
+}
+
 static RETRO_JOB: Pattern = Pattern::new(r"factory-(\d{2,5})-", Flags::NONE);
 static RED_FLAG_TITLE: Pattern = Pattern::new(r"Red flag: (\S+) via (\S+)", Flags::NONE);
 static BACKLOG_ITEM: Pattern = Pattern::new(r"- \[([ x])\] ([\w-]+): \S", Flags::NONE);
@@ -706,8 +719,12 @@ fn scan(path: &Path, main: bool) -> io::Result<Value> {
                 };
                 if let Some(Value::String(target)) = target {
                     let hits = scan_set().matches(target);
-                    for (n, (_, p)) in RETRO_POLLS.iter().enumerate() {
-                        polls[n] += i64::from(hits.matched(n) && p.search(target).is_some());
+                    for (n, (k, p)) in RETRO_POLLS.iter().enumerate() {
+                        let polled = || match *k {
+                            "task_output" => polled_output(target).is_some(),
+                            _ => p.search(target).is_some(),
+                        };
+                        polls[n] += i64::from(hits.matched(n) && polled());
                     }
                     if name == "Bash" {
                         count(&mut cmds, command_key(target));
@@ -7042,6 +7059,21 @@ mod tests {
             matched.iter().all(|n| n.load(Ordering::Relaxed) > 0),
             "{matched:?}"
         );
+    }
+
+    #[test]
+    fn followed_output_is_not_counted() {
+        let projects = temp_dir("retro-followed-output");
+        let polls = |command: &str| {
+            let input = json!({"command": command});
+            let scan = scan_of(&projects, &[assistant("a1", &[("Bash", input)])]);
+            scan["polls"]["task_output"].clone()
+        };
+        let watch = "factory watch sample/042-sample-export build.md --output /tmp/tasks/b7.output";
+        assert_eq!(polls(watch), 0);
+        assert_eq!(polls("tail -n 3 /tmp/tasks/b7.output"), 1);
+        assert_eq!(polls(&format!("{watch}; cat /tmp/tasks/b7.output")), 1);
+        fs::remove_dir_all(projects).unwrap();
     }
 
     #[test]
