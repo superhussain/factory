@@ -67,6 +67,14 @@
         "FACTORY_SESSION": "s1"
       },
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -182,6 +190,14 @@
         "FACTORY_SESSION": "s1"
       },
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [

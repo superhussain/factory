@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod audit;
 pub mod bootstrap;
 pub mod build_landed;
@@ -9,6 +10,7 @@ pub mod daemon;
 pub mod daemon_catch_up;
 pub mod daemon_fast;
 pub mod dev_port;
+pub mod disk;
 pub mod ghpoll;
 pub mod heartbeat;
 pub mod install;

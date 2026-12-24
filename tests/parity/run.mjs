@@ -45,7 +45,7 @@ const text = (b) => Buffer.from(b, "latin1").toString("utf8");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 // claude is stubbed so a host's own claude on PATH never changes a case: bench checks for it.
-const TOOLS = ["gh", "paseo", "git", "crontab", "claude"];
+const TOOLS = ["gh", "paseo", "git", "crontab", "claude", "df"];
 const CASES = join(HERE, "cases");
 const GOLDEN = join(HERE, "golden");
 

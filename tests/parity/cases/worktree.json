@@ -12,7 +12,16 @@
       "id": "worktree/unknown-project",
       "argv": ["--home", "{home}", "worktree", "other/001-test"],
       "home": "worktree",
-      "stubs": {},
+      "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
       "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
       "exit": 4,
       "from": "tests/cli/test_cleanup.py::CleanupTest.test_bad_target_and_unknown_project"
@@ -21,7 +30,16 @@
       "id": "worktree/fetch-fails",
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
-      "stubs": {},
+      "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
       "routes": { "GET /api/board": [200, { "updated": "", "jobs": [] }] },
       "exit": 6,
       "from": "tests/cli/test_checkout_lineage.py::CheckoutLineageTest.test_failed_fetch_leaves_the_url_out"
@@ -31,6 +49,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -56,6 +82,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -87,6 +121,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -155,6 +197,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -198,6 +248,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -247,6 +305,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -321,6 +387,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -395,6 +469,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree-existing",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 5242880 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -469,6 +551,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree-existing",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -568,6 +658,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -689,7 +787,16 @@
       "id": "worktree/unsafe-board-branch",
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree",
-      "stubs": {},
+      "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
       "routes": {
         "GET /api/board": [
           200,
@@ -706,6 +813,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree-existing",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -806,6 +921,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree-prebuild",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [
@@ -908,6 +1031,14 @@
       "argv": ["--home", "{home}", "worktree", "sample/001-test"],
       "home": "worktree-prebuild-bad-json",
       "stubs": {
+        "df": [
+          {
+            "argv": ["-Pk", "{home}"],
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 104857600 104857600 50% /\n",
+            "stderr": "",
+            "code": 0
+          }
+        ],
         "git": [
           {
             "argv": [

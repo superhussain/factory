@@ -17,6 +17,7 @@ use crate::shared::home::device_name;
 use crate::shared::http::api;
 use crate::shared::proc::{git, origin_git};
 use crate::shared::project::{r2_target, safe_job_folder};
+use crate::shared::py::printable_line;
 use crate::shared::pyjson::loads;
 
 pub fn build_landed(call: &Call) -> Res<()> {
@@ -133,19 +134,79 @@ fn blocked_line(line: &str) -> bool {
     line.starts_with("BLOCKED:") || line.starts_with("BLOCKED-ENV:")
 }
 
-/// True while the last `## Run N` section is empty, still has the scaffold's routing placeholder,
-/// or has a `### ` heading with nothing under it. A blocked run counts as finished.
-pub(crate) fn run_unfinished(text: &str) -> bool {
+/// Why build.md is unfinished, worded to follow its file name. None when it is finished or blank.
+/// A blocked run counts as finished.
+pub(crate) fn run_gap(text: &str) -> Option<String> {
     let Some((_, section)) = latest_run_section(text) else {
-        return false;
+        let finished = text.trim().is_empty() || text.lines().any(|l| blocked_line(l.trim()));
+        return (!finished).then(|| "has no \"## Run <N>\" section yet".to_string());
     };
+    let unfilled = || Some("latest run section is not filled in yet".to_string());
     if section.first().is_none_or(|l| *l == SCAFFOLD_ROUTING) {
-        return true;
+        return unfilled();
     }
-    !section.iter().any(|l| blocked_line(l))
-        && section.iter().enumerate().any(|(i, l)| {
-            l.starts_with("### ") && section.get(i + 1).is_none_or(|n| n.starts_with("### "))
+    if section.iter().any(|l| blocked_line(l)) {
+        return None;
+    }
+    if section.iter().enumerate().any(|(i, l)| {
+        l.starts_with("### ") && section.get(i + 1).is_none_or(|n| n.starts_with("### "))
+    }) {
+        return unfilled();
+    }
+    let rows = untested_rows(&section);
+    if rows.is_empty() {
+        return None;
+    }
+    let more = match rows.len().saturating_sub(10) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!(
+        "latest run still has untested rows: {}{more}",
+        rows[..rows.len().min(10)].join(", ")
+    ))
+}
+
+/// The first cell of each assertion ledger row marked `untested` with no reason beside it.
+fn untested_rows(section: &[&str]) -> Vec<String> {
+    let plain = |cell: &str| {
+        cell.trim_matches(|c: char| c.is_whitespace() || matches!(c, '`' | '*'))
+            .to_lowercase()
+    };
+    let placeholder = |cell: &str| {
+        let text = plain(cell);
+        let text = text.strip_suffix('.').unwrap_or(&text);
+        matches!(text, "" | "-" | "pending" | "not run")
+            || (text.starts_with("not run") && text.ends_with("yet"))
+    };
+    section
+        .iter()
+        .skip_while(|l| **l != "### Assertion ledger")
+        .skip(1)
+        .take_while(|l| !l.starts_with("### "))
+        .filter_map(|l| {
+            let cells = row_cells(l.strip_prefix('|')?);
+            let open = cells.iter().enumerate().any(|(i, cell)| {
+                plain(cell) == "untested" && cells.get(i + 1).is_none_or(|e| placeholder(e))
+            });
+            let label = printable_line(cells[0], 20);
+            open.then(|| if label.is_empty() { "?".into() } else { label })
         })
+        .collect()
+}
+
+/// The cells of a table row, split on each `|` with no `\` before it.
+fn row_cells(row: &str) -> Vec<&str> {
+    let mut cells = Vec::new();
+    let mut start = 0;
+    for (i, _) in row.match_indices('|') {
+        if !row[..i].ends_with('\\') {
+            cells.push(&row[start..i]);
+            start = i + 1;
+        }
+    }
+    cells.push(&row[start..]);
+    cells
 }
 
 /// ("Run N", a line of the latest run section): its first line that starts `BLOCKED:` or
@@ -265,7 +326,7 @@ fn pickup_hosts(home: &Path, slug: &str) -> Result<(Vec<String>, Value), String>
 
 #[cfg(test)]
 mod tests {
-    use super::{env_block, env_route, latest_run_line, moved_blocks, run_unfinished, EnvRoute};
+    use super::{env_block, env_route, latest_run_line, moved_blocks, run_gap, EnvRoute};
     use crate::commands::build_scaffold::SCAFFOLD_ROUTING;
     use serde_json::{json, Value};
 
@@ -392,41 +453,81 @@ mod tests {
     }
 
     #[test]
-    fn run_unfinished_table() {
+    fn run_gap_table() {
+        let unfilled = Some("latest run section is not filled in yet");
+        let ledger = |rows: &str| {
+            format!("## Run 1\n\nRouting: one.\n\n### Assertion ledger\n\n| # | Criterion | Result | Evidence |\n| --- | --- | --- | --- |\n{rows}\n### Left open\n\n| 9 | later table | untested | pending |\n")
+        };
+        let two = Some("latest run still has untested rows: 2");
+        let many: String = (1..=12)
+            .map(|n| format!("| {n} | x | untested | pending |\n"))
+            .collect();
         let rows = [
-            ("# Build\n\n### Empty\n".to_string(), false),
-            ("## Run 1\n\n".to_string(), true),
-            (format!("## Run 1\n\n{SCAFFOLD_ROUTING}\n"), true),
+            (String::new(), None),
+            (" \n\n".to_string(), None),
+            ("# Build\n\n  BLOCKED: task 1: unclear.\n".to_string(), None),
+            ("BLOCKED-ENV: tool: workerd\n".to_string(), None),
+            (ledger("| 1 | a | passed | 4 tests |\n"), None),
+            (ledger("| 2 | a | untested | pending |\n"), two),
+            (ledger("| 2 | a | **Untested** | `Pending.` |\n"), two),
+            (ledger("| 2 | a | `untested` | not run on the commit yet. |\n"), two),
+            (ledger("| 2 | a | untested | not run |\n"), two),
+            (ledger("| 2 | a | untested | - |\n"), two),
+            (ledger("| 2 | a | untested |  |\n"), two),
+            (ledger("| 2 | a | untested |\n"), two),
+            (ledger("| 2 | a | untested\n"), two),
+            (ledger("| 2 | a \\| untested | passed | pending |\n"), None),
+            (ledger("| 2 | a | untested | needs device: no test phone |\n"), None),
+            (ledger("| 2 | a | untested | not run: blocked at task 3 |\n"), None),
+            (
+                ledger("|  | a | untested | pending |\n| a very long label for one row | a | untested | - |\n"),
+                Some("latest run still has untested rows: ?, a very long label fo"),
+            ),
+            (
+                ledger(&many),
+                Some("latest run still has untested rows: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more"),
+            ),
+            (
+                ledger("| 2 | a | untested | pending |\n").replace("one.\n", "one.\nBLOCKED: task 2: unclear.\n"),
+                None,
+            ),
+            (
+                ledger("| 2 | a | untested | pending |\n") + "\n## Run 2\n\nRouting: two.\n",
+                None,
+            ),
+            ("# Build\n\n### Empty\n".to_string(), Some("has no \"## Run <N>\" section yet")),
+            ("## Run 1\n\n".to_string(), unfilled),
+            (format!("## Run 1\n\n{SCAFFOLD_ROUTING}\n"), unfilled),
             (
                 "## Run 1\n\nRouting: one.\nBLOCKED: task 2: unclear.\n\n### Verification\n"
                     .to_string(),
-                false,
+                None,
             ),
             (
                 "## Run 1\n\nRouting: one.\nBLOCKED-ENV: tool: workerd\n\n### Verification\n"
                     .to_string(),
-                false,
+                None,
             ),
             (
                 "## Run 1\n\nRouting: one.\n\n### Verification\n\n### Left open\n\nNone.\n"
                     .to_string(),
-                true,
+                unfilled,
             ),
             (
                 "## Run 1\n\nRouting: one.\n\n### Left open\n\n## Screenshots\n".to_string(),
-                true,
+                unfilled,
             ),
             (
                 "## Run 1\n\nRouting: one.\n\n### Left open\n\nNone.\n".to_string(),
-                false,
+                None,
             ),
             (
                 "## Run 1\n\nRouting: one.\n\n## Run 2\n\n".to_string(),
-                true,
+                unfilled,
             ),
         ];
-        for (text, unfinished) in rows {
-            assert_eq!(run_unfinished(&text), unfinished, "{text:?}");
+        for (text, gap) in rows {
+            assert_eq!(run_gap(&text).as_deref(), gap, "{text:?}");
         }
     }
 

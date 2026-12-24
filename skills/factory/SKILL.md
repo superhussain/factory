@@ -218,8 +218,8 @@ patch exits non-zero, or for a field's meaning.
 
 | Waiting on | Command |
 | --- | --- |
-| A job file | `watch "$SLUG/<id>" <artifact>...` |
-| A Paseo worker | the same, plus `--agent <agent-id>`, and `--server <id>` off-host |
+| A job file from a native subagent | `watch "$SLUG/<id>" <artifact>... --output <output_file>` |
+| A Paseo worker | `watch "$SLUG/<id>" <artifact>... --agent <agent-id>`, and `--server <id>` off-host |
 | A review round | `round-wait "$SLUG/<id>" <N>` |
 | A PR | `watch "$SLUG/<id>" --pr` |
 | [No job](references/execution.md) | `wait --pr <url>`, `--commit <url>`, `--agent <id>` |
@@ -271,20 +271,20 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - Run the agents in the background and act on each completion notification. Then read the
   agent's file. While an agent runs and nothing else can move, start
   `"$RUNTIME" watch "$SLUG/<id>" <artifact>...` once, with the Bash tool's
-  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage.
-  For a Paseo worker, add `--agent <agent-id>`, the id
-  `agent record` took, so the watch also ends with `status: agent` once that worker
+  `run_in_background` and its timeout at 7200000 ms. Run one watch per stage. For a native subagent,
+  add `--output <output_file>`, the path its launch result prints. For a Paseo worker, add `--agent <agent-id>`,
+  the id `agent record` took, so the watch also ends with `status: agent` once that worker
   stops. Then read its file, and resume or redispatch it when the file is missing. Never
-  loop on `paseo ls`. `status: files` means every first line is valid and `build.md`'s
-  latest run section is filled in. On `status: timeout`, start it again. On
+  loop on `paseo ls`. `status: files` means every first line is valid, `build.md`'s latest run section is filled in, and no ledger row is
+  `untested` without a reason. On `status: timeout`, read the `activity:` line above the JSON line, then start the watch again. It shows the
+  last activity, last tool and new commits, so never check those yourself. On
   `status: malformed`, resume the agent whose file kept an invalid first line. With no
   background commands, run the watch in the foreground with `--timeout 540` and the Bash
   tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
   600000 ms. While a `watch` or `round-wait` covers the same files, `wait` keeps a shorter
   `--timeout` going until 240 s pass or that watch ends. Pass `--hold` to
-  refresh this session's claim first, so a re-run during a long build needs no separate
-  `hold`. Never poll for job files with `until` or `while`
+  refresh this session's claim first, so a re-run during a long build needs no separate `hold`. Never poll for job files with `until` or `while`
   loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
   report, not the end of the run. While an agent or background command

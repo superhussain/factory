@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, mine};
-use crate::commands::{intake, retro};
+use crate::commands::{disk, intake, retro};
 use crate::shared::board::{
     dump_board, escalated, job_base, job_branch, lead_of, load_board, patch_job, read_board,
     riders_of,
@@ -4037,6 +4037,7 @@ fn pre_review(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
 /// Run the base branch's checks file in the job worktree, write pre-review.md and print one JSON line.
 pub fn pre_review_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    disk::require_space(&home)?;
     flushed(|o| pre_review(&home, &slug, &job_id, o))
 }
 

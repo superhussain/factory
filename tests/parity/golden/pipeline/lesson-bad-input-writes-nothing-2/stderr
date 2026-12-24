@@ -72,13 +72,17 @@ usage:
                                             review-ux, review-ui, review-code, approve), or write it to
                                             <path> with mode 600 and print the path; build also claims a
                                             dev_ports port and scaffolds build.md's next run section
-  factory wait <project-slug>/<job-id> <artifact>... [--timeout S] [--hold]
+  factory wait <project-slug>/<job-id> <artifact>... [--output <path>] [--timeout S] [--hold]
                                             print each finished job file's first line, checking once a
                                             second for up to S seconds (default 540); exit 3 while one is
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim; while a watch
                                             or round-wait covers the same files, a shorter S lasts
-                                            until 240 seconds pass or that watch ends
+                                            until 240 seconds pass or that watch ends; build.md counts
+                                            once its latest run section is filled in and no ledger row
+                                            is untested without a reason; a timeout adds an "activity:"
+                                            line with the last activity and last tool of the subagent
+                                            whose output file is --output, and the worktree's new commits
   factory wait <project-slug>/<job-id> --until <command> [--timeout S]
                                             run <command> with sh -c in this folder every 30 seconds
                                             until it exits 0 or S seconds pass (default 7080, max
@@ -94,16 +98,20 @@ usage:
                                             --server, is stopped on two reads; print each check that
                                             did not pass, then "status: <event> <target>" with
                                             key=value counts (default 7080, max 7080 seconds); a failed
-                                            check or agent exits 1, a timeout 3, a missing check or
-                                            agent 4, no usable gh or paseo reply 5
-  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--timeout S]
+                                            check or agent exits 1, a timeout 3 (for an agent, after an
+                                            "activity:" line), a missing check or agent 4, no usable gh
+                                            or paseo reply 5
+  factory watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--output <path>] [--timeout S]
                                             print one JSON line when every job file has a valid first
                                             line, one keeps an invalid first line, --pr's next leaves
                                             wait, --agent's Paseo agent, on this host or on connected
                                             host --server, goes idle, errors or closes with no
                                             background work left, or leaves paseo ls, or S seconds pass
                                             (default 7080, max 7080); build.md counts once its latest
-                                            run section is filled in; the last line is
+                                            run section is filled in and no ledger row is untested
+                                            without a reason; a timeout first prints an "activity:"
+                                            line for --agent or for the subagent whose output file is
+                                            --output, with the worktree's new commits; the last line is
                                             "status: <event> <project-slug>/<job-id>" with one key=value
                                             per file, then pr= and agent=; runs hold first and every 600
                                             seconds when a session tag is set

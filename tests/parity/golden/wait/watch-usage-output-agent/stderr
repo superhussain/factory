@@ -1,0 +1,1 @@
+pass --output or --agent, not both. usage: watch <project-slug>/<job-id> [<artifact>...] [--pr] [--agent <id> [--server <server-id>]] [--output <path>] [--timeout S]
