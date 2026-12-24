@@ -790,6 +790,7 @@ and `defect <m>: severity must be high, medium or low`.
 | 5 | Check connectivity, HTTPS endpoint, Access policy and token renewal; origin failures also stop. Do not expose credentials while diagnosing. |
 | 6 | Stop on another owner, drift, conflict or unsafe link/junction/unlistable path. Never retry/take over automatically. |
 | 8 | `audit` and `audit push`: a flag pattern hit its regex backtrack limit, so the transcript could not be fully scanned (`audit push` uploads a skip marker instead of its rows, or uploads nothing after the error when it cannot read the rows already pushed); pickup retries once the transcript changes, or on its next run when the read failed. `checks`: an earned-autonomy hold, so a person merges. |
+| 10 | `start`, `worktree`, `pre-review`: less than 5 GiB is free on the disk that holds the factory home. Free space with one of the printed `factory cleanup` commands, then run the command again. |
 
 `factory stop <worktree>` exits 6 when it refuses to check processes: the path is
 empty, cannot be resolved, is a link or sits under one, or, where there is no

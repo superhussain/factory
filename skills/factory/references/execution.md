@@ -281,6 +281,42 @@ which host it runs on. Exit 5 with a host message means this host's Paseo cannot
 host. A watch that never gets a reply ends with `agent=unknown`, which does not mean the agent
 stopped.
 
+## Low disk space
+
+`start`, `worktree` and `pre-review` exit 10 when the disk that holds the factory home
+has less than 5 GiB free. The message lists the merged job worktrees that cleanup can remove.
+
+1. Stop. Start no builder and no review round. Never run `cleanup`, delete files or
+   retry the command to get past it.
+2. Write `needs.md` with this text, then `push "$SLUG/<id>"`:
+
+   ```text
+   # Free disk space on <device>
+
+   <the full message the command printed>
+
+   ## Steps
+   1. On <device>, run one of the cleanup commands above, or free space another way.
+   2. Check that `df -h <factory home>` shows at least 5 GiB free.
+
+   ## Question: Disk space
+   Is there enough space on <device> now?
+   Pick: one
+   - Space is free (recommended): the job repeats the stopped step.
+   - Close the job: nothing more runs.
+
+   ## When you are done
+   <resume line>
+   ```
+
+3. Patch `{"stage": "needs-human", "note": "<first line of the message>", "needs": "answer the questions at $DASHBOARD#<id>/needs"}` and stop.
+
+The resume line depends on the command that stopped:
+
+- `start`: ``Set the stage to `spec` and run the spec row of recover.md.``
+- `worktree`: ``Set the stage to `<the stage before the stop>` and run its row in recover.md.``
+- `pre-review`: ``Set the stage to `build`, then run loop step 4 of feature.md from `pre-review` on.``
+
 ## Waiting on a condition
 
 Wait for a condition no other wait covers, such as free disk space, a service or a test
