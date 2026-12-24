@@ -224,7 +224,7 @@
         "df": [
           {
             "argv": ["-Pk", "{home}"],
-            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 209715200 157696 100% /\n",
+            "stdout": "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdc 209715200 209715200 5242879 100% /\n",
             "stderr": "",
             "code": 0
           }
