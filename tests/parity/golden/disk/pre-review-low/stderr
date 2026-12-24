@@ -1,0 +1,6 @@
+low disk: 0.1 GiB free on the disk that holds {home}, below the 5 GiB floor
+Merged job worktrees on this host that cleanup can remove:
+  factory cleanup sample/101-old-search
+  factory cleanup sample/102-dark-mode
+factory cleanup --all removes every merged or closed job's worktree on this host and saves uncommitted work as a patch first.
+Nothing was removed.
