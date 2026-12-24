@@ -210,8 +210,11 @@ Copy `Check` from the spec criterion's check, adding only a working directory or
 project file's command prefix. `Expected` is the exit status, output or state the
 check must show. Never change `Expected` after the check runs. Then set `Result` to
 `passed`, `failed` or `untested`, and put what you observed in `Evidence`, in a few
-words or a link to `build-evidence.md`. An `untested` row starts `Evidence` with its
-reason: `needs device`, `needs a person`, or the blocker that stopped it.
+words or a link to `build-evidence.md`. Until you run a row's check, set `Result` to
+`untested` and `Evidence` to `pending`, which means not checked yet. `wait` and `watch`
+treat the page as unfinished while a row says that. Before you finish, replace each one
+with a result or a reason. A row you leave `untested` starts `Evidence` with its reason:
+`needs device`, `needs a person`, or the blocker that stopped it.
 Every other check runs.
 
 When spec.md has a `## Repro` section, reproduce before you fix. Run its test or

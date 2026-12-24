@@ -281,6 +281,12 @@ which host it runs on. Exit 5 with a host message means this host's Paseo cannot
 host. A watch that never gets a reply ends with `agent=unknown`, which does not mean the agent
 stopped.
 
+On a timeout, `wait --agent`, `watch` and `wait` on job files print an `activity:` line.
+`last_activity`, `quiet` and `last_tool` come from the Paseo agent, or from the subagent output
+file given with `--output <path>`. `new_commits` counts commits in the job's worktree since the
+call started. A value it cannot read is `unknown`. For an agent on another host, `last_tool` is
+always `unknown`.
+
 ## Waiting on a condition
 
 Wait for a condition no other wait covers, such as free disk space, a service or a test
