@@ -82,7 +82,8 @@ fn low_message(home: &Path, free_kib: u64, jobs: &Result<Vec<Value>, String>) ->
                 "No merged job worktree is left on this host.".to_string()
             }
             targets => targets.iter().fold(
-                "Merged job worktrees on this host that cleanup can remove:".to_string(),
+                "Merged job worktrees still on this host. Cleanup keeps one that has uncommitted changes:"
+                    .to_string(),
                 |list, target| format!("{list}\n  factory cleanup {target}"),
             ),
         },
@@ -174,7 +175,7 @@ mod tests {
         };
         assert_eq!(
             block(Ok(vec![job("101-a", "merged")])),
-            "Merged job worktrees on this host that cleanup can remove:\n  factory cleanup sample/101-a"
+            "Merged job worktrees still on this host. Cleanup keeps one that has uncommitted changes:\n  factory cleanup sample/101-a"
         );
         assert_eq!(
             block(Ok(Vec::new())),
