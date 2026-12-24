@@ -172,6 +172,31 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
       );
       await frame.click("[data-st=page]");
 
+      const names = await frame.$$eval("nav.toc a", (links) => links.map((a) => a.textContent));
+      assert.equal(await frame.evaluate(() => innerWidth < 980), true, "the contents are a strip");
+      await frame.focus("nav.toc a");
+      const back = names.slice(0, -1).reverse();
+      const cutLinks = [];
+      for (const [i, name] of [...names.slice(1), ...back].entries()) {
+        if (i >= back.length) await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+        const shown = await frame.evaluate(() => {
+          const link = document.activeElement;
+          const { outlineWidth, outlineOffset } = getComputedStyle(link);
+          const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+          const box = link.getBoundingClientRect();
+          const strip = link.parentElement.getBoundingClientRect();
+          return {
+            name: link.textContent,
+            whole: box.left - ring >= strip.left && box.right + ring <= strip.right,
+          };
+        });
+        assert.equal(shown.name, name);
+        if (!shown.whole) cutLinks.push(name);
+      }
+      assert.deepEqual(cutLinks, [], "the contents strip shows each link's whole focus ring");
+
       await page.click("#d-doc .html-page-expand");
       frame = await kitFrame(page);
       assert.deepEqual(
