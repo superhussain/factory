@@ -1724,6 +1724,7 @@ mod tests {
         let out = watch(&home, &output, &io).unwrap();
         assert!(out.starts_with("{\"event\": \"files\""), "{out}");
         assert!(!out.contains("activity:"), "{out}");
+        PINNED_NOW.with(|p| p.set(None));
         fs::remove_dir_all(home).unwrap();
     }
 
