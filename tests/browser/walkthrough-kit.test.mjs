@@ -2,8 +2,8 @@
 // picked state, and keeps every pane in one place, the number card keeps its
 // path on one line at 1280, and Escape in the sample Expanded state resets the sample
 // without collapsing the dashboard box. The next Escape collapses it. Its colors and fonts are the
-// dashboard's own in both themes, and an expanded page puts its contents beside the text.
-// On a phone every toggle label fits.
+// dashboard's own in both themes, and an expanded page puts its contents beside the text
+// with every diagram whole. On a phone every toggle label fits.
 // node --test.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -183,6 +183,16 @@ test("the kit's sample Escape stays in the kit and the number card keeps its pat
         })),
         { beside: true, sideways: false },
         "the contents rail sits beside the expanded page",
+      );
+      await frame.click("[data-flow=today]");
+      assert.deepEqual(
+        await frame.$$eval("svg.wide", (svgs) =>
+          svgs
+            .filter((svg) => svg.parentElement.scrollWidth > svg.parentElement.clientWidth)
+            .map((svg) => svg.getAttribute("aria-label")),
+        ),
+        [],
+        "every diagram fits beside the contents rail",
       );
       await frame.click("[data-st=exp]");
       await page.evaluate(() => {

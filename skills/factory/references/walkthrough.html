@@ -106,6 +106,7 @@ figcaption b{color:var(--text)}
 .scroll{overflow-x:auto;max-width:100%;position:relative}
 svg{display:block}
 svg.wide{max-width:none;height:auto}
+@media(min-width:1200px){svg.wide{max-width:100%}}
 svg text{font-family:var(--mono);font-size:12px;fill:var(--text)}
 svg .dim{fill:var(--text-dim)}
 svg .node rect,svg .node path.sh{fill:var(--bg);stroke:var(--border-bright);stroke-width:1.5}
@@ -134,6 +135,8 @@ svg .hdr{font-size:12px;font-weight:700;fill:var(--text-dim);letter-spacing:.06e
 .seg button+button{border-left:1px solid var(--border-bright)}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--surface)}
 @media(max-width:560px){.seg{display:flex}.seg button{flex:auto;padding:8px 6px}}
+.seg button:focus-visible{outline-offset:-5px}
+.seg button[aria-pressed=true]:focus-visible{outline-color:var(--surface)}
 .btn{border:1px solid var(--border-bright);background:var(--surface);padding:8px 14px;border-radius:var(--r1);font-weight:600;min-height:44px}
 .btn:hover{border-color:var(--accent)}
 .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
