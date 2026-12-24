@@ -67,6 +67,14 @@ hand.
 - Delete the character or the whole line, then upload with `node_modules/.bin/wrangler r2 object put <bucket>/backlog.md --remote --file backlog.md --content-type text/markdown`.
 - This write skips the Worker's version check and sends no live update. Open dashboards show the new file on their next read. Resume the writers afterwards.
 
+## Low disk space
+
+- `factory start`, `factory worktree` and `factory pre-review` exit 10 when less than 5 GiB is free on the disk that holds the factory home. They delete nothing.
+- The message lists merged job worktrees. `factory cleanup <project>/<id>` removes one, and keeps it if it has uncommitted changes.
+- `factory cleanup --all` removes the worktrees of all merged and closed jobs on this host, and saves uncommitted changes as patches first. The patch leaves out untracked files under `.context/` and gitignored files, and cleanup deletes them.
+- `disk check skipped: ...` means the free space could not be read, so the command went on without the check.
+- The check reads one disk. In WSL, also check the Windows drive that holds the virtual disk. A temp folder or `CARGO_TARGET_DIR` on another disk is not checked.
+
 ## Exit-6 sync conflicts
 
 Exit 6 means another owner, drift, a conflict or an unsafe path was found — the

@@ -30,3 +30,5 @@ says to.
 | project `push`, `pull`, `where`, `init` | project file messages | See the table in [project settings](project-settings.md). |
 
 `worktree` exits 5 when origin can't be reached. Report it and stop.
+
+`worktree`, `start` and `pre-review` exit 10 when the disk is nearly full. Follow [Low disk space](execution.md#low-disk-space).

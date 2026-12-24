@@ -16,6 +16,8 @@ pub const CONFLICT: i32 = 6;
 pub const HUMAN: i32 = 7;
 /// A pattern hit its regex backtrack limit, so nothing it was reading passed on.
 pub const LIMIT: i32 = 8;
+/// Too little free disk space to start work.
+pub const NO_SPACE: i32 = 10;
 
 #[derive(Debug)]
 pub struct Exit {

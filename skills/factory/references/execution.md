@@ -289,9 +289,49 @@ call started. An agent value it cannot read is `unknown`. For an agent on anothe
 no readable worktree. `wait` and `watch` print no line when they have no agent, `--output` or
 readable worktree.
 
+## Low disk space
+
+`start`, `worktree` and `pre-review` exit 10 when the disk that holds the factory home
+has less than 5 GiB free. The message lists the merged job worktrees that cleanup can remove.
+
+1. Stop. Start no builder and no review round. Never run `cleanup`, delete files or
+   retry the command to get past it.
+2. Write `needs.md` with this text, then `push "$SLUG/<id>"`:
+
+   ```text
+   # Free disk space on <device>
+
+   <the full message the command printed>
+
+   ## Steps
+   1. On <device>, run one of the cleanup commands above, or free space another way.
+   2. Check that at least 5 GiB is free on the disk that holds <factory home>. On macOS,
+      Linux and WSL, run `df -h <factory home>`.
+
+   ## Question: Disk space
+   Is there enough space on <device> now?
+   Pick: one
+   - Space is free (recommended): the job repeats the stopped step.
+   - Close the job: nothing more runs.
+
+   ## When you are done
+   <resume line>
+   ```
+
+3. Patch `{"stage": "needs-human", "note": "<first line of the message>", "needs": "answer the questions at $DASHBOARD#<id>/needs"}` and stop.
+
+The resume line depends on the command that stopped:
+
+- `start`: ``Set the stage to `spec` and run the spec row of recover.md.``
+- `worktree`: ``Set the stage to `<the stage before the stop>` and the note to `<the note before the stop>`, then run `<the /factory command that stopped, with its full note>` again.``
+- `pre-review`: ``Set the stage to `build`, then run loop step 4 of feature.md from `pre-review` on.``
+
+For a pickup rework, take the note from `resolve.note`. For `/factory <feature>`, whose job
+is new, use ``Set the stage to `spec` and run the spec row of recover.md.``
+
 ## Waiting on a condition
 
-Wait for a condition no other wait covers, such as free disk space, a service or a test
+Wait for a condition no other wait covers, such as a service or a test
 slot, with `"$RUNTIME" wait "$SLUG/<id>" --until '<command>'`, using the Bash tool's
 `run_in_background` and its timeout at 7200000 ms. It runs the command with `sh -c` every
 30 seconds, holds the claim first and every 600 seconds, and ends once the command exits 0.

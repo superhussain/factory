@@ -10,6 +10,7 @@ pub mod daemon;
 pub mod daemon_catch_up;
 pub mod daemon_fast;
 pub mod dev_port;
+pub mod disk;
 pub mod ghpoll;
 pub mod heartbeat;
 pub mod install;

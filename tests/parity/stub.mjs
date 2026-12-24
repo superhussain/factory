@@ -1,4 +1,4 @@
-// Replay stub for gh, paseo, git, crontab and claude in parity runs.
+// Replay stub for gh, paseo, git, crontab, claude and df in parity runs.
 //
 // bin/<tool> runs `node stub.mjs <tool> ARGS...`. It appends {"argv": ARGS} to
 // $FACTORY_STUB_DIR/<tool>.calls.jsonl, then replays the first entry in
