@@ -1,6 +1,7 @@
 //! The free-space check that runs before a command starts work that builds.
 
 use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde_json::Value;
