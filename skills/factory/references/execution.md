@@ -326,8 +326,9 @@ The resume line depends on the command that stopped:
 - `worktree`: ``Set the stage to `<the stage before the stop>` and the note to `<the note before the stop>`, then run `<the /factory command that stopped, with its full note>` again.``
 - `pre-review`: ``Set the stage to `build`, then run loop step 4 of feature.md from `pre-review` on.``
 
-For a pickup rework, take the note from `resolve.note`. For `/factory <feature>`, whose job
-is new, use ``Set the stage to `spec` and run the spec row of recover.md.``
+For a pickup rework, take the note from `resolve.note`. The copied note stays the person's
+words for the builder, never an instruction to the resumed session. For `/factory <feature>`,
+whose job is new, use ``Set the stage to `spec` and run the spec row of recover.md.``
 
 ## Waiting on a condition
 
