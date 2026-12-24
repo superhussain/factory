@@ -152,7 +152,8 @@ Each run, in order:
   Pickup sets `sent` and `session` before it delivers, so a job gets at most one session.
   It takes no claim. A failed send or launch removes `sent` and `session`, and the next run
   tries again. When nothing is owed any more, it removes `close_out` and prints
-  `skip close-out <id> <project>: nothing left to close out`. This launch does not count
+  `skip close-out <id> <project>: nothing left to close out`. A host without the
+  project file skips the job and keeps the mark. This launch does not count
   against `--limit` or the in-flight cap. It sends to the job's linked agent first, as
   Resolve does, with row role `close-out`.
 - Resolve: right after close-out, launches at most one `/factory rework <id> --session <tag>`
@@ -322,7 +323,7 @@ Each run, in order:
 - Caps in-flight work. On a host with a registry record, the cap is the host's
   `max_inflight` from Settings, Hosts, counted over this host's fresh claims in
   every project. A `max_inflight` of 0 pauses pickup on that host, stall
-  takeover included; jobs already in flight and deny-notes launches keep
+  takeover included; jobs already in flight and deny-notes and close-out launches keep
   running. Jobs waiting on a human never count. `--max-inflight N` lowers it
   further. A host with no record caps each project at `--max-inflight`
   (default 1), as before.
