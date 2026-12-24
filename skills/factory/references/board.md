@@ -144,6 +144,8 @@ A babysit sent to the job's own agent records a babysit row linked to that agent
 `paseo_writer` is the Paseo session that last wrote the job with `board` while it held no claim and the job had no `paseo`. Only `factory` writes it. The dashboard uses it as the session link when `paseo` is absent. Nothing else reads it.
 `notes_read` is when a `/factory deny-notes` session finished a denied job's notes, and
 only `factory deny-notes` writes it.
+`github.close_out` is `{due}` when a person's merge left a rollout or held items for a
+session, and `{due, sent, session}` once pickup handed the job to one. Only pickup writes it.
 `babysit` is `{at}`, set on a `pr-open` job by Babysit PR or `control` (plus `via`, `quote`,
 `by`). A `/factory babysit` session clears it with `null`; `board` refuses other values. Clearing it also drops a priority with the same at.
 `handled` maps babysit item signatures to `{count, at}`. Only `factory pr-handled` writes it, newest 32 kept.

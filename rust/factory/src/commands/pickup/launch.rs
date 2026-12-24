@@ -689,7 +689,8 @@ pub(super) fn exit_code(status: std::process::ExitStatus) -> i32 {
 }
 
 /// Start one launcher detached, with its output in a private log, and wait up to
-/// LAUNCH_WAIT_SECONDS. (ok, detail, log path): still running or exit 0 is ok.
+/// LAUNCH_WAIT_SECONDS. (ok, detail, log path): still running or exit 0 is ok. An Err means no
+/// launcher started.
 pub(super) fn launch_idea(
     home: &Path,
     entry: &Entry,
@@ -736,9 +737,14 @@ pub(super) fn launch_idea(
     };
     let deadline = Instant::now() + Duration::from_secs_f64(launch_wait_seconds());
     loop {
-        if let Some(status) = child.try_wait().map_err(|e| fail(os_error(&e, None), 1))? {
-            let code = exit_code(status);
-            return Ok((code == 0, Some(format!("exit {code}")), log_path));
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let code = exit_code(status);
+                return Ok((code == 0, Some(format!("exit {code}")), log_path));
+            }
+            Ok(None) => {}
+            // It did start, so a second launch could run the job twice.
+            Err(_) => return Ok((true, None, log_path)),
         }
         if Instant::now() >= deadline {
             // The child is left running, detached; dropping the handle does not stop it.

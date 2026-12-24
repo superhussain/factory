@@ -322,6 +322,16 @@ pub(super) fn pickup_pass(
             &mut settings,
             dry,
         )?;
+        close_out_pass(
+            io,
+            home,
+            &mut data,
+            device,
+            minutes,
+            &paths,
+            &mut settings,
+            dry,
+        )?;
     }
     resolve_pass(
         io,

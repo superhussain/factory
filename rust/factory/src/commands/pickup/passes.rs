@@ -1,16 +1,18 @@
 use super::*;
 
-/// A pass that launches at most one session per run: deny notes, resolve or answers.
+/// A pass that launches at most one session per run: deny notes, close-out, resolve or answers.
 pub(super) struct OneLaunch<'a> {
     pub(super) noun: &'a str,
-    /// The command's own name in the one-per-run line: deny-notes, resolve or answers.
+    /// The command's own name in the one-per-run line: deny-notes, close-out, resolve or answers.
     pub(super) command_name: &'a str,
-    /// The agents row role of a send to the linked agent: deny-notes, resolve or answers.
+    /// The agents row role of a send to the linked agent: deny-notes, close-out, resolve or answers.
     pub(super) role: &'a str,
     pub(super) jobs: Vec<Value>,
     pub(super) skip: &'a dyn Fn(&mut Io, &Value, &mut Cache) -> Res<Option<String>>,
     pub(super) command: &'a dyn Fn(&Value) -> String,
     pub(super) claim: &'a dyn Fn(&str) -> Res<Option<String>>,
+    /// Undoes claim after a failed delivery, given the job id and the tag claim returned.
+    pub(super) release: &'a dyn Fn(&str, &str) -> Res<Parked>,
     /// The agents row role of a new session, or None to record no row.
     pub(super) launch_role: Option<&'a str>,
 }
@@ -18,7 +20,6 @@ pub(super) struct OneLaunch<'a> {
 pub(super) fn one_launch_pass(
     io: &mut Io,
     home: &Path,
-    device: &str,
     paths: &[(String, String)],
     settings: &mut Cache,
     dry: bool,
@@ -48,21 +49,25 @@ pub(super) fn one_launch_pass(
         let template = match route_launcher(home, route) {
             Ok(t) => t,
             Err(e) => {
-                release_pickup_claim(home, id, device, tag)?;
+                (pass.release)(id, tag)?;
                 return Err(e);
             }
         };
         let given = values(j, tag, route);
         let argv = launcher_argv(&template, &given);
         let env = launch_env(&given, &route.provider, &route.model);
-        let (ok, detail, log_path, wks) = launch_job(
+        let launched = launch_job(
             home,
             &given_entry(&given),
             &route.name,
             &argv,
             &env,
             paseo_agent(j).as_deref(),
-        )?;
+        );
+        if launched.is_err() {
+            (pass.release)(id, tag)?;
+        }
+        let (ok, detail, log_path, wks) = launched?;
         if ok {
             outln!(
                 io,
@@ -76,8 +81,8 @@ pub(super) fn one_launch_pass(
                 record_launch(io, home, id, row);
             }
         } else {
-            let mut release = || release_pickup_claim(home, id, device, tag);
-            launch_failed(
+            let mut release = || (pass.release)(id, tag);
+            let failed = launch_failed(
                 io,
                 home,
                 &route.name,
@@ -88,7 +93,12 @@ pub(super) fn one_launch_pass(
                 false,
                 false,
                 None,
-            )?;
+            );
+            // It can fail on the log or the limits file before it releases.
+            if failed.is_err() {
+                (pass.release)(id, tag)?;
+            }
+            failed?;
         }
         Ok(())
     };
@@ -138,12 +148,15 @@ pub(super) fn one_launch_pass(
                         "pickup could not send {noun} {id} to agent {agent}: paseo send failed; {next}"
                     );
                     if idle {
-                        release_pickup_claim(home, id, device, &tag)?;
+                        (pass.release)(id, &tag)?;
                         continue;
                     }
-                    let Some(route) = pick_route(home)? else {
+                    let picked = pick_route(home);
+                    if !matches!(picked, Ok(Some(_))) {
+                        (pass.release)(id, &tag)?;
+                    }
+                    let Some(route) = picked? else {
                         outln!(io, "{}", no_route_line(home)?);
-                        release_pickup_claim(home, id, device, &tag)?;
                         continue;
                     };
                     launch(io, j, &tag, &route)?;
@@ -274,7 +287,6 @@ pub(super) fn deny_notes_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -286,7 +298,82 @@ pub(super) fn deny_notes_pass(
             skip: &skip,
             command: &|_| "deny-notes".into(),
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: None,
+        },
+    )
+}
+
+/// Launch at most one session for a job a person merged that still owes its rollout or questions.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn close_out_pass(
+    io: &mut Io,
+    home: &Path,
+    data: &mut Value,
+    device: &str,
+    minutes: u32,
+    paths: &[(String, String)],
+    settings: &mut Cache,
+    dry: bool,
+) -> Res<()> {
+    let jobs: Vec<Value> = jobs_of(data)
+        .iter()
+        .filter(|j| close_out_due(j))
+        .cloned()
+        .collect();
+    let skip = |io: &mut Io, j: &Value, settings: &mut Cache| {
+        let line = one_launch_skip(
+            io,
+            home,
+            j,
+            "close-out",
+            device,
+            minutes,
+            paths,
+            settings,
+            dry,
+            false,
+            None,
+        )?;
+        if line.is_some() {
+            return Ok(line);
+        }
+        let (id, project) = (get_str(j, "id").unwrap(), get_str(j, "project").unwrap());
+        let head = format!("skip close-out {id} {project}");
+        if project_files(home, project).is_ok_and(|f| !f.0.exists()) {
+            return Ok(Some(format!("{head}: no project file on this host")));
+        }
+        match close_out_owed(home, project, id) {
+            Err(e) => Ok(Some(format!(
+                "{head}: cannot read its close-out state: exit {}",
+                e.code
+            ))),
+            Ok(true) => Ok(None),
+            Ok(false) => {
+                if !dry {
+                    clear_close_out(home, id)?;
+                }
+                Ok(Some(format!("{head}: nothing left to close out")))
+            }
+        }
+    };
+    let claim = |id: &str| take_close_out(home, id, device, minutes, paths);
+    one_launch_pass(
+        io,
+        home,
+        paths,
+        settings,
+        dry,
+        OneLaunch {
+            noun: "close-out",
+            command_name: "close-out",
+            role: "close-out",
+            jobs,
+            skip: &skip,
+            command: &|_| "close-out".into(),
+            claim: &claim,
+            release: &|id, tag| untake_close_out(home, id, tag),
+            launch_role: Some("close-out"),
         },
     )
 }
@@ -349,7 +436,6 @@ pub(super) fn resolve_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -361,6 +447,7 @@ pub(super) fn resolve_pass(
             skip: &skip,
             command: &command,
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: None,
         },
     )
@@ -415,7 +502,6 @@ pub(super) fn answers_wake_pass(
     one_launch_pass(
         io,
         home,
-        device,
         paths,
         settings,
         dry,
@@ -427,6 +513,7 @@ pub(super) fn answers_wake_pass(
             skip: &skip,
             command: &|_| "recover".into(),
             claim: &claim,
+            release: &|id, tag| release_pickup_claim(home, id, device, tag),
             launch_role: Some("answers"),
         },
     )

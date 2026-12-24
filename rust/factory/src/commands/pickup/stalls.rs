@@ -889,3 +889,75 @@ pub(super) fn release_pickup_claim(
         Ok((Some(dump_board(&data)), None))
     })
 }
+
+/// True when a person's merge left a close-out that no session has taken yet.
+pub(super) fn close_out_due(j: &Value) -> bool {
+    let Some(mark) = j.get("github").and_then(|g| g.get("close_out")) else {
+        return false;
+    };
+    get_str(j, "stage") == Some("merged")
+        && safe_id(j).is_some()
+        && get_str(mark, "due").is_some()
+        && mark.get("sent").is_none()
+}
+
+/// Mark a due close-out as sent under a new tag in one board write, and return the tag, else None.
+/// It writes no claim: nothing releases one on a merged job.
+pub(super) fn take_close_out(
+    home: &Path,
+    job_id: &str,
+    device: &str,
+    minutes: u32,
+    paths: &[(String, String)],
+) -> Res<Option<String>> {
+    let tag = token_hex3();
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let Some(j) = job_index(&data, job_id).map(|i| &data["jobs"][i]) else {
+            return Ok((None, None));
+        };
+        if !close_out_due(j)
+            || !has_checkout(paths, get_str(j, "project"))
+            || claims::blocking(Some(j), device, "", minutes)?.is_some()
+        {
+            return Ok((None, None));
+        }
+        patch_job(
+            &mut data,
+            job_id,
+            &json!({"github": {"close_out": {"sent": now(), "session": tag}}}),
+        );
+        Ok((Some(dump_board(&data)), Some(tag.clone())))
+    })
+}
+
+/// Make a close-out due again after this session's delivery failed, so the next pickup may retry.
+pub(super) fn untake_close_out(home: &Path, job_id: &str, session: &str) -> Res<Parked> {
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let taken = job_index(&data, job_id)
+            .and_then(|i| get_str(&data["jobs"][i]["github"]["close_out"], "session"))
+            == Some(session);
+        if !taken {
+            return Ok((None, None));
+        }
+        patch_job(
+            &mut data,
+            job_id,
+            &json!({"github": {"close_out": {"sent": null, "session": null}}}),
+        );
+        Ok((Some(dump_board(&data)), None))
+    })
+}
+
+/// Drop the mark of a close-out that is still due but has nothing left to do.
+pub(super) fn clear_close_out(home: &Path, job_id: &str) -> Res<()> {
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        if !job_index(&data, job_id).is_some_and(|i| close_out_due(&data["jobs"][i])) {
+            return Ok((None, ()));
+        }
+        patch_job(&mut data, job_id, &json!({"github": {"close_out": null}}));
+        Ok((Some(dump_board(&data)), ()))
+    })
+}
