@@ -223,6 +223,8 @@ usage:
   factory start <job-id>                    promote an idea: job, where, hold, sync, spec board patch,
                                             worktree, documents and batch candidates in one call
   factory job <job-id>                      print one job's board entry as JSON
+  factory follow-ups <job-id>               print the jobs with a follow-up-of ref to a job as JSON,
+                                            from the board and the archive, in any stage
   factory inbox                             print the dashboard Inbox count across all projects and
                                             the jobs waiting on a person and the open backlog lines as JSON
   factory builds <project-slug>             print the project's build queue and in-flight jobs as JSON

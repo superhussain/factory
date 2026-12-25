@@ -368,6 +368,140 @@
       "exit": 0,
       "skill": "{tmp}/skill",
       "bundle": "{\"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"tree\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"entry\": [\"../factory\"], \"binary_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}"
+    },
+    {
+      "id": "lookup/follow-ups",
+      "argv": ["--home", "{home}", "follow-ups", "042-sample-export"],
+      "home": "lookup",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "stage": "merged",
+                "title": "Export samples as CSV"
+              },
+              {
+                "id": "043-csv-header-test",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Add a CSV header test",
+                "refs": [{ "id": "042-sample-export", "kind": "follow-up-of" }]
+              },
+              {
+                "id": "044-export-polish",
+                "project": "sample",
+                "stage": "build",
+                "title": "Redo the export button",
+                "refs": [{ "id": "042-sample-export", "kind": "rework-of" }]
+              },
+              {
+                "id": "045-trim-report",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Trim the report",
+                "refs": [{ "id": "041-sample-report", "kind": "follow-up-of" }]
+              }
+            ]
+          }
+        ],
+        "GET /api/board/archive?page=1": [
+          200,
+          {
+            "jobs": [
+              {
+                "id": "046-retry-cap",
+                "project": "other",
+                "stage": "closed",
+                "title": "Cap the export retries",
+                "refs": [{ "id": "042-sample-export", "kind": "follow-up-of" }]
+              }
+            ],
+            "page": 1,
+            "pages": 2,
+            "total": 2
+          }
+        ],
+        "GET /api/board/archive?page=2": [
+          200,
+          {
+            "jobs": [{ "id": "007-old", "project": "sample", "stage": "merged" }],
+            "page": 2,
+            "pages": 2,
+            "total": 2
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "lookup/follow-ups-none",
+      "argv": ["--home", "{home}", "follow-ups", "042-sample-export"],
+      "home": "lookup",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "stage": "merged",
+                "title": "Export samples as CSV"
+              }
+            ]
+          }
+        ],
+        "GET /api/board/archive?page=1": [
+          200,
+          {
+            "jobs": [],
+            "page": 1,
+            "pages": 0,
+            "total": 0
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "lookup/follow-ups-unknown",
+      "argv": ["--home", "{home}", "follow-ups", "009-gone"],
+      "home": "lookup",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "stage": "merged",
+                "title": "Export samples as CSV"
+              }
+            ]
+          }
+        ],
+        "GET /api/board/archive?page=1": [
+          200,
+          {
+            "jobs": [],
+            "page": 1,
+            "pages": 0,
+            "total": 0
+          }
+        ]
+      },
+      "exit": 4
     }
   ]
 }

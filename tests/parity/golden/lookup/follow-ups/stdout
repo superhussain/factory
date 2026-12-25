@@ -1,0 +1,17 @@
+{
+  "job": "042-sample-export",
+  "follow_ups": [
+    {
+      "id": "043-csv-header-test",
+      "project": "sample",
+      "stage": "idea",
+      "title": "Add a CSV header test"
+    },
+    {
+      "id": "046-retry-cap",
+      "project": "other",
+      "stage": "closed",
+      "title": "Cap the export retries"
+    }
+  ]
+}
