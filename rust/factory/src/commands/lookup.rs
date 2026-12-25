@@ -1,17 +1,17 @@
-//! The lookup commands: where, job and builds.
+//! The lookup commands: where, job, follow-ups and builds.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
-use crate::commands::intake::inferred_spec_approval;
+use crate::commands::intake::{archived_jobs, inferred_spec_approval};
 use crate::commands::pipeline::decision_verdict;
-use crate::shared::board::{escalated, load_board};
+use crate::shared::board::{escalated, load_board, read_board};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{IN_FLIGHT, JOB_ID, SLUG};
-use crate::shared::exit::{fail, Res};
+use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, resolve, same_path};
 use crate::shared::home::{factory_home, holder, runtime_path};
 use crate::shared::http::{api, api_url, quote};
@@ -196,6 +196,13 @@ pub fn job(call: &Call) -> Res<()> {
     Ok(())
 }
 
+fn no_job(job_id: &str) -> Exit {
+    fail(
+        format!("no job {job_id} on the board or in the archive. Nothing was written."),
+        4,
+    )
+}
+
 /// The board or archive row job prints, with an inferred spec_approval on an old row.
 pub(crate) fn job_row(home: &Path, job_id: &str) -> Res<Value> {
     let one = Map::from_iter([("job".to_string(), Value::from(job_id))]);
@@ -216,10 +223,7 @@ pub(crate) fn job_row(home: &Path, job_id: &str) -> Res<Value> {
                 &[],
             )?;
             if r.status == 404 {
-                return Err(fail(
-                    format!("no job {job_id} on the board or in the archive. Nothing was written."),
-                    4,
-                ));
+                return Err(no_job(job_id));
             }
             let archive = loads(&r.text()?).map_err(json_error)?;
             archive["jobs"]
@@ -235,6 +239,37 @@ pub(crate) fn job_row(home: &Path, job_id: &str) -> Res<Value> {
         found["spec_approval"] = inferred;
     }
     Ok(found)
+}
+
+pub fn follow_ups(call: &Call) -> Res<()> {
+    let found = follow_ups_of(&factory_home()?, &call.args[0])?;
+    println!("{}", dumps(&found, INDENT2));
+    Ok(())
+}
+
+/// Every job, in any stage and project, with a `follow-up-of` ref to job_id. The board is read
+/// before the archive, so a job archived between the two reads still shows.
+fn follow_ups_of(home: &Path, job_id: &str) -> Res<Value> {
+    let board = read_board(home)?;
+    let mut jobs = board["jobs"].as_array().cloned().unwrap_or_default();
+    jobs.extend(archived_jobs(home, u64::MAX)?);
+    if !jobs.iter().any(|j| j["id"] == job_id) {
+        return Err(no_job(job_id));
+    }
+    let follows = |j: &Value| {
+        j["refs"].as_array().is_some_and(|refs| {
+            refs.iter()
+                .any(|r| r["kind"] == "follow-up-of" && r["id"] == job_id)
+        })
+    };
+    let rows: Vec<Value> = jobs
+        .iter()
+        .filter(|j| follows(j))
+        .map(|j| {
+            json!({"id": j["id"], "project": j["project"], "stage": j["stage"], "title": j["title"]})
+        })
+        .collect();
+    Ok(json!({"job": job_id, "follow_ups": rows}))
 }
 
 pub fn builds(call: &Call) -> Res<()> {
@@ -377,6 +412,76 @@ mod tests {
         assert_eq!(
             stored["spec_approval"],
             json!({"decider": "person", "via": "dashboard", "at": "2026-11-23T15:00:00Z"})
+        );
+    }
+
+    #[test]
+    fn follow_ups_reads_the_board_and_every_archive_page() {
+        let (origin, seen) = serve(vec![
+            (
+                200,
+                r#"{"jobs": [
+                    {"id": "043-csv-header-test", "project": "alpha", "stage": "idea", "title": "Add a CSV header test",
+                     "refs": [{"id": "042-sample-export", "kind": "follow-up-of"}]},
+                    {"id": "044-export-polish", "project": "alpha", "stage": "build",
+                     "refs": [{"id": "042-sample-export", "kind": "rework-of"}]},
+                    {"id": "045-trim-report", "project": "alpha", "stage": "idea",
+                     "refs": [{"id": "041-sample-report", "kind": "follow-up-of"}]}
+                ]}"#,
+                vec![],
+            ),
+            (
+                200,
+                r#"{"jobs": [{"id": "046-retry-cap", "project": "beta", "stage": "closed",
+                    "refs": [{"id": "042-sample-export", "kind": "follow-up-of"}]}], "page": 1, "pages": 2}"#,
+                vec![],
+            ),
+            (
+                200,
+                r#"{"jobs": [{"id": "042-sample-export", "project": "alpha", "stage": "merged"}], "page": 2, "pages": 2}"#,
+                vec![],
+            ),
+        ]);
+        let home = home_for("lookup-follow-ups", &origin);
+        assert_eq!(
+            follow_ups_of(&home, "042-sample-export").unwrap(),
+            json!({"job": "042-sample-export", "follow_ups": [
+                {"id": "043-csv-header-test", "project": "alpha", "stage": "idea", "title": "Add a CSV header test"},
+                {"id": "046-retry-cap", "project": "beta", "stage": "closed", "title": null},
+            ]})
+        );
+        let paths: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.path.clone())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "/api/board",
+                "/api/board/archive?page=1",
+                "/api/board/archive?page=2"
+            ]
+        );
+    }
+
+    #[test]
+    fn follow_ups_refuses_an_unknown_job() {
+        let (origin, _) = serve(vec![
+            (
+                200,
+                r#"{"jobs": [{"id": "043-csv-header-test", "refs": [{"id": "042-sample-export", "kind": "follow-up-of"}]}]}"#,
+                vec![],
+            ),
+            (404, "", vec![]),
+        ]);
+        let home = home_for("lookup-follow-ups-unknown", &origin);
+        let refused = follow_ups_of(&home, "042-sample-export").unwrap_err();
+        assert_eq!(refused.code, 4);
+        assert_eq!(
+            refused.stderr,
+            "no job 042-sample-export on the board or in the archive. Nothing was written.\n"
         );
     }
 }
