@@ -41,6 +41,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("worktree", worktree::worktree, 1, 1),
     ("start", start::start, 1, 1),
     ("job", lookup::job, 1, 1),
+    ("follow-ups", lookup::follow_ups, 1, 1),
     ("handoff", claims::handoff, 1, 1),
     ("builds", lookup::builds, 1, 1),
     ("ideas", intake::ideas, 0, 6),
@@ -294,6 +295,13 @@ mod tests {
         assert!(handler_for("start", 0).is_none());
         assert!(handler_for("start", 1).is_some());
         assert!(handler_for("start", 2).is_none());
+    }
+
+    #[test]
+    fn follow_ups_takes_one_job_id() {
+        assert!(handler_for("follow-ups", 0).is_none());
+        assert!(handler_for("follow-ups", 1).is_some());
+        assert!(handler_for("follow-ups", 2).is_none());
     }
 
     #[test]
