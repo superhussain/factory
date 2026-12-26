@@ -29,6 +29,7 @@ const BOARD = [
   row("602-pick-path", "Pick path", "needs-human", { needs: "answer at #602-pick-path/needs" }),
   row("603-new-idea", "Old idea", "idea", { idea: "Old idea" }),
   row("604-pick-name", "Pick name", "needs-human", { needs: "answer at #604-pick-name/needs" }),
+  row("605-pick-color", "Pick color", "needs-human", { needs: "answer at #605-pick-color/needs" }),
   ...Array.from({ length: 30 }, (_, n) =>
     row(`${500 + n}-merged`, `Merged ${500 + n}`, "merged", { updated: at(n), done: at(n) }),
   ),
@@ -39,6 +40,7 @@ const FILES = {
   "601-fix-sync/spec.md": "# Sync spec\n",
   "602-pick-path/needs.md": NEEDS,
   "604-pick-name/needs.md": NEEDS,
+  "605-pick-color/needs.md": NEEDS,
 };
 
 test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
@@ -181,6 +183,26 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
         wait,
       );
       assert.equal(await page.$eval("#board-status", (el) => el.checkVisibility()), true);
+      await ends("601-fix-sync", "Fix sync");
+    });
+
+    await t.test("a board update that lands without its response shows no message", async () => {
+      const { page, hold, go, shows, submitAnswers, ends } = await open("#605-pick-color/needs");
+      const update = hold("PATCH", "/api/board");
+      const sent = page.waitForRequest((r) => r.method() === "PATCH");
+      await submitAnswers();
+      const release = await update;
+      await go("601-fix-sync");
+      await shows("Fix sync");
+      const landed = await fetch(`${origin}/api/board`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: (await sent).postData(),
+      });
+      assert.equal(landed.status, 200);
+      await release({ status: 500, body: "synthetic failure" });
+      await page.waitForFunction(() => !needsSaving, wait);
+      assert.equal(await page.$eval("#board-status", (el) => el.hidden), true);
       await ends("601-fix-sync", "Fix sync");
     });
 
