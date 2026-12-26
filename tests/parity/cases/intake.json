@@ -17906,6 +17906,259 @@
         ]
       },
       "exit": 6
+    },
+    {
+      "id": "intake/needs-host-ideas-skips",
+      "argv": ["--home", "{home}", "ideas", "--limit", "5"],
+      "home": "intake",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "needs_host": "host-b"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-stuck-skips",
+      "argv": ["--home", "{home}", "stuck"],
+      "home": "intake",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "build",
+                "updated": "2026-11-01T00:00:00Z",
+                "needs_host": "host-b",
+                "round": 0,
+                "claim": {
+                  "device": "parity",
+                  "session": "session",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                }
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 3
+    },
+    {
+      "id": "intake/needs-host-parked-is-not-inflight",
+      "argv": ["--home", "{home}", "ideas", "--max-inflight", "1"],
+      "home": "intake",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "build",
+                "updated": "2999-01-01T00:00:00Z",
+                "needs_host": "host-b"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
     }
   ]
 }

@@ -26,6 +26,7 @@ use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, write_atomic};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{api, api_url, cas};
+use crate::shared::needs_host::{needs_host, HostWatch};
 use crate::shared::paseo::paseo_server;
 use crate::shared::proc::{git, paseo_bin, paseo_capture};
 use crate::shared::project::{local_bytes, r2_target, read_paths, safe_job_folder, sha};
@@ -2766,7 +2767,7 @@ fn approved_start(j: &Value) -> bool {
 }
 
 /// Fresh in-flight jobs on the board, of one project or of all. A job waiting on a human, handed
-/// to a babysit session, or parked by not_before never counts.
+/// to a babysit session, parked by not_before, or unclaimed with a needs_host never counts.
 fn inflight_count(data: &Value, project: Option<&str>, minutes: u32) -> Res<usize> {
     let cutoff = unix_now() - i64::from(minutes) * 60;
     let mut count = 0;
@@ -2775,6 +2776,9 @@ fn inflight_count(data: &Value, project: Option<&str>, minutes: u32) -> Res<usiz
             continue;
         }
         if gated(j) || lead_of(j).is_some() || babysitting(j) || waiting_until(j).is_some() {
+            continue;
+        }
+        if needs_host(j).is_some() && claim_of(j)?.is_none() {
             continue;
         }
         let stamp = if get_str(j, "stage") == Some(IDEA) || approved_start(j) {
@@ -2811,6 +2815,7 @@ fn claim_ideas(
             || max_inflight.is_some()
                 && project.is_none_or(|p| j.get("project").and_then(Value::as_str) == Some(p))
     };
+    let hosts = HostWatch::new(home, device, api);
     board_client::cas_reading(home, Some(&scope), |text| {
         let mut data = load_board(text)?;
         let budget = match max_inflight {
@@ -2846,6 +2851,7 @@ fn claim_ideas(
                 || !JOB_ID.is_full(id)
                 || id.contains("..")
                 || claims::blocking(Some(j), device, session, minutes)?.is_some()
+                || hosts.holds(j)?.is_some()
             {
                 continue;
             }
@@ -6443,17 +6449,19 @@ fn stuck_in(home: &Path, args: &[String]) -> Res<()> {
             .find(|(id, _)| *id == agent)
             .is_none_or(|(_, status)| status == "closed"))
     };
-    let held = |job: &Value| {
-        paused(job)
+    let hosts = HostWatch::new(home, &device, api);
+    let held = |job: &Value| -> Res<bool> {
+        Ok(paused(job)
             || closing(job)
             || lead_of(job).is_some()
             || waiting_until(job).is_some()
             || job
                 .get("move")
                 .is_some_and(|m| m.is_object() && m.get("claimed").is_none())
+            || hosts.holds(job)?.is_some())
     };
     let is_stuck = |job: &Value| -> Res<bool> {
-        if held(job) || get_str(job, "needs").is_some_and(|n| !strip(n).is_empty()) {
+        if held(job)? || get_str(job, "needs").is_some_and(|n| !strip(n).is_empty()) {
             return Ok(false);
         }
         if has_str(IN_FLIGHT, job.get("stage")) {
@@ -6476,7 +6484,7 @@ fn stuck_in(home: &Path, args: &[String]) -> Res<()> {
             && path_of(job.get("project")).is_some()
     };
     let stopped = |job: &Value| -> Res<bool> {
-        if !has_str(IN_FLIGHT, job.get("stage")) || !well_formed(job) || held(job) {
+        if !has_str(IN_FLIGHT, job.get("stage")) || !well_formed(job) || held(job)? {
             return Ok(false);
         }
         let mine = match claim_of(job)? {
