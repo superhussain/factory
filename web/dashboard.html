@@ -9371,6 +9371,7 @@ function syncToastOffset() {
 new ResizeObserver(syncToastOffset).observe($('board-status'));
 // setDocHtml observes each page it draws, so opening, late content and closing the drawer all measure again.
 const docObserver = new ResizeObserver(syncToastOffset);
+$('d-doc').addEventListener('scroll', syncToastOffset, { passive: true });
 window.addEventListener('resize', syncToastOffset);
 
 function showCopyStatus(text) {

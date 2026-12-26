@@ -44,6 +44,7 @@ const BACKLOG = `# Backlog
   - Title: the card title.
   - Stage: the stage name.
 - [ ] sample: Short backlog item
+- [ ] sample: Tall backlog item. ${"Synthetic detail to read first. ".repeat(60)}
 `;
 // Waits for the board status message to read exactly this and be on screen.
 const toast = (page, text) =>
@@ -347,7 +348,7 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
         }, id);
         assert.deepEqual(seen, { hit: id, shown: true, overlaps: false }, when);
       };
-      // A real notification sits at least 8 px above the message.
+      // A real notification sits about 8 px above the message, less rounding.
       const toastClear = async (when) => {
         await page.evaluate(() =>
           showNotifyToast("spec", "#600-add-export", "Synthetic export", "600-add-export"),
@@ -365,7 +366,7 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
         await frames();
         return page.$eval("#board-status", (el) => el.getBoundingClientRect().bottom);
       };
-      return { ...opened, fail, openForm, openItem, frames, submitClear, toastClear, statusBottom };
+      return { ...opened, fail, openForm, openItem, submitClear, toastClear, statusBottom };
     };
 
     await t.test("on a phone the message leaves Submit on the open form tappable", async () => {
@@ -418,6 +419,27 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       await page.waitForSelector("#backlog-triage:not([hidden])", wait);
       await submitClear("backlog-submit", "after triage");
       assert.ok((await statusBottom()) < 828, "the message moved up");
+      await page.close();
+    });
+
+    await t.test("on a phone the message moves when the person scrolls to Submit", async () => {
+      const { page, fail, openItem, submitClear, statusBottom } = await openPhone();
+      await openItem("Tall backlog item");
+      const scrollDoc = (top) =>
+        page.$eval(
+          "#d-doc",
+          (el, to) => {
+            el.scrollTop = to ?? el.scrollHeight;
+          },
+          top,
+        );
+      await scrollDoc(0);
+      await fail();
+      assert.equal(await statusBottom(), 828, "Submit is below the screen");
+      await scrollDoc(null);
+      await submitClear("backlog-submit", "scrolled down to the form");
+      await scrollDoc(0);
+      assert.equal(await statusBottom(), 828, "scrolled back up");
       await page.close();
     });
 
