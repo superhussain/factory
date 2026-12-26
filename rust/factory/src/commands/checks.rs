@@ -4177,6 +4177,116 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    const CLAIM_FREE: &str =
+        r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open"}]}"#;
+    const CLAIM_MERGED: &str =
+        r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"merged"}]}"#;
+    const CLAIM_MINE: &str = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open","claim":{"device":"box","session":"a1b2c3","since":"2026-01-01T00:00:00Z","seen":"2026-01-01T00:00:00Z"}}]}"#;
+    const CLAIM_OTHER: &str = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open","claim":{"device":"box","session":"d4e5f6","since":"2026-01-01T00:00:00Z","seen":"2099-01-01T00:00:00Z"}}]}"#;
+
+    /// Run with_merge_claim over the boards its reads get, with merge printing status. Returns merge's
+    /// exit code, the output, how many requests went out and the job each PUT wrote.
+    fn claim_run(
+        name: &str,
+        boards: &[&'static str],
+        session: &str,
+        merge: impl FnOnce(&mut dyn Write) -> Res<()>,
+    ) -> (i32, String, usize, Vec<Value>) {
+        use crate::shared::http::tests::{home_for, serve};
+        let replies = boards
+            .iter()
+            .flat_map(|board| {
+                [
+                    (200, *board, vec![("ETag", "\"b1\"")]),
+                    (200, "{}", vec![("ETag", "\"b2\"")]),
+                ]
+            })
+            .collect();
+        let (origin, seen) = serve(replies);
+        let home = home_for(name, &origin);
+        let who = ("box".to_string(), session.to_string(), 120);
+        let mut out = Vec::new();
+        let code = with_merge_claim(&home, "042-sample-export", &who, &mut out, merge)
+            .map_or_else(|e| e.code, |()| 0);
+        std::fs::remove_dir_all(home).unwrap();
+        let seen = seen.lock().unwrap();
+        let puts = seen
+            .iter()
+            .filter(|r| r.method == "PUT")
+            .map(|r| loads(&String::from_utf8(r.body.clone()).unwrap()).unwrap()["jobs"][0].clone())
+            .collect();
+        (code, String::from_utf8(out).unwrap(), seen.len(), puts)
+    }
+
+    #[test]
+    fn merge_claim_kept_after_merge() {
+        let (code, out, requests, puts) = claim_run(
+            "merge-claim-kept",
+            &[CLAIM_FREE, CLAIM_MINE],
+            "a1b2c3",
+            |out| pr_status(out, "42", "merged", "head a1a1a1a1a1a1".into(), 0),
+        );
+        assert_eq!((code, requests), (0, 2));
+        assert_eq!(out, line("merged", "head a1a1a1a1a1a1"));
+        assert_eq!(puts[0]["claim"]["session"], "a1b2c3");
+    }
+
+    #[test]
+    fn merge_claim_dropped_when_nothing_merged() {
+        for (status, exits) in [("blocked", 1), ("enqueued", 0)] {
+            let (code, out, requests, puts) = claim_run(
+                &format!("merge-claim-{status}"),
+                &[CLAIM_FREE, CLAIM_MINE],
+                "a1b2c3",
+                |out| pr_status(out, "42", status, "why".into(), exits),
+            );
+            assert_eq!((code, requests), (exits, 4), "{status}");
+            assert_eq!(out, line(status, "why"));
+            assert_eq!(puts[0]["claim"]["session"], "a1b2c3");
+            assert!(puts[1].get("claim").is_none(), "{}", puts[1]);
+        }
+    }
+
+    #[test]
+    fn merge_claim_kept_when_unknown() {
+        let (code, _, requests, _) = claim_run(
+            "merge-claim-unknown",
+            &[CLAIM_FREE, CLAIM_MINE],
+            "a1b2c3",
+            |_| Err(fail("timed out", 5)),
+        );
+        assert_eq!((code, requests), (5, 2));
+    }
+
+    #[test]
+    fn merge_claim_not_taken() {
+        for (board, session, expected) in [
+            (CLAIM_FREE, "", 0),
+            (CLAIM_MERGED, "a1b2c3", 1),
+            (CLAIM_OTHER, "a1b2c3", 1),
+        ] {
+            let (code, out, requests, _) =
+                claim_run("merge-claim-not-taken", &[board], session, |out| {
+                    pr_status(out, "42", "blocked", "why".into(), 1)
+                });
+            assert_eq!((code, requests), (1, expected), "{board}");
+            assert_eq!(out, line("blocked", "why"));
+        }
+    }
+
+    #[test]
+    fn merge_claim_already_held() {
+        let (code, _, requests, puts) = claim_run(
+            "merge-claim-held",
+            &[CLAIM_MINE, CLAIM_MINE],
+            "a1b2c3",
+            |out| pr_status(out, "42", "blocked", "why".into(), 1),
+        );
+        assert_eq!((code, requests), (1, 2));
+        assert_eq!(puts[0]["claim"]["since"], "2026-01-01T00:00:00Z");
+        assert_ne!(puts[0]["claim"]["seen"], "2026-01-01T00:00:00Z");
+    }
+
     #[test]
     fn checks_record_skips_an_unchanged_head() {
         use crate::shared::http::tests::{home_for, serve};
