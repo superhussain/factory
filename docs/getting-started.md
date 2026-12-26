@@ -103,7 +103,7 @@ The second route is New idea on the board, then `/factory idea <id>` or automati
 | Answer every job waiting on you in one list | Inbox (`I`), or `W` for the next job | [dashboard-tour.md](dashboard-tour.md#inbox-and-the-w-key) |
 | Review flagged tool calls and retro runs | Retros (`R`), Red flags | [dashboard-tour.md](dashboard-tour.md#retros-and-red-flags) |
 | Open the board inside Paseo | `paseo plugin install <checkout>/paseo-plugin`, then Paseo Settings, Plugins, Factory, then, for Paseo web only, `embed_origins` and an `up` rerun | [integrations.md](integrations.md#paseo-plugin) |
-| Make a job wait for another job or a time | `Depends on:` backlog lines, `depends-on` refs, `not_before` | [autonomy.md](autonomy.md#waiting-on-other-jobs) |
+| Make a job wait for another job, a time or a host | `Depends on:` backlog lines, `depends-on` refs, `not_before`, `needs_host` | [autonomy.md](autonomy.md#waiting-on-other-jobs) |
 | Wait for a PR, a commit or a Paseo agent outside a job | `factory wait --pr <url>`, `--commit <url>` or `--agent <id>`, with `--server <server-id>` for an agent on another Paseo host | `factory` usage text |
 | Wait inside a job for disk space, a service or another condition | `factory wait <project-slug>/<job-id> --until '<command>'` | `factory` usage text |
 | See whether an agent is busy when a wait times out | `factory watch <project-slug>/<job-id> build.md --output <path>`, or `--agent <id>` for a Paseo agent | `factory` usage text |

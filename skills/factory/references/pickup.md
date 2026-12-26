@@ -83,7 +83,8 @@ Each run, in order:
   approval released, or `spec approved on the dashboard`, which Approve spec released, and launches `/factory recover <id>` for them instead of
   `/factory idea <id>`. They follow the same skips, claim and caps as ideas.
 - Skips ideas that are gated, held by a live claim, waiting on a human, or whose
-  `not_before` is still in the future (`skip <id> <project>: not before <time>`), or
+  `not_before` is still in the future (`skip <id> <project>: not before <time>`), or whose `needs_host` is offline
+  (`skip <id> <project>: needs host <host>, which is offline`), or
   that depend on a job still open on the board (`skip <id> <project>: waits on <dep-id>`),
   except a `pr-open` job with `draft` true, and
   projects whose effective pipeline has pickup off, does not list this host, or
@@ -372,7 +373,8 @@ Each run, in order:
 Pickup skips an idea held by a live claim, and any job whose `not_before` is still
 in the future. The board `needs` field is only for input from a human. A session
 that parks a job until a later time sets `not_before`, never `needs`, and does not
-keep a claim on it.
+keep a claim on it. A session that parks a job until a host is back sets `needs_host`
+and does not keep a claim on it.
 
 ## Configure
 

@@ -47,7 +47,7 @@ through `needs.md`, and hand over a step as a command they can run.
 | Result | When |
 | --- | --- |
 | `done` | The step ran and its check passed |
-| `queued` | The host is offline or the step failed. Queue `"<slug>: Finish the rollout of <id> on <host> (follow-up-of <id>)"` as step 9 does, with the first error line in the context, with any token, key or credential removed |
+| `queued` | The host is offline or the step failed. Queue `"<slug>: Finish the rollout of <id> on <host> (follow-up-of <id>)"` as step 9 does, with the first error line in the context, with any token, key or credential removed. When the host is offline, put `Needs host: <host-id>` on the line after `Recommend: approve` in the context file, with the host's registered id, the name it uses as `device` on the board. Pickup then leaves the job alone until that host is online. Leave the line out when the step failed on an online host. If `backlog add` refuses the id, it lists the ids it accepts. Use the matching one, or drop the line when none matches |
 | `for a person` | A permission check denied the step, or the project file leaves it to a person. Never retry a denied step another way |
 
 A rollout result never reopens the job or undoes the merge.

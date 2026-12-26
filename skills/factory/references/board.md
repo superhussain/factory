@@ -54,6 +54,7 @@ When `<home>/tracer.json` lists the project, a patch that sets `stage` or `round
   "steer": [{ "note": "Keep the CSV header order the same as the old report.", "at": "2026-01-02T14:00:00Z" }],
   "spec_approval": { "decider": "person", "via": "dashboard | tracer | command | chat", "at": "..." },
   "not_before": "optional UTC time; pickup and stuck leave the job alone until it, e.g. 2026-11-17T09:00:00Z",
+  "needs_host": "optional host id; pickup and stuck leave the job alone while that host is offline, e.g. host-b",
   "port": "optional dev-server port or block the builder holds, e.g. 8130-8139",
   "refs": [{ "id": "029-mobile-offline-swr", "kind": "rework-of | follow-up-of | sub-job-of | depends-on | batched-into (set only by factory batch; dropped by the lead's close or merge, or the dashboard's Remove from batch while the lead is at spec)" }],
   "stacked": "true on the one rider that ships as a PR stacked on its lead's PR; set only by factory stack",
@@ -116,6 +117,12 @@ device build. Jobs whose `runs` match rode the same build. Both are optional, an
 does not count toward `max_inflight`. `{"not_before": null}` clears it, and a past time has no
 effect. Setting it on an open job releases the writer's own claim, so a session parks a job with
 one board write and ends. `stuck` resumes it after that time.
+`needs_host` holds a job back from pickup, `ideas` and `stuck` while the host with that id is
+offline. The job does not count toward `max_inflight` while nobody claims it, and it never joins a
+batch. `{"needs_host": null}` clears it. `factory board` refuses an id that is not an active host
+with a pickup heartbeat. Setting it on an open job releases the writer's own claim. A host shows as
+offline up to 30 minutes after its last report. A session that launches and still cannot reach the
+host sets `needs_host` again with a `not_before` 30 minutes ahead, then ends.
 `steer` holds up to 10 steering notes a person added on the dashboard while the job is at
 `spec`, `build` or `review`, oldest first. Only a signed-in person appends one, one per write, and the
 Worker refuses any edit, a device write, a write that drops stored notes,
