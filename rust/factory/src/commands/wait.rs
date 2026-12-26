@@ -21,7 +21,7 @@ use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::{job_base, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
-use crate::shared::exit::{exit, fail, Exit, Res};
+use crate::shared::exit::{exit, fail, Exit, Res, WATCHED};
 use crate::shared::fs::{is_link, make_job_temp};
 use crate::shared::home::factory_home;
 use crate::shared::paseo::{agent_rows, paseo_ls, paseo_server, routed};
@@ -307,6 +307,25 @@ fn watched(temp: &Path, artifacts: &[&str]) -> bool {
     })
 }
 
+/// Whether a process name from `ps` is the `timeout` tool.
+fn is_timeout(command: &str) -> bool {
+    Path::new(strip(command))
+        .file_name()
+        .is_some_and(|name| name == "timeout" || name == "gtimeout")
+}
+
+/// The name of the process that started this one, or "" when `ps` cannot tell.
+#[cfg(unix)]
+fn parent_command() -> String {
+    let pid = std::os::unix::process::parent_id().to_string();
+    crate::shared::proc::run(&["ps", "-p", &pid, "-o", "comm="])
+}
+
+#[cfg(not(unix))]
+fn parent_command() -> String {
+    String::new()
+}
+
 /// A `--timeout` value of ASCII digits from min to max.
 fn timeout_arg(v: Option<&String>, max: u64, min: u64) -> Option<u64> {
     let v = v?;
@@ -325,7 +344,8 @@ struct Io<'a> {
 
 /// Print each artifact's first line once all are valid, checking once a second until --timeout.
 /// While covered says a watch holds every file, a shorter --timeout lasts until WAIT_FLOOR, and say
-/// gets one line about it.
+/// gets one line about it. When wrapped says an outer timeout runs this wait and covered holds, it
+/// exits WATCHED after the first read.
 #[allow(clippy::too_many_arguments)]
 fn wait_run(
     home: &Path,
@@ -336,6 +356,7 @@ fn wait_run(
     io: &Io,
     covered: &dyn Fn(&[&str]) -> bool,
     say: &dyn Fn(&str),
+    wrapped: &dyn Fn() -> bool,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut refresh) = (Vec::new(), None, false);
     let mut output = None;
@@ -377,6 +398,7 @@ fn wait_run(
     let start = (io.now)();
     let deadline = start + timeout as f64;
     let mut said = false;
+    let mut checked = false;
     let head = worktree_head(home, slug, job_id);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
@@ -395,6 +417,18 @@ fn wait_run(
                 .iter()
                 .map(|a| format!("{a}: {}\n", lines[*a]))
                 .collect());
+        }
+        if !checked {
+            checked = true;
+            if wrapped() && covered(&artifacts) {
+                return Err(fail(
+                    format!(
+                        "factory: a running watch already covers {}, and the outer timeout would cut this wait short. Stop here: end your turn with no other call. That watch wakes this session when it ends.",
+                        artifacts.join(", ")
+                    ),
+                    WATCHED,
+                ));
+            }
         }
         let now = (io.now)();
         if now >= deadline && !(now < start + WAIT_FLOOR as f64 && covered(&artifacts)) {
@@ -770,6 +804,7 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
             &io,
             &|files| make_job_temp(&slug, &job_id).is_ok_and(|t| watched(&t, files)),
             &|line| eprintln!("{line}"),
+            &|| is_timeout(&parent_command()),
         )?
     );
     Ok(())
@@ -1345,6 +1380,7 @@ mod tests {
             io,
             &|_| false,
             &|_| {},
+            &|| false,
         )
     }
 
@@ -1365,8 +1401,113 @@ mod tests {
             io,
             covered,
             &|line| said.borrow_mut().push(line.to_string()),
+            &|| false,
         );
         (out, said.into_inner())
+    }
+
+    /// `wait_covered` run by an outer timeout.
+    fn wait_wrapped(
+        home: &Path,
+        args: &[&str],
+        io: &Io,
+        covered: &dyn Fn(&[&str]) -> bool,
+    ) -> (Res<String>, Vec<String>) {
+        let said = RefCell::new(Vec::new());
+        let out = wait_run(
+            home,
+            "sample",
+            "001-sample-job",
+            "sample/001-sample-job",
+            &strings(args),
+            io,
+            covered,
+            &|line| said.borrow_mut().push(line.to_string()),
+            &|| true,
+        );
+        (out, said.into_inner())
+    }
+
+    #[test]
+    fn wait_outer_timeout_ends_at_once() {
+        let (home, folder) = home("wait-outer-ends", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        for args in [
+            &["build.md", "spec.md"][..],
+            &["build.md", "spec.md", "--timeout", "14"],
+        ] {
+            let (out, said) =
+                wait_wrapped(&home, args, &io, &|files| files == ["build.md", "spec.md"]);
+            let e = out.unwrap_err();
+            assert_eq!(
+                (e.code, e.stderr.as_str(), clock.get(), said.len()),
+                (11, "factory: a running watch already covers build.md, spec.md, and the outer timeout would cut this wait short. Stop here: end your turn with no other call. That watch wakes this session when it ends.\n", 0.0, 0)
+            );
+        }
+        fs::write(folder.join("build.md"), "draft\n").unwrap();
+        let (out, said) = wait_wrapped(&home, &["build.md"], &io, &|_| true);
+        assert_eq!(out.unwrap_err().code, 11);
+        assert_eq!((clock.get(), said.len()), (0.0, 0));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_outer_timeout_holds_first() {
+        let (home, _) = home("wait-outer-hold", "001-sample-job");
+        for (held, code) in [(None, 11), (Some(6), 6)] {
+            let holds = Cell::new(0);
+            let hold = |_: &str| {
+                holds.set(holds.get() + 1);
+                held.map_or(Ok(()), |code| Err(exit(code)))
+            };
+            let io = Io {
+                hold: &hold,
+                now: &|| 0.0,
+                sleep: &|_| panic!("slept"),
+            };
+            let (out, _) = wait_wrapped(&home, &["build.md", "--hold"], &io, &|_| {
+                assert_eq!(holds.get(), 1);
+                true
+            });
+            assert_eq!((out.unwrap_err().code, holds.get()), (code, 1));
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_outer_timeout_leaves_other_waits() {
+        let (home, folder) = home("wait-outer-others", "001-sample-job");
+        let clock = Cell::new(0.0);
+        let io = Io {
+            hold: &no_hold,
+            now: &|| clock.get(),
+            sleep: &|s| clock.set(clock.get() + s),
+        };
+        let args = ["build.md", "--timeout", "14"];
+        let (out, _) = wait_wrapped(&home, &args, &io, &|_| false);
+        assert_eq!((out.unwrap_err().code, clock.get()), (3, 14.0));
+        fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
+        let (out, _) = wait_wrapped(&home, &["decision.md"], &io, &|_| true);
+        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
+        clock.set(0.0);
+        let (out, _) = wait_covered(&home, &args, &io, &|_| true);
+        assert_eq!((out.unwrap_err().code, clock.get()), (3, 240.0));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_outer_timeout_names() {
+        for name in ["timeout\n", "gtimeout\n", "/opt/homebrew/bin/gtimeout\n"] {
+            assert!(is_timeout(name), "{name}");
+        }
+        for name in ["", "zsh\n", "mytimeout\n", "/opt/timeout/sh\n"] {
+            assert!(!is_timeout(name), "{name}");
+        }
     }
 
     #[test]
