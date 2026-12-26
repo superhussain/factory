@@ -6870,6 +6870,12 @@ async function submitNeeds() {
     if (result.saved) {
       await poll();
       needsSaving = false;
+      if (openId !== id) {
+        if ($('needs-form')) updateNeedsBar();
+        const waits = String(jobs.find((x) => x.id === id)?.needs ?? '').includes('#' + id + '/needs');
+        if (result.boardError && waits) showBoardStatus(`Answers for ${id} were saved, but the board still shows it waiting on you. Open it and submit again to retry.`);
+        return;
+      }
       await openJob(id);
       needsResult = { job: j, sha: f.sha, edited: needsEdits !== edits, boardError: result.boardError, cleared: result.cleared };
       const submit = $('ask-submit');
@@ -7042,6 +7048,7 @@ async function openJob(id) {
   }
   if (!j && loaded) {
     await wantFullBoard();
+    if (parseHash().id !== id) return;
     j = jobs.find((x) => x.id === id);
   }
   if (!j && loaded) {
@@ -7177,7 +7184,7 @@ async function openJob(id) {
     if (activeFile === 'needs.md') renderDetail();
   });
   // A hash tab that isn't written yet stays in the URL, so the poll can open it once it lands.
-  if (activeFile && !pendingTab()) writeHash();
+  if (activeFile && parseHash().id === id && !pendingTab()) writeHash();
 }
 
 // The file the hash names for the open job, or null. An old round-N/<file> link names the merged <file>.md page.
@@ -10193,7 +10200,7 @@ $('edit-idea-form').addEventListener('submit', async (e) => {
   if (session.ctx.card) return;
   activeFile = 'idea.md';
   renderDetail();
-  writeHash();
+  if (parseHash().id === openId) writeHash();
 });
 
 // One opener for the New idea dialog, used by the button, the jumper's command row and the drawer's follow-up item.

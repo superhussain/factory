@@ -235,6 +235,7 @@
   "tests/browser/audit-tab.test.mjs",
   "tests/browser/halt.test.mjs",
   "tests/browser/hold-config-race.test.mjs",
-  "tests/browser/skipped-chips.test.mjs"
+  "tests/browser/skipped-chips.test.mjs",
+  "tests/browser/open-second-job.test.mjs"
  ]
 }
