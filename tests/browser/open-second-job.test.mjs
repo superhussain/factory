@@ -22,6 +22,11 @@ const row = (id, title, stage, extra = {}) => ({
 });
 const NEEDS =
   "# Pick a path\n\n## Question: Path\nWhich path?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n";
+const FOUR_QUESTIONS =
+  "# Pick many\n" +
+  ["Path", "Name", "Color", "Size"]
+    .map((q) => `\n## Question: ${q}\nWhich one?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n`)
+    .join("");
 // Waits for the board status message to read exactly this and be on screen.
 const toast = (page, text) =>
   page.waitForFunction(
@@ -40,6 +45,8 @@ const BOARD = [
   row("603-new-idea", "Old idea", "idea", { idea: "Old idea" }),
   row("604-pick-name", "Pick name", "needs-human", { needs: "answer at #604-pick-name/needs" }),
   row("605-pick-color", "Pick color", "needs-human", { needs: "answer at #605-pick-color/needs" }),
+  row("606-pick-many", "Pick many", "needs-human", { needs: "answer at #606-pick-many/needs" }),
+  row("607-pick-one", "Pick one", "needs-human", { needs: "answer at #607-pick-one/needs" }),
   ...Array.from({ length: 30 }, (_, n) =>
     row(`${500 + n}-merged`, `Merged ${500 + n}`, "merged", { updated: at(n), done: at(n) }),
   ),
@@ -52,6 +59,8 @@ const FILES = {
   "604-pick-name/needs.md": NEEDS,
   "604-pick-name/spec.md": "# Name spec\n",
   "605-pick-color/needs.md": NEEDS,
+  "606-pick-many/needs.md": FOUR_QUESTIONS,
+  "607-pick-one/needs.md": NEEDS + "- Later: skip it.\n",
 };
 
 test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
@@ -262,6 +271,46 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
         await ends("604-pick-name", "Pick name");
       },
     );
+
+    await t.test("on a phone the message leaves Submit on the open form tappable", async () => {
+      const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
+      await page.setViewport({ width: 390, height: 844 });
+      const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+      await submitAnswers();
+      const release = await save;
+      const openForm = async (id, title) => {
+        await go(id);
+        await shows(title);
+        await page.waitForSelector("#needs-form", wait);
+      };
+      const measure = () =>
+        page.evaluate(() => {
+          const submit = document.getElementById("ask-submit");
+          const status = document.getElementById("board-status").getBoundingClientRect();
+          const { left, right, top, bottom } = submit.getBoundingClientRect();
+          const space = document
+            .getElementById("notify-toasts")
+            .style.getPropertyValue("--board-status-space");
+          return {
+            hit: document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.id,
+            overlaps: status.top < bottom && status.bottom > top,
+            toastsClear: 16 + parseFloat(space) >= innerHeight - status.top + 7,
+          };
+        });
+      const clear = { hit: "ask-submit", overlaps: false, toastsClear: true };
+      await openForm("606-pick-many", "Pick many");
+      await release({ status: 500, body: "synthetic failure" });
+      await toast(
+        page,
+        "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+      );
+      assert.deepEqual(await measure(), clear, "pinned answer bar");
+      await openForm("607-pick-one", "Pick one");
+      assert.deepEqual(await measure(), clear, "answer bar above the message's usual place");
+      await openForm("606-pick-many", "Pick many");
+      assert.deepEqual(await measure(), clear, "form opened while the message shows");
+      await ends("606-pick-many", "Pick many");
+    });
 
     await t.test("saved answers free the second job's own form", async () => {
       const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
