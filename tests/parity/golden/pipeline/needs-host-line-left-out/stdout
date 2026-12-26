@@ -1,0 +1,23 @@
+{
+  "lead": "204-sample-lead",
+  "riders": [],
+  "candidates": [
+    {
+      "id": "205-finish-the-rollout",
+      "title": "Finish the rollout",
+      "idea": "Finish the rollout",
+      "hold": false
+    },
+    {
+      "id": "206-sample-next",
+      "title": "Fix the header typo",
+      "idea": "Fix the header typo",
+      "hold": false
+    },
+    {
+      "id": "backlog:042395dc8f9c",
+      "title": "Add a sample report",
+      "idea": "Add a sample report"
+    }
+  ]
+}

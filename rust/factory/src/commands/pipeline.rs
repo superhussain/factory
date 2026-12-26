@@ -28,6 +28,7 @@ use crate::shared::fs::{
 };
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{access_message, api, cas, quote};
+use crate::shared::needs_host::{context_host, needs_host};
 use crate::shared::paseo::{paseo_server, paseo_session};
 use crate::shared::proc::capture;
 use crate::shared::project::{project_files, r2_target, safe_job_folder};
@@ -4657,7 +4658,11 @@ fn waiting_on(j: &Value, jobs: &[Value]) -> Option<Value> {
 
 /// True when pickup holds this idea for a batch.
 fn batch_hold(j: &Value) -> bool {
-    if str_of(j, "stage") != Some(IDEA) || j.get("capture_id").is_some() || prioritized(j) {
+    if str_of(j, "stage") != Some(IDEA)
+        || j.get("capture_id").is_some()
+        || prioritized(j)
+        || needs_host(j).is_some()
+    {
         return false;
     }
     let refs = list_of(j, "refs");
@@ -4816,7 +4821,7 @@ fn backlog_depends(
     (refs, waiting)
 }
 
-/// (refs, why) for a line's Depends on: context.
+/// (refs, why) for a line's Depends on: and Needs host: context.
 fn backlog_waits(
     text: &str,
     context: &str,
@@ -4837,7 +4842,8 @@ fn backlog_waits(
         .iter()
         .map(|r| &r["id"])
         .find(|id| open_ids.contains(id) && !together.contains(id))
-        .map(|id| format!("it depends on {}, which is still open", py_str(Some(id))));
+        .map(|id| format!("it depends on {}, which is still open", py_str(Some(id))))
+        .or_else(|| context_host(context).map(|host| format!("it needs host {host}")));
     (refs, held)
 }
 
@@ -4871,6 +4877,9 @@ fn batch_problem(
     }
     if let Some(id) = waiting_on(j, jobs) {
         return Ok(Some(format!("waits on {}", py_str(Some(&id)))));
+    }
+    if let Some(host) = needs_host(j) {
+        return Ok(Some(format!("needs host {host}")));
     }
     if truthy(j.get("idea_images")) {
         return Ok(Some("has pasted images".into()));
@@ -5065,6 +5074,14 @@ fn batch(home: &Path, slug: &str, lead_id: &str, ids: &[String], o: &mut Out) ->
                     2,
                 ));
                 }
+                if let Some(host) = needs_host(&lead) {
+                    return Err(fail(
+                        format!(
+                            "{lead_id} needs host {host}, so it takes no riders. Nothing was written."
+                        ),
+                        2,
+                    ));
+                }
                 if str_of(&lead, "stage") != Some("spec") {
                     return Err(fail(
                         format!(
@@ -5180,7 +5197,7 @@ fn batch(home: &Path, slug: &str, lead_id: &str, ids: &[String], o: &mut Out) ->
                     }
                 }
             }
-            if alone {
+            if alone || needs_host(&lead).is_some() {
                 candidates.clear();
                 waiting.clear();
             }
