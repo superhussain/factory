@@ -8,16 +8,18 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
+use crate::commands::claims::{blocking, mine, new_claim};
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
 use crate::shared::board::{
     dump_board, escalated, job_base, job_branch, load_board, patch_job, read_board,
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
-use crate::shared::consts::{PROJECT_SLUG, SLUG};
-use crate::shared::exit::{exit, fail, Res};
+use crate::shared::consts::{PROJECT_SLUG, SLUG, TERMINAL};
+use crate::shared::exit::{exit, fail, Res, WORKER};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::guide::{execution_section, MERGING};
+use crate::shared::home::holder;
 use crate::shared::http::{api_url, cas, platform_agent, urlopen_detail};
 use crate::shared::proc::{capture, which};
 use crate::shared::project::{project_files, r2_target, sha};
@@ -2085,6 +2087,74 @@ fn pr_merge_run(
     }
 }
 
+/// Claim the job for this session, so pickup leaves the merge to it. True when the session did not
+/// already hold the claim.
+fn merge_claim(home: &Path, job_id: &str, who: &(String, String, u32)) -> Res<bool> {
+    let (device, session, minutes) = who;
+    if session.is_empty() {
+        return Ok(false);
+    }
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let Some(job) = find_job(&data, job_id) else {
+            return Ok((None, false));
+        };
+        let stage = job.get("stage").and_then(Value::as_str);
+        if stage.is_some_and(|s| TERMINAL.contains(&s))
+            || blocking(Some(job), device, session, *minutes)?.is_some()
+        {
+            return Ok((None, false));
+        }
+        let held = job.get("claim").filter(|c| mine(c, device, session));
+        let since = held.and_then(|c| c.get("since")).and_then(Value::as_str);
+        let claim = new_claim(device, session, since);
+        let took = held.is_none();
+        patch_job(&mut data, job_id, &json!({"claim": claim}));
+        Ok((Some(dump_board(&data)), took))
+    })
+}
+
+/// Drop the job's claim when this session holds it.
+fn merge_release(home: &Path, job_id: &str, who: &(String, String, u32)) -> Res<()> {
+    let (device, session, _) = who;
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let held = find_job(&data, job_id)
+            .and_then(|j| j.get("claim"))
+            .is_some_and(|c| mine(c, device, session));
+        if !held {
+            return Ok((None, ()));
+        }
+        patch_job(&mut data, job_id, &json!({"claim": null}));
+        Ok((Some(dump_board(&data)), ()))
+    })
+}
+
+/// Run merge under this session's claim. A claim taken here stays after a merge or an unknown result,
+/// where the session or a later pickup closes the job out, and is dropped after any other ending.
+fn with_merge_claim(
+    home: &Path,
+    job_id: &str,
+    who: &(String, String, u32),
+    out: &mut dyn Write,
+    merge: impl FnOnce(&mut dyn Write) -> Res<()>,
+) -> Res<()> {
+    let took = merge_claim(home, job_id, who)?;
+    let mut printed = Vec::new();
+    let result = merge(&mut printed);
+    out.write_all(&printed).ok();
+    let merged = loads(&String::from_utf8_lossy(&printed))
+        .is_ok_and(|v| v.get("status").and_then(Value::as_str) == Some("merged"));
+    let unknown = result.as_ref().is_err_and(|e| e.code == WORKER);
+    if took && !merged && !unknown {
+        if let Err(e) = merge_release(home, job_id, who) {
+            eprint!("{}", e.stderr);
+            eprintln!("pr-merge could not release its claim on {job_id}; it ages out");
+        }
+    }
+    result
+}
+
 pub fn pr_merge_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let pr = board_pr(&home, &slug, &job_id, false)?;
@@ -2098,14 +2168,9 @@ pub fn pr_merge_cmd(call: &Call) -> Res<()> {
         .and_then(|j| j.get("checked_head"))
         .and_then(Value::as_str)
         .filter(|s| COMMIT.is_full(s));
-    pr_merge_run(
-        &mut host,
-        &pr,
-        &base,
-        &board_base,
-        checked,
-        &mut io::stdout(),
-    )
+    with_merge_claim(&home, &job_id, &holder(&home)?, &mut io::stdout(), |out| {
+        pr_merge_run(&mut host, &pr, &base, &board_base, checked, out)
+    })
 }
 
 const CI_FAILED: &[&str] = &[
