@@ -6891,9 +6891,10 @@ async function submitNeeds() {
     message = 'Could not confirm the save. Your answers are kept. Check the answers tab before you submit again.';
   }
   needsSaving = false;
-  if (openId !== id || !$('needs-form')) return;
-  updateNeedsBar();
-  $('ask-status').textContent = message;
+  const form = $('needs-form');
+  if (form) updateNeedsBar();
+  if (form && openId === id) $('ask-status').textContent = message;
+  else showBoardStatus(`${id}: ${message}`);
 }
 
 $('d-doc').addEventListener('input', (e) => { if (e.target.closest('#needs-form')) { needsEdits++; needsResult = null; writeNeedsDraft(); updateNeedsBar(); } });
