@@ -9791,6 +9791,70 @@
       "exit": 0
     },
     {
+      "id": "checks/pr-merge-claims-the-job",
+      "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
+      "home": "checks",
+      "env": { "FACTORY_SESSION": "a1b2c3" },
+      "stubs": {
+        "gh": [
+          {
+            "argv": [
+              "api",
+              "graphql",
+              "-f",
+              "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state isDraft mergeable mergeStateStatus headRefOid baseRefName isMergeQueueEnabled}}}",
+              "-f",
+              "o=example",
+              "-f",
+              "r=sample",
+              "-F",
+              "n=42",
+              "--jq",
+              ".data.repository.pullRequest"
+            ],
+            "stdout": "{\"state\": \"OPEN\", \"isDraft\": false, \"mergeable\": \"MERGEABLE\", \"mergeStateStatus\": \"CLEAN\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"baseRefName\": \"main\", \"isMergeQueueEnabled\": false}",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "pr",
+              "merge",
+              "https://github.com/example/sample/pull/42",
+              "--merge",
+              "--delete-branch",
+              "--match-head-commit",
+              "0123456789abcdef0123456789abcdef01234567"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "042-sample-export",
+                "project": "sample",
+                "title": "Sample export",
+                "stage": "pr-open",
+                "pr": "https://github.com/example/sample/pull/42",
+                "checked_head": "0123456789abcdef0123456789abcdef01234567",
+                "base": "main"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, "{}"]
+      },
+      "exit": 0
+    },
+    {
       "id": "checks/pr-merge-no-board-base",
       "argv": ["--home", "{home}", "pr-merge", "sample/042-sample-export"],
       "home": "checks",
