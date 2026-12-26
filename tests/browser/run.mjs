@@ -479,6 +479,11 @@ const CAPTURE_BUILD =
   "\n";
 const CAPTURE_NEEDS =
   "# Synthetic export format\n\n## Question: Export format\nWhich format should the synthetic export write?\nPick: one\n- CSV (recommended): Opens in any spreadsheet\n- JSON: Keeps nested fields\n";
+const CAPTURE_NEEDS_LONG =
+  "# Synthetic report options\n" +
+  ["Path", "Name", "Color", "Size"]
+    .map((q) => `\n## Question: ${q}\nWhich one?\nPick: one\n- First: ship now.\n- Second: wait.\n`)
+    .join("");
 const CAPTURE_ANSWERS =
   "# Answers\n\n## Question 1: Browser evidence\n\nPick: one\n\n- [ ] Ship on unit tests (recommended): open the PR now.\n- [x] Free a slot first: re-run the builder for screenshots.\n\nOther: none\n";
 const auditCall = (second, agent, tool, flags, target) => ({
@@ -1011,6 +1016,13 @@ async function capture(outdir, referencePath) {
                       contentType: "text/markdown",
                       headers: { ETag: '"needs-1"' },
                       body: CAPTURE_NEEDS,
+                    });
+                  if (target.pathname === "/jobs/sample/002-needs/needs.md")
+                    return request.respond({
+                      status: 200,
+                      contentType: "text/markdown",
+                      headers: { ETag: '"needs-2"' },
+                      body: CAPTURE_NEEDS_LONG,
                     });
                   if (target.pathname === job + "answers.md")
                     return request.respond(
@@ -3204,7 +3216,7 @@ async function capture(outdir, referencePath) {
       await view("needs-late-edit-1280", 1280, 900, "light", answerNeedsHuman(null, true));
       await view("needs-late-edit-390", 390, 844, "light", answerNeedsHuman(null, true));
       // The save fails after another job opens. The reference page says nothing, so only the after side waits for the message.
-      const failNeedsSave = async (page, side) => {
+      const failNeedsSave = (next) => async (page, side) => {
         needsHumanAnswers = null;
         needsHumanRow = null;
         await page.reload({ waitUntil: "networkidle0" });
@@ -3224,12 +3236,14 @@ async function capture(outdir, referencePath) {
               : real(url, init);
         });
         await page.click("#ask-submit");
-        await page.evaluate(() => {
-          location.hash = "#001-capture";
-        });
-        await page.waitForFunction(() => openId === "001-capture" && !filesLoading, {
-          timeout: 30000,
-        });
+        await page.evaluate((id) => {
+          location.hash = "#" + id;
+        }, next);
+        await page.waitForFunction(
+          (id) => openId === id && !filesLoading,
+          { timeout: 30000 },
+          next,
+        );
         await page.evaluate(() => window.failSave());
         await page.waitForFunction(() => !needsSaving, { timeout: 30000 });
         if (side === "after")
@@ -3241,8 +3255,9 @@ async function capture(outdir, referencePath) {
             { timeout: 30000 },
           );
       };
-      await view("needs-save-failed-1280", 1280, 900, "light", failNeedsSave);
-      await view("needs-save-failed-390", 390, 844, "light", failNeedsSave);
+      await view("needs-save-failed-1280", 1280, 900, "light", failNeedsSave("001-capture"));
+      await view("needs-save-failed-390", 390, 844, "light", failNeedsSave("001-capture"));
+      await view("needs-save-failed-form-390", 390, 844, "light", failNeedsSave("002-needs"));
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
