@@ -896,7 +896,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
     .detail-head::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--bar-h, 0px); background: var(--panel); z-index: 2; }
     #d-title, #d-star, #d-actions, .detail-head .close { position: relative; z-index: 3; }
     .detail-head .close { background: var(--panel); }
-    #d-meta, #d-pipeline, #d-chat, #d-held, #d-backpressure, #d-not-before, #d-auto-babysit, #d-session-stop, #d-refs, #d-tracer-tasks, #d-steer-notes, #d-agents, #d-tokens, .detail-head .links, .detail-head #d-approve-spec-bar, .detail-head #d-babysit-bar, .detail-head #d-rework-bar, .detail-head #d-approve-as-is-bar, .detail > .err, .detail > .copy-status, #d-assignment, #d-tabs { position: relative; z-index: 1; }
+    #d-meta, #d-pipeline, #d-chat, #d-held, #d-backpressure, #d-not-before, #d-needs-host, #d-auto-babysit, #d-session-stop, #d-refs, #d-tracer-tasks, #d-steer-notes, #d-agents, #d-tokens, .detail-head .links, .detail-head #d-approve-spec-bar, .detail-head #d-babysit-bar, .detail-head #d-rework-bar, .detail-head #d-approve-as-is-bar, .detail > .err, .detail > .copy-status, #d-assignment, #d-tabs { position: relative; z-index: 1; }
     #d-tabs { background: var(--panel); border-top: 1px solid var(--line); }
     .pager { margin-top: calc(-1 * var(--head-collapse, 0px)); }
     /* A spacer, not padding: padding taller than the pager would eat the page's scroll range. */
@@ -967,7 +967,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   <div class="detail-resize" id="d-resize" role="separator" aria-orientation="vertical"
        aria-label="Resize job panel" tabindex="0"></div>
   <div class="detail-head">
-    <div class="titles"><div class="title" id="d-title"></div><div class="meta" id="d-meta"></div><div class="meta" id="d-pipeline" hidden></div><div class="meta" id="d-chat" hidden></div><div class="meta" id="d-held" hidden></div><div class="meta" id="d-backpressure" hidden></div><div class="meta" id="d-not-before" hidden></div><div class="meta" id="d-auto-babysit" hidden></div><div class="meta" id="d-session-stop" hidden></div><div class="refs" id="d-refs"></div><details class="refs tracer-tasks" id="d-tracer-tasks" hidden><summary></summary><ol role="list"></ol></details><details class="refs tracer-tasks" id="d-steer-notes" hidden><summary></summary><ol role="list"></ol></details></div>
+    <div class="titles"><div class="title" id="d-title"></div><div class="meta" id="d-meta"></div><div class="meta" id="d-pipeline" hidden></div><div class="meta" id="d-chat" hidden></div><div class="meta" id="d-held" hidden></div><div class="meta" id="d-backpressure" hidden></div><div class="meta" id="d-not-before" hidden></div><div class="meta" id="d-needs-host" hidden></div><div class="meta" id="d-auto-babysit" hidden></div><div class="meta" id="d-session-stop" hidden></div><div class="refs" id="d-refs"></div><details class="refs tracer-tasks" id="d-tracer-tasks" hidden><summary></summary><ol role="list"></ol></details><details class="refs tracer-tasks" id="d-steer-notes" hidden><summary></summary><ol role="list"></ol></details></div>
     <div class="links">
       <a class="pr-link" id="d-pr" target="_blank" rel="noopener noreferrer" hidden></a>
       <a class="pr-link" id="d-paseo" hidden></a>
@@ -2487,9 +2487,9 @@ function prioritizedFirst(list) { return list.sort((a, b) => Number(!!b.priority
 function starredFirst(list) { return starView === 'float' ? list.sort((a, b) => Number(starred.has(b.id)) - Number(starred.has(a.id))) : list; }
 
 // Mirrors batch_hold in the runtime, plus no claim: a follow-up or triage-queued idea that no
-// person added, approved or prioritized. batchState mirrors batch_holds. Change both together.
+// person added, approved or prioritized, and that names no host. batchState mirrors batch_holds. Change both together.
 function batchHeld(j) {
-  return j.stage === 'idea' && !('capture_id' in j) && typeof j.priority?.at !== 'string' && !j.claim &&
+  return j.stage === 'idea' && !('capture_id' in j) && typeof j.priority?.at !== 'string' && !j.claim && !namesHost(j) &&
     ((Array.isArray(j.refs) && j.refs.some((r) => r?.kind === 'follow-up-of')) || j.backlog?.by === 'triage');
 }
 const HELD_TITLE = 'Pickup holds this idea until the project has enough follow-ups or the oldest has waited long enough. Then one session builds them together. Settings, Pipeline, Batch follow-ups sets the numbers.';
@@ -2572,7 +2572,7 @@ function batchRunnable(j) {
 
 // Mirrors backpressure_holds in the runtime. Change both together.
 function backpressurePlain(j) {
-  return j.stage === 'idea' && typeof j.project === 'string' && typeof j.priority?.at !== 'string' && !j.claim && !notBefore(j) && pickupCanLaunch(j);
+  return j.stage === 'idea' && typeof j.project === 'string' && typeof j.priority?.at !== 'string' && !j.claim && !notBefore(j) && !needsHost(j) && pickupCanLaunch(j);
 }
 
 // The paused chip as { text, title } while the idea's project's own jobs waiting on you reach its limit, or null.
@@ -2591,7 +2591,7 @@ function backpressureState(j) {
 // A job that started its project's held batch from the dashboard and that pickup can launch, so a
 // paused, closing or gated starter does not hold the rest forever. Mirrors the starters in batch_holds.
 function batchStarter(x, project) {
-  return x.stage === 'idea' && x.project === project && x.priority?.batch === true && pickupCanLaunch(x);
+  return x.stage === 'idea' && x.project === project && x.priority?.batch === true && !namesHost(x) && pickupCanLaunch(x);
 }
 
 // The held chip as { text, title }, or null when the idea is not held. Mirrors batch_holds in the runtime.
@@ -2630,6 +2630,17 @@ function notBefore(j) {
   return { text: 'Not before ' + local, title: 'Pickup leaves this job alone until ' + local + ' (' + at + ').' + failed };
 }
 
+const namesHost = (j) => typeof j.needs_host === 'string' && j.needs_host !== '';
+
+// The needs-host chip as { text, title } while j.needs_host names an offline host that pickup can watch, or null. Mirrors HostWatch in the runtime.
+function needsHost(j) {
+  if (!namesHost(j) || j.claim || TERMINAL.includes(j.stage)) return null;
+  const h = hostRegistry?.find((x) => x.id === j.needs_host);
+  if (h?.state !== 'active' || !h.status || h.status.scheduler === 'none' || h.offline !== true) return null;
+  const name = hostName(h.id);
+  return { text: 'Waits for ' + name, title: 'Pickup leaves this job alone until ' + name + ' is online.' };
+}
+
 // Mirrors AUTO_BABYSIT_COPY in the runtime. Change both together.
 const AUTO_BABYSIT_COPY = { 'fix-reviews': 'has an open review thread', rebase: 'has a merge conflict', 'fix-ci': 'has a failing required check' };
 
@@ -2645,11 +2656,12 @@ function autoBabysit(j) {
   return { text: 'Auto-babysitting', title };
 }
 
-// The held and not-before chips' text as the board last drew it. clockTick redraws once a chip's text would change.
+// The held, not-before and needs-host chips' text as the board last drew it. clockTick redraws once a chip's text would change.
 let heldDrawn = '';
 function heldChipsKey() {
   return jobs.filter(batchHeld).map((j) => j.id + ':' + batchState(j).text)
     .concat(jobs.filter(notBefore).map((j) => j.id + ':not-before'))
+    .concat(jobs.filter(needsHost).map((j) => j.id + ':needs-host'))
     .concat(jobs.filter(snoozed).map((j) => j.id + ':snoozed')).join('\n');
 }
 
@@ -2692,7 +2704,7 @@ function card(j, inNeeds, archived = false) {
   const dup = duplicateOf(j);
   const dupOnBoard = dup !== null && jobs.some((x) => x.id === dup);
   const paused = backpressureState(j);
-  const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), auto = autoBabysit(j);
+  const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), offline = needsHost(j), auto = autoBabysit(j);
   const snoozeAt = snoozed(j) ? snoozeLocal(Date.parse(j.snooze.until)) : '';
   const standIn = (id, label) => '<a class="ref-focus sr-only" href="#' + esc(id) + '" data-ref="' + esc(id) + '">' + esc(j.id + ': ' + label) + '</a>';
   const tags = (!archived && starred.has(j.id) ? '<span class="chip">Starred</span>' : '') +
@@ -2705,6 +2717,7 @@ function card(j, inNeeds, archived = false) {
     (paused ? '<span class="chip backpressure" title="' + esc(paused.title) + '">' + esc(paused.text) + '</span>' : '') +
     (held ? '<span class="chip held" title="' + esc(held.title) + '">' + esc(held.text) + '</span>' : '') +
     (later ? '<span class="chip not-before" title="' + esc(later.title) + '">' + esc(later.text) + '</span>' : '') +
+    (offline ? '<span class="chip needs-host" title="' + esc(offline.title) + '">' + esc(offline.text) + '</span>' : '') +
     (snoozeAt ? '<span class="chip" title="' + esc('Back in Needs you at ' + snoozeAt + ' (' + j.snooze.until + ').') + '">' + esc('Snoozed until ' + snoozeAt) + '</span>' : '') +
     (j.babysit?.at ? '<span class="chip" title="' + esc(auto ? auto.title : prLink(j) ? 'An agent is working PR #' + prLink(j).n + ' as the Babysit note asks' : 'An agent is working this PR as the Babysit note asks') + '">' + esc(auto ? auto.text : 'Babysitting') + '</span>' : '');
   const btn = '<button class="card' + (inNeeds ? ' needs-you' : '') + (archived ? ' archived' : '') +
@@ -6016,8 +6029,9 @@ $('settings-pipeline').addEventListener('keydown', e => {
 
 // Hosts: the person-written registry behind /api/hosts. Stored text is shown only through
 // textContent and value. A pairing code lives only in page memory until Done.
-let hostRegistry = null, hostsLoadFailed = false, hostsGeneration = 0, hostProjectsGeneration = 0, hostProjectsFailed = false;
+let hostRegistry = null, hostsLoadFailed = false, hostsGeneration = 0, hostsReadAt = 0, hostProjectsGeneration = 0, hostProjectsFailed = false;
 const hostProjects = new Map(), hostDrafts = new Map(), hostMessages = new Map();
+const HOST_READ_MS = 300000;
 const HOST_STATES = {pending:'Pending pairing', paired:'Paired, not confirmed', active:'Active', retired:'Retired'};
 const hostUtc = iso => iso.slice(0, 10) + ' ' + iso.slice(11, 16) + ' UTC';
 function seenAgo(iso) {
@@ -6077,6 +6091,7 @@ async function saveHalt(body) {
 
 async function loadHosts() {
   const generation = ++hostsGeneration;
+  hostsReadAt = Date.now();
   let list = null;
   try {
     const r = await fetch('./api/hosts', {cache:'no-store'});
@@ -6089,8 +6104,25 @@ async function loadHosts() {
   renderPipelineSettings();
   if (loaded) renderBoard();
   const open = jobs.find((x) => x.id === openId);
-  if (open) $('d-meta').textContent = drawerMeta(open);
+  if (open) {
+    $('d-meta').textContent = drawerMeta(open);
+    renderDrawerStatus(open);
+  }
   if (!$('retros-page').hidden) renderAuditFlags();
+}
+
+// Rereads who is online while an open job names a host. It leaves Settings undrawn, so an open draft is safe.
+async function refreshHostStates() {
+  if (Date.now() - hostsReadAt < HOST_READ_MS || !jobs.some((j) => namesHost(j) && !TERMINAL.includes(j.stage))) return;
+  hostsReadAt = Date.now();
+  const generation = hostsGeneration;
+  try {
+    const r = await fetch('./api/hosts', {cache:'no-store'});
+    const list = r.ok && !r.redirected ? await r.json() : null;
+    if (!Array.isArray(list) || generation !== hostsGeneration) return;
+    hostRegistry = list;
+    hostsLoadFailed = false;
+  } catch {}
 }
 
 async function loadHostProjects() {
@@ -6927,10 +6959,10 @@ function sessionStopLine(j) {
   return lines.join(' ');
 }
 
-// The chat decision, held, not-before and auto-babysit state as drawer lines, so touch, keyboard and screen reader users get what the chip titles say.
+// The chat decision, held, not-before, needs-host and auto-babysit state as drawer lines, so touch, keyboard and screen reader users get what the chip titles say.
 function renderDrawerStatus(j) {
   const paused = backpressureState(j);
-  const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j);
+  const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), offline = needsHost(j);
   $('d-chat').textContent = chat ? chat.title : '';
   $('d-chat').hidden = !chat;
   $('d-held').textContent = held ? held.title : '';
@@ -6939,6 +6971,8 @@ function renderDrawerStatus(j) {
   $('d-backpressure').hidden = !paused;
   $('d-not-before').textContent = later ? later.title : '';
   $('d-not-before').hidden = !later;
+  $('d-needs-host').textContent = offline ? offline.text : '';
+  $('d-needs-host').hidden = !offline;
   const auto = autoBabysit(j);
   $('d-auto-babysit').textContent = auto ? auto.title : '';
   $('d-auto-babysit').hidden = !auto;
@@ -7763,7 +7797,7 @@ let swipeSettling = false;
 // until only the title and tabs remain. An action notice shown above the tabs stops the slide,
 // so it pins under the title with its top margin. The pager sits under them, behind a spacer of the same height.
 // On an idea tab the gallery and file list move into the top of the page, so they scroll with it.
-const HEAD_MOVERS = '#d-meta, #d-pipeline, #d-chat, #d-held, #d-backpressure, #d-not-before, #d-auto-babysit, #d-session-stop, #d-refs, #d-tracer-tasks, #d-steer-notes, #d-agents, #d-tokens, .detail-head .links, .detail-head #d-approve-spec-bar, .detail-head #d-babysit-bar, .detail-head #d-rework-bar, .detail-head #d-approve-as-is-bar, .detail > .err, .detail > .copy-status, #d-assignment, #d-tabs';
+const HEAD_MOVERS = '#d-meta, #d-pipeline, #d-chat, #d-held, #d-backpressure, #d-not-before, #d-needs-host, #d-auto-babysit, #d-session-stop, #d-refs, #d-tracer-tasks, #d-steer-notes, #d-agents, #d-tokens, .detail-head .links, .detail-head #d-approve-spec-bar, .detail-head #d-babysit-bar, .detail-head #d-rework-bar, .detail-head #d-approve-as-is-bar, .detail > .err, .detail > .copy-status, #d-assignment, #d-tabs';
 let headCollapse = 0;
 let headShift = 0;
 let headStop = null;
@@ -8727,6 +8761,11 @@ function backlogDepends(context, text) {
   return { refs, waiting };
 }
 
+// The host id in the context's first Needs host: line, or ''. Mirrors context_host in the runtime.
+function backlogNeedsHost(context) {
+  return /^Needs host: (\S.*)$/m.exec(context)?.[1].trimEnd() ?? '';
+}
+
 // The refused approve's copy for an unchecked Depends on: prerequisite.
 function backlogWaitsText(waiting) {
   return 'Approve "' + waiting + '" first. Its backlog line is still unchecked.';
@@ -8854,6 +8893,7 @@ function addBacklogJob(board, item, decision, notes, answers, captureId, now, le
   const note = notes.trim();
   const ans = answers.trim();
   const answered = ans ? { answers: ans } : {};
+  const host = backlogNeedsHost(item.context ?? '');
   board.jobs.push(lesson
     ? { id, project: item.project, title: ideaTitle(item.text), idea: item.text, stage: 'closed', updated: now,
         done: now, note: 'lesson added to ' + lesson.file + ' version ' + lesson.version, capture_id: captureId,
@@ -8862,7 +8902,7 @@ function addBacklogJob(board, item, decision, notes, answers, captureId, now, le
     ? { id, project: item.project, title: ideaTitle(item.text), stage: 'idea', updated: now,
         idea: ideaWithContext(item.text, item.context,
           (note ? '\n\nNotes from the backlog decision:\n' + note : '') + (ans ? '\n\nAnswers from the backlog decision:\n' + ans : '')),
-        capture_id: captureId, backlog: { line: item.raw, decision: 'approved', at: now, ...(note ? { notes: note } : {}), ...answered, decider: 'person' }, ...refs }
+        capture_id: captureId, backlog: { line: item.raw, decision: 'approved', at: now, ...(note ? { notes: note } : {}), ...answered, decider: 'person' }, ...refs, ...(host ? { needs_host: host } : {}) }
     : decision === 'rework'
     ? { id, project: item.project, title: ideaTitle(item.text), idea: item.text, stage: 'idea', updated: now,
         note: 'rework requested from the backlog', capture_id: captureId,
@@ -11058,7 +11098,7 @@ function openBacklogItem(item) {
     a.textContent = r.id;
     head.append(a);
   }
-  for (const id of ['d-star', 'd-pipeline', 'd-chat', 'd-held', 'd-backpressure', 'd-not-before', 'd-auto-babysit', 'd-session-stop', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-rerun-err', 'd-approve-spec', 'd-approve-spec-bar', 'd-approve-spec-err', 'd-babysit', 'd-babysit-bar', 'd-babysit-err', 'd-rework', 'd-rework-bar', 'd-approve-as-is', 'd-approve-as-is-bar', 'd-resolve-err', 'd-prioritize', 'd-remove-priority', 'd-prioritize-err', 'd-pause', 'd-resume', 'd-pause-err', 'd-copy-link', 'd-follow-up', 'd-close-job', 'd-assignment', 'd-pr', 'd-edit-idea-err', 'd-assign-err']) $(id).hidden = true;
+  for (const id of ['d-star', 'd-pipeline', 'd-chat', 'd-held', 'd-backpressure', 'd-not-before', 'd-needs-host', 'd-auto-babysit', 'd-session-stop', 'd-discard', 'd-follow-tracer', 'd-move-host', 'd-rerun', 'd-rerun-err', 'd-approve-spec', 'd-approve-spec-bar', 'd-approve-spec-err', 'd-babysit', 'd-babysit-bar', 'd-babysit-err', 'd-rework', 'd-rework-bar', 'd-approve-as-is', 'd-approve-as-is-bar', 'd-resolve-err', 'd-prioritize', 'd-remove-priority', 'd-prioritize-err', 'd-pause', 'd-resume', 'd-pause-err', 'd-copy-link', 'd-follow-up', 'd-close-job', 'd-assignment', 'd-pr', 'd-edit-idea-err', 'd-assign-err']) $(id).hidden = true;
   $('d-rerun-status').textContent = '';
   for (const id of ['d-paseo', 'd-paseo-web', 'd-tracer']) setLink($(id), null);
   $('d-tracer-tasks').hidden = true;
@@ -11943,6 +11983,7 @@ window.addEventListener('focus', () => { syncLive(); if (pollStarted && !liveOpe
 function clockTick() {
   if (document.hidden) return;
   drawUpdated();
+  refreshHostStates();
   if (cardMenu || $('board').contains(document.activeElement)) return;
   if (!loaded || heldChipsKey() === heldDrawn) return;
   renderBoard();

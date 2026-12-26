@@ -65,7 +65,7 @@ function helpers(fetch, extra = {}) {
       ) +
       script.slice(script.indexOf("function ideaSlug("), script.indexOf("let ideaEditor =")) +
       "\nthis.api = { backlogItems, parseBacklogContext, isLessonCard, backlogAnswersText, loadBacklog, ideaWithContext, addBacklogJob, backlogReworkHistory, markBacklogLine, removeBacklogJob," +
-      " casBacklog, decideBacklog, backlogDepends, boardSaveError, backlogBusy, backlogPending, BOARD_UNCHANGED, get backlog() { return backlog; } };",
+      " casBacklog, decideBacklog, backlogDepends, backlogNeedsHost, boardSaveError, backlogBusy, backlogPending, BOARD_UNCHANGED, get backlog() { return backlog; } };",
     context,
   );
   return { api: context.api, context };
@@ -500,6 +500,25 @@ async function offline() {
   dep = await decideStore(`- [ ] ${parse}`, "denied");
   await dep.run;
   assert.deepEqual(dep.st.board.jobs[0].refs, [subJob]);
+
+  // Needs host: approve copies the first whole line to needs_host, rework and deny leave it out.
+  assert.equal(api.backlogNeedsHost("Why.\nNeeds host: host-b \t\nNeeds host: host-c"), "host-b");
+  assert.equal(api.backlogNeedsHost("It Needs host: host-b\nNeeds host: "), "");
+  const rolloutLine = "- [ ] sample: Finish the rollout";
+  for (const [decision, context, host] of [
+    ["approved", "  Recommend: approve\n  Needs host: host-b\n", "host-b"],
+    ["approved", "  Recommend: approve\n", undefined],
+    ["approved", "", undefined],
+    ["rework", "  Recommend: approve\n  Needs host: host-b\n", undefined],
+    ["denied", "  Recommend: approve\n  Needs host: host-b\n", undefined],
+  ]) {
+    const st = store({ updated: "old", jobs: [] }, `# Backlog\n${rolloutLine}\n${context}`);
+    const h = helpers(st.fetch).api;
+    await h.loadBacklog();
+    await h.decideBacklog(h.backlog[0], decision, "Split it.", "");
+    assert.equal(st.board.jobs[0].needs_host, host, `${decision} ${context}`);
+    assert.equal("needs_host" in st.board.jobs[0], host !== undefined);
+  }
 
   // Rework: an idea job with trimmed, required notes; history follows rework-of links.
   const csv = item(
