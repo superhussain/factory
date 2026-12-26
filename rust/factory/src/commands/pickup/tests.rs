@@ -4273,6 +4273,177 @@ fn follow() -> Value {
     serde_json::from_str(FOLLOW).unwrap()
 }
 
+mod needs_host_test {
+    use super::*;
+
+    const ID: &str = "205-finish-the-rollout";
+
+    fn host(id: &str, state: &str, scheduler: &str, offline: bool) -> Value {
+        json!({"id": id, "state": state, "status": {"scheduler": scheduler}, "offline": offline})
+    }
+
+    fn setup(offline: bool) -> Fx {
+        let fx = Fx::new();
+        alpha_on(&fx);
+        fx.state.borrow_mut().hosts = Some(json!([host("host-b", "active", "launchd", offline)]));
+        fx
+    }
+
+    fn rollout(extra: Value) -> Value {
+        with(idea(ID, "alpha", json!({"needs_host": "host-b"})), extra)
+    }
+
+    fn host_reads(fx: &Fx) -> usize {
+        let st = fx.state.borrow();
+        st.calls.iter().filter(|c| c.1 == "/api/hosts").count()
+    }
+
+    fn reads_of(jobs: Value) -> usize {
+        let fx = setup(true);
+        fx.jobs(jobs);
+        assert_eq!(fx.pickup(&["--dry-run"]).0, 0);
+        host_reads(&fx)
+    }
+
+    #[test]
+    fn test_offline_host_is_skipped() {
+        let fx = setup(true);
+        fx.jobs(json!([
+            rollout(json!({})),
+            idea("206-sample-next", "alpha", json!({}))
+        ]));
+        let (code, out, err) = fx.pickup(&["--dry-run"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert_eq!(
+            lines(&out)[0],
+            "skip 205-finish-the-rollout alpha: needs host host-b, which is offline"
+        );
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_only(&out, "206-sample-next"), "{out}");
+        assert!(fx.job(ID).get("claim").is_none());
+    }
+
+    #[test]
+    fn test_other_hosts_launch() {
+        for hosts in [
+            Some(json!([host("host-b", "active", "launchd", false)])),
+            Some(json!([])),
+            Some(json!([host("host-b", "retired", "launchd", true)])),
+            Some(json!([host("host-b", "active", "none", true)])),
+            None,
+        ] {
+            let fx = setup(false);
+            fx.state.borrow_mut().hosts = hosts.clone();
+            fx.jobs(json!([rollout(json!({}))]));
+            let (code, out, err) = fx.pickup(&[]);
+            assert_eq!((code, err.as_str()), (0, ""), "{hosts:?}");
+            assert!(launched_only(&out, ID), "{hosts:?} {out}");
+        }
+        let fx = setup(false);
+        fx.state.borrow_mut().hosts = Some(json!([host(DEVICE, "active", "launchd", true)]));
+        fx.jobs(json!([rollout(json!({"needs_host": DEVICE}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_only(&out, ID), "{out}");
+    }
+
+    /// host_max_inflight makes the one read both boards share, since 206 can launch.
+    #[test]
+    fn test_registry_is_read_once_and_only_for_a_named_host() {
+        let next = idea("206-sample-next", "alpha", json!({}));
+        assert_eq!(reads_of(json!([next])), 1);
+        let two = json!([
+            rollout(json!({})),
+            rollout(json!({"id": "207-sample-rollout"})),
+            next
+        ]);
+        assert_eq!(reads_of(two), 2);
+    }
+
+    #[test]
+    fn test_registry_error_fails_the_pass() {
+        let fx = setup(true);
+        fx.jobs(json!([
+            rollout(json!({})),
+            idea("206-sample-next", "alpha", json!({}))
+        ]));
+        fx.state.borrow_mut().extra = Some(Rc::new(|_, path, _| {
+            (path == "/api/hosts").then(|| Err(fail("Worker returned 500", 5)))
+        }));
+        assert_eq!(fx.pickup(&[]).0, 5);
+        assert!(fx.launched().is_empty());
+        assert!(fx.job(ID).get("claim").is_none());
+        assert!(fx.job("206-sample-next").get("claim").is_none());
+    }
+
+    #[test]
+    fn test_follow_up_launches_with_no_batch_hold() {
+        let fx = setup(false);
+        fx.jobs(json!([rollout(
+            json!({"refs": follow(), "updated": stamp(0)})
+        )]));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_only(&out, ID), "{out}");
+    }
+
+    #[test]
+    fn test_a_named_host_starts_no_batch() {
+        let start = json!({"priority": {"at": "2026-01-02T12:00:00Z", "batch": true}});
+        let held = idea(
+            HELD[0],
+            "alpha",
+            json!({"refs": follow(), "updated": stamp(0)}),
+        );
+        for (lead, line) in [
+            (rollout(start.clone()), "waits for a batch"),
+            (idea(ID, "alpha", start), "batches behind"),
+        ] {
+            let fx = setup(false);
+            fx.jobs(json!([lead, held]));
+            let (code, out, err) = fx.pickup(&["--dry-run"]);
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert!(
+                out.contains(&format!("skip {} alpha: {line}", HELD[0])),
+                "{out}"
+            );
+        }
+    }
+
+    /// Another host adds the field after the pass read the board and before the claim.
+    #[test]
+    fn test_claim_ideas_checks_the_field_again() {
+        let fx = setup(true);
+        fx.jobs(json!([idea(ID, "alpha", json!({}))]));
+        let (state, reads) = (fx.state.clone(), std::cell::Cell::new(0));
+        fx.state.borrow_mut().extra = Some(Rc::new(move |method, path, _| {
+            if (method, path) == ("GET", "/api/board") {
+                reads.set(reads.get() + 1);
+                if reads.get() == 2 {
+                    state.borrow_mut().board["jobs"][0]["needs_host"] = json!("host-b");
+                }
+            }
+            None
+        }));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(!out.contains("launched"), "{out}");
+        assert_eq!(fx.job(ID)["needs_host"], "host-b");
+        assert!(fx.job(ID).get("claim").is_none());
+    }
+
+    #[test]
+    fn test_only_a_claimed_job_counts_in_flight() {
+        let row = rollout(json!({"stage": "build", "updated": stamp(0)}));
+        let count = |j: Value| inflight_count(&json!({"jobs": [j]}), Some("alpha"), 120, None);
+        assert_eq!(count(row.clone()), 0);
+        assert_eq!(count(with(row.clone(), json!({"claim": null}))), 0);
+        let claim = new_claim("host-c", "a1b2c3");
+        assert_eq!(count(with(row, json!({"claim": claim}))), 1);
+    }
+}
+
 mod not_before_test {
     use super::*;
 
@@ -4325,6 +4496,7 @@ mod not_before_test {
             idea("121-sample-next", "alpha", json!({}))
         ]));
         let paths = vec![("alpha".to_string(), fx.repo_a.display().to_string())];
+        let hosts = HostWatch::new(&fx.home, DEVICE, api);
         let pick = Pick {
             max_inflight: None,
             project: None,
@@ -4333,6 +4505,7 @@ mod not_before_test {
             experiment: None,
             route: None,
             skip_ids: Vec::new(),
+            hosts: &hosts,
         };
         let picked = claim_ideas(&fx.home, DEVICE, "", 120, &paths, 5, &pick).unwrap();
         assert_eq!(
@@ -4396,7 +4569,7 @@ mod not_before_test {
         }));
     }
 
-    fn alpha_pick(max_inflight: Option<usize>) -> Pick<'static> {
+    fn alpha_pick<'a>(max_inflight: Option<usize>, hosts: &'a HostWatch<'a>) -> Pick<'a> {
         Pick {
             max_inflight,
             project: Some("alpha"),
@@ -4405,6 +4578,7 @@ mod not_before_test {
             experiment: None,
             route: None,
             skip_ids: Vec::new(),
+            hosts,
         }
     }
 
@@ -4423,8 +4597,17 @@ mod not_before_test {
             board["jobs"][1]["updated"] = json!(stamp(0));
         });
         let paths = vec![("alpha".to_string(), fx.repo_a.display().to_string())];
-        let picked =
-            claim_ideas(&fx.home, DEVICE, "", 120, &paths, 5, &alpha_pick(Some(1))).unwrap();
+        let hosts = HostWatch::new(&fx.home, DEVICE, api);
+        let picked = claim_ideas(
+            &fx.home,
+            DEVICE,
+            "",
+            120,
+            &paths,
+            5,
+            &alpha_pick(Some(1), &hosts),
+        )
+        .unwrap();
         assert!(picked.is_empty());
         assert!(fx.job("120-sample-digest").get("claim").is_none());
         let methods: Vec<String> = fx
@@ -4452,7 +4635,17 @@ mod not_before_test {
             board["jobs"][0]["stage"] = json!("build");
         });
         let paths = vec![("alpha".to_string(), fx.repo_a.display().to_string())];
-        let picked = claim_ideas(&fx.home, DEVICE, "", 120, &paths, 5, &alpha_pick(None)).unwrap();
+        let hosts = HostWatch::new(&fx.home, DEVICE, api);
+        let picked = claim_ideas(
+            &fx.home,
+            DEVICE,
+            "",
+            120,
+            &paths,
+            5,
+            &alpha_pick(None, &hosts),
+        )
+        .unwrap();
         assert!(picked.is_empty());
         assert!(fx.job("120-sample-digest").get("claim").is_none());
         let patches = fx
@@ -4783,6 +4976,7 @@ mod depends_on_test {
             idea("203-sample-next", "alpha", json!({}))
         ]));
         let paths = vec![("alpha".to_string(), fx.repo_a.display().to_string())];
+        let hosts = HostWatch::new(&fx.home, DEVICE, api);
         let pick = Pick {
             max_inflight: None,
             project: None,
@@ -4791,6 +4985,7 @@ mod depends_on_test {
             experiment: None,
             route: None,
             skip_ids: Vec::new(),
+            hosts: &hosts,
         };
         let picked = claim_ideas(&fx.home, DEVICE, "", 120, &paths, 5, &pick).unwrap();
         assert_eq!(

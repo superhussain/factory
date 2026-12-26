@@ -123,7 +123,12 @@ pub(super) fn inflight_count(
             {
                 return false;
             }
-            if gated(j) || lead_of(j).is_some() || babysitting(j) || waiting_until(j).is_some() {
+            if gated(j)
+                || lead_of(j).is_some()
+                || babysitting(j)
+                || waiting_until(j).is_some()
+                || needs_host(j).is_some() && !truthy(j.get("claim"))
+            {
                 return false;
             }
             let stage = get_str(j, "stage");
@@ -172,6 +177,7 @@ pub(super) struct Pick<'a> {
     pub(super) experiment: Option<&'a Experiment>,
     pub(super) route: Option<&'a Route>,
     pub(super) skip_ids: Vec<String>,
+    pub(super) hosts: &'a HostWatch<'a>,
 }
 
 /// Claim up to limit of the oldest runnable ideas in one board write, and return them. An
@@ -233,6 +239,7 @@ pub(super) fn claim_ideas(
             if pick.project.is_some_and(|p| p != project)
                 || pick.skip_ids.contains(&id)
                 || claims::blocking(Some(j), device, session, minutes)?.is_some()
+                || pick.hosts.holds(j)?.is_some()
             {
                 continue;
             }
@@ -443,7 +450,11 @@ pub(super) fn release_claim(home: &Path, job_id: &str, device: &str, session: &s
 /// True when pickup holds this idea for a batch: a follow-up or a triage-queued idea nobody added,
 /// approved or prioritized from the dashboard.
 pub(super) fn batch_hold(j: &Value) -> bool {
-    if get_str(j, "stage") != Some(IDEA) || j.get("capture_id").is_some() || prioritized(j) {
+    if get_str(j, "stage") != Some(IDEA)
+        || j.get("capture_id").is_some()
+        || prioritized(j)
+        || needs_host(j).is_some()
+    {
         return false;
     }
     let follow_up = j.get("refs").and_then(Value::as_array).is_some_and(|refs| {
@@ -538,6 +549,7 @@ pub(super) fn batch_holds(
                 || paused(j)
                 || closing(j)
                 || waiting_until(j).is_some()
+                || needs_host(j).is_some()
                 || tracer_building(j))
         {
             starters
