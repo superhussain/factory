@@ -81,6 +81,13 @@ test("a tapped or focused board toast stays until released", { timeout: 120000 }
       await page.waitForSelector('.card[data-id="042-pacing-check"]');
 
       await show(page);
+      if (!baseline) {
+        const box = await page.$eval("#board-status", (el) => {
+          const { left, right } = el.getBoundingClientRect();
+          return [Math.round(left), Math.round(right)];
+        });
+        assert.deepEqual(box, [16, 374], "a long toast fills the phone width");
+      }
       await wait(1500);
       if (!baseline) assert.equal(await visible(page), false, "untouched toast hides");
 

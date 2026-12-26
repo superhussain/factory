@@ -22,6 +22,16 @@ const row = (id, title, stage, extra = {}) => ({
 });
 const NEEDS =
   "# Pick a path\n\n## Question: Path\nWhich path?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n";
+// Waits for the board status message to read exactly this and be on screen.
+const toast = (page, text) =>
+  page.waitForFunction(
+    (want) => {
+      const el = document.getElementById("board-status");
+      return el.textContent === want && el.checkVisibility();
+    },
+    wait,
+    text,
+  );
 const ARCHIVED = row("412-fix-login", "Fix login", "merged", { done: at(1) });
 const BOARD = [
   row("600-add-export", "Add export", "build"),
@@ -40,6 +50,7 @@ const FILES = {
   "601-fix-sync/spec.md": "# Sync spec\n",
   "602-pick-path/needs.md": NEEDS,
   "604-pick-name/needs.md": NEEDS,
+  "604-pick-name/spec.md": "# Name spec\n",
   "605-pick-color/needs.md": NEEDS,
 };
 
@@ -205,6 +216,52 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       assert.equal(await page.$eval("#board-status", (el) => el.hidden), true);
       await ends("601-fix-sync", "Fix sync");
     });
+
+    await t.test(
+      "answers that fail to save name the first job and free the second job's form",
+      async () => {
+        const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
+        const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+        await submitAnswers();
+        const release = await save;
+        await go("602-pick-path");
+        await shows("Pick path");
+        await page.waitForSelector("#needs-form", wait);
+        assert.equal(await page.$eval("#ask-status", (el) => el.textContent), "Saving answers.");
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+        assert.equal(
+          await page.$eval("#ask-status", (el) => el.textContent),
+          "Answer every question to submit. 0 of 1 answered.",
+        );
+        await page.click('#needs-form input[value="0"]');
+        assert.equal(await page.$eval("#ask-submit", (el) => el.disabled), false);
+        await ends("602-pick-path", "Pick path");
+      },
+    );
+
+    await t.test(
+      "answers that fail to save are reported on another tab of the same job",
+      async () => {
+        const { page, hold, submitAnswers, ends } = await open("#604-pick-name/needs");
+        const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+        await submitAnswers();
+        const release = await save;
+        await page.click('.tab[data-name="spec.md"]');
+        await page.waitForFunction(() => !document.getElementById("needs-form"), wait);
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+        await page.click('.tab[data-name="needs.md"]');
+        await page.waitForSelector('#needs-form input[value="0"]:checked', wait);
+        await ends("604-pick-name", "Pick name");
+      },
+    );
 
     await t.test("saved answers free the second job's own form", async () => {
       const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
