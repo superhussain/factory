@@ -18,6 +18,8 @@ pub const HUMAN: i32 = 7;
 pub const LIMIT: i32 = 8;
 /// Too little free disk space to start work.
 pub const NO_SPACE: i32 = 10;
+/// A running watch covers the files of a wait under an outer timeout, so the session ends its turn.
+pub const WATCHED: i32 = 11;
 
 #[derive(Debug)]
 pub struct Exit {
