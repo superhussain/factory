@@ -283,7 +283,8 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   tool timeout at 600000 ms. Only when a notification arrived without a valid file, run
   `"$RUNTIME" wait "$SLUG/<id>" <artifact>...` once, with the Bash tool timeout at
   600000 ms. While a `watch` or `round-wait` covers the same files, `wait` keeps a shorter
-  `--timeout` going until 240 s pass or that watch ends. Pass `--hold` to
+  `--timeout` going until 240 s pass or that watch ends. Under an outer `timeout` it
+  exits 11 at once: stop there and end your turn, since that watch wakes this session. Pass `--hold` to
   refresh this session's claim first, so a re-run during a long build needs no separate `hold`. Never poll for job files with `until` or `while`
   loops, `sleep`, file mtimes, quiet windows, Monitor or a task's output file.
   Spawn every reviewer `review-plan` lists in one message. A turn that ends on text alone is a
