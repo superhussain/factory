@@ -22,6 +22,40 @@ const row = (id, title, stage, extra = {}) => ({
 });
 const NEEDS =
   "# Pick a path\n\n## Question: Path\nWhich path?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n";
+const FOUR_QUESTIONS =
+  "# Pick many\n" +
+  ["Path", "Name", "Color", "Size"]
+    .map((q) => `\n## Question: ${q}\nWhich one?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n`)
+    .join("");
+const BACKLOG = `# Backlog
+
+- [ ] sample: Long backlog item
+  Recommend: approve
+
+  ## Question: Scope
+  Which jobs?
+  Pick: one
+  - Visible: the shown cards.
+  - All: every card.
+
+  ## Question: Columns
+  Which columns?
+  Pick: one
+  - Title: the card title.
+  - Stage: the stage name.
+- [ ] sample: Short backlog item
+- [ ] sample: Tall backlog item. ${"Synthetic detail to read first. ".repeat(60)}
+`;
+// Waits for the board status message to read exactly this and be on screen.
+const toast = (page, text) =>
+  page.waitForFunction(
+    (want) => {
+      const el = document.getElementById("board-status");
+      return el.textContent === want && el.checkVisibility();
+    },
+    wait,
+    text,
+  );
 const ARCHIVED = row("412-fix-login", "Fix login", "merged", { done: at(1) });
 const BOARD = [
   row("600-add-export", "Add export", "build"),
@@ -30,6 +64,8 @@ const BOARD = [
   row("603-new-idea", "Old idea", "idea", { idea: "Old idea" }),
   row("604-pick-name", "Pick name", "needs-human", { needs: "answer at #604-pick-name/needs" }),
   row("605-pick-color", "Pick color", "needs-human", { needs: "answer at #605-pick-color/needs" }),
+  row("606-pick-many", "Pick many", "needs-human", { needs: "answer at #606-pick-many/needs" }),
+  row("607-pick-one", "Pick one", "needs-human", { needs: "answer at #607-pick-one/needs" }),
   ...Array.from({ length: 30 }, (_, n) =>
     row(`${500 + n}-merged`, `Merged ${500 + n}`, "merged", { updated: at(n), done: at(n) }),
   ),
@@ -40,7 +76,10 @@ const FILES = {
   "601-fix-sync/spec.md": "# Sync spec\n",
   "602-pick-path/needs.md": NEEDS,
   "604-pick-name/needs.md": NEEDS,
+  "604-pick-name/spec.md": "# Name spec\n",
   "605-pick-color/needs.md": NEEDS,
+  "606-pick-many/needs.md": FOUR_QUESTIONS,
+  "607-pick-one/needs.md": NEEDS + "- Later: skip it.\n",
 };
 
 test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
@@ -52,6 +91,12 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
     );
     await seedBoard(origin, BOARD);
+    const seeded = await fetch(origin + "/api/backlog", {
+      method: "PUT",
+      headers: { "Content-Type": "text/markdown", "If-None-Match": "*" },
+      body: BACKLOG,
+    });
+    assert.equal(seeded.status, 200);
     for (const [path, body] of Object.entries(FILES)) {
       const response = await fetch(`${origin}/api/jobs/sample/${path}`, {
         method: "PUT",
@@ -204,6 +249,198 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       await page.waitForFunction(() => !needsSaving, wait);
       assert.equal(await page.$eval("#board-status", (el) => el.hidden), true);
       await ends("601-fix-sync", "Fix sync");
+    });
+
+    await t.test(
+      "answers that fail to save name the first job and free the second job's form",
+      async () => {
+        const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
+        const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+        await submitAnswers();
+        const release = await save;
+        await go("602-pick-path");
+        await shows("Pick path");
+        await page.waitForSelector("#needs-form", wait);
+        assert.equal(await page.$eval("#ask-status", (el) => el.textContent), "Saving answers.");
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+        assert.equal(
+          await page.$eval("#ask-status", (el) => el.textContent),
+          "Answer every question to submit. 0 of 1 answered.",
+        );
+        await page.click('#needs-form input[value="0"]');
+        assert.equal(await page.$eval("#ask-submit", (el) => el.disabled), false);
+        await ends("602-pick-path", "Pick path");
+      },
+    );
+
+    await t.test(
+      "answers that fail to save are reported on another tab of the same job",
+      async () => {
+        const { page, hold, submitAnswers, ends } = await open("#604-pick-name/needs");
+        const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+        await submitAnswers();
+        const release = await save;
+        await page.click('.tab[data-name="spec.md"]');
+        await page.waitForFunction(() => !document.getElementById("needs-form"), wait);
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+        await page.click('.tab[data-name="needs.md"]');
+        await page.waitForSelector('#needs-form input[value="0"]:checked', wait);
+        await ends("604-pick-name", "Pick name");
+      },
+    );
+
+    // A phone with answers to 604 still saving. fail() makes that save fail and waits for the message.
+    const openPhone = async () => {
+      const opened = await open("#604-pick-name/needs");
+      const { page, hold, go, submitAnswers } = opened;
+      await page.setViewport({ width: 390, height: 844 });
+      const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+      await submitAnswers();
+      const release = await save;
+      const fail = async () => {
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+      };
+      const openForm = async (id, title) => {
+        await go(id);
+        await opened.shows(title);
+        await page.waitForSelector("#needs-form", wait);
+      };
+      const openItem = async (text) => {
+        await page.waitForFunction((t) => backlog.some((b) => b.raw.includes(t)), wait, text);
+        await page.evaluate((t) => {
+          location.hash = "#/backlog/" + backlog.find((b) => b.raw.includes(t)).key;
+        }, text);
+        await page.waitForFunction(
+          (t) => openBacklogRaw?.includes(t) && document.getElementById("backlog-form"),
+          wait,
+          text,
+        );
+      };
+      // Two frames let the size observers run before the boxes are read.
+      const frames = () =>
+        page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      const submitClear = async (id, when) => {
+        await frames();
+        const seen = await page.evaluate((button) => {
+          const status = document.getElementById("board-status").getBoundingClientRect();
+          const { left, right, top, bottom } = document
+            .getElementById(button)
+            .getBoundingClientRect();
+          return {
+            hit: document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.id,
+            shown: status.height > 0,
+            overlaps: status.top < bottom && status.bottom > top,
+          };
+        }, id);
+        assert.deepEqual(seen, { hit: id, shown: true, overlaps: false }, when);
+      };
+      // A real notification sits about 8 px above the message, less rounding.
+      const toastClear = async (when) => {
+        await page.evaluate(() =>
+          showNotifyToast("spec", "#600-add-export", "Synthetic export", "600-add-export"),
+        );
+        await frames();
+        const gap = await page.evaluate(() => {
+          const top = document.getElementById("board-status").getBoundingClientRect().top;
+          const shown = document.querySelector(".notify-toast").getBoundingClientRect();
+          document.getElementById("notify-toasts").replaceChildren();
+          return top - shown.bottom;
+        });
+        assert.ok(gap >= 7, `${when}: ${gap} px between the notification and the message`);
+      };
+      const statusBottom = async () => {
+        await frames();
+        return page.$eval("#board-status", (el) => el.getBoundingClientRect().bottom);
+      };
+      return { ...opened, fail, openForm, openItem, submitClear, toastClear, statusBottom };
+    };
+
+    await t.test("on a phone the message leaves Submit on the open form tappable", async () => {
+      const { fail, openForm, submitClear, toastClear, ends } = await openPhone();
+      await openForm("606-pick-many", "Pick many");
+      await fail();
+      await submitClear("ask-submit", "pinned answer bar");
+      await toastClear("pinned answer bar");
+      await openForm("607-pick-one", "Pick one");
+      await submitClear("ask-submit", "answer bar above the message's usual place");
+      await toastClear("answer bar above the message's usual place");
+      await openForm("606-pick-many", "Pick many");
+      await submitClear("ask-submit", "form opened while the message shows");
+      await ends("606-pick-many", "Pick many");
+    });
+
+    await t.test("on a phone the message leaves Submit on a backlog item tappable", async () => {
+      const { page, fail, openItem, submitClear, toastClear, statusBottom } = await openPhone();
+      await openItem("Long backlog item");
+      await fail();
+      await submitClear("backlog-submit", "item open before the message");
+      await toastClear("item open before the message");
+      await openItem("Short backlog item");
+      await openItem("Long backlog item");
+      await submitClear("backlog-submit", "item opened while the message shows");
+      await page.click("#d-close");
+      assert.equal(await statusBottom(), 828, "message after the drawer closes");
+      await page.close();
+    });
+
+    await t.test("on a phone the message moves when late triage pushes Submit down", async () => {
+      const { page, hold, fail, openItem, submitClear, statusBottom } = await openPhone();
+      const triage = hold("POST", "/api/backlog/triage/verdicts");
+      await openItem("Short backlog item");
+      const release = await triage;
+      await fail();
+      assert.equal(await statusBottom(), 828, "Submit is above the message's usual place");
+      await submitClear("backlog-submit", "before triage");
+      const verdict = {
+        reason: "Synthetic reason. ".repeat(40),
+        at: at(1),
+        confidence: 50,
+        threshold: 80,
+      };
+      await release({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ verdicts: [verdict] }),
+      });
+      await page.waitForSelector("#backlog-triage:not([hidden])", wait);
+      await submitClear("backlog-submit", "after triage");
+      assert.ok((await statusBottom()) < 828, "the message moved up");
+      await page.close();
+    });
+
+    await t.test("on a phone the message moves when the person scrolls to Submit", async () => {
+      const { page, fail, openItem, submitClear, statusBottom } = await openPhone();
+      await openItem("Tall backlog item");
+      const scrollDoc = (top) =>
+        page.$eval(
+          "#d-doc",
+          (el, to) => {
+            el.scrollTop = to ?? el.scrollHeight;
+          },
+          top,
+        );
+      await scrollDoc(0);
+      await fail();
+      assert.equal(await statusBottom(), 828, "Submit is below the screen");
+      await scrollDoc(null);
+      await submitClear("backlog-submit", "scrolled down to the form");
+      await scrollDoc(0);
+      assert.equal(await statusBottom(), 828, "scrolled back up");
+      await page.close();
     });
 
     await t.test("saved answers free the second job's own form", async () => {
