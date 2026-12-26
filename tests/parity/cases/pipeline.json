@@ -16286,12 +16286,6 @@
                 }
               },
               {
-                "id": "205-finish-the-rollout",
-                "project": "sample",
-                "stage": "idea",
-                "title": "Finish the rollout"
-              },
-              {
                 "id": "206-sample-next",
                 "project": "sample",
                 "stage": "idea",

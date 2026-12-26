@@ -17693,22 +17693,13 @@
       "home": "intake-next",
       "stubs": {},
       "routes": {
-        "GET /projects.json": [
-          200,
-          [
-            {
-              "slug": "sample"
-            }
-          ]
-        ],
+        "GET /projects.json": [200, [{ "slug": "sample" }]],
         "GET /api/backlog": [200, "- [ ] sample: Dark mode toggle\n"],
         "PUT /api/backlog": [200, ""],
         "GET /api/board": [200, "{\"updated\": \"2026-01-01T00:00:00Z\", \"jobs\": []}\n"],
         "PUT /api/board": [200, ""]
       },
-      "env": {
-        "FACTORY_SESSION": "s1"
-      },
+      "env": { "FACTORY_SESSION": "s1" },
       "exit": 0
     },
     {
@@ -17717,14 +17708,7 @@
       "home": "intake-next",
       "stubs": {},
       "routes": {
-        "GET /projects.json": [
-          200,
-          [
-            {
-              "slug": "sample"
-            }
-          ]
-        ],
+        "GET /projects.json": [200, [{ "slug": "sample" }]],
         "GET /api/backlog": [
           200,
           "- [x] sample: Parse recipe URLs (052-parse-recipe-urls)\n- [ ] sample: Store imported recipes\n  Depends on: sample: Parse recipe URLs\n"
@@ -17736,9 +17720,7 @@
         ],
         "PUT /api/board": [200, ""]
       },
-      "env": {
-        "FACTORY_SESSION": "s1"
-      },
+      "env": { "FACTORY_SESSION": "s1" },
       "exit": 0
     },
     {
