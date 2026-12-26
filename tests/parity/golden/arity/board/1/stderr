@@ -78,7 +78,8 @@ usage:
                                             missing, 5 while one has no valid first line; --hold runs
                                             hold first to refresh this session's claim; while a watch
                                             or round-wait covers the same files, a shorter S lasts
-                                            until 240 seconds pass or that watch ends; build.md counts
+                                            until 240 seconds pass or that watch ends, and a wait run
+                                            by timeout exits 11 at once; build.md counts
                                             once its latest run section is filled in and no ledger row
                                             is untested without a reason; a timeout adds an "activity:"
                                             line with the last activity and last tool of the subagent
