@@ -8,16 +8,18 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
+use crate::commands::claims::{blocking, mine, new_claim};
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
 use crate::shared::board::{
     dump_board, escalated, job_base, job_branch, load_board, patch_job, read_board,
 };
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
-use crate::shared::consts::{PROJECT_SLUG, SLUG};
-use crate::shared::exit::{exit, fail, Res};
+use crate::shared::consts::{PROJECT_SLUG, SLUG, TERMINAL};
+use crate::shared::exit::{exit, fail, Res, WORKER};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::guide::{execution_section, MERGING};
+use crate::shared::home::holder;
 use crate::shared::http::{api_url, cas, platform_agent, urlopen_detail};
 use crate::shared::proc::{capture, which};
 use crate::shared::project::{project_files, r2_target, sha};
@@ -2085,6 +2087,74 @@ fn pr_merge_run(
     }
 }
 
+/// Claim the job for this session, so pickup leaves the merge to it. True when the session did not
+/// already hold the claim.
+fn merge_claim(home: &Path, job_id: &str, who: &(String, String, u32)) -> Res<bool> {
+    let (device, session, minutes) = who;
+    if session.is_empty() {
+        return Ok(false);
+    }
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let Some(job) = find_job(&data, job_id) else {
+            return Ok((None, false));
+        };
+        let stage = job.get("stage").and_then(Value::as_str);
+        if stage.is_some_and(|s| TERMINAL.contains(&s))
+            || blocking(Some(job), device, session, *minutes)?.is_some()
+        {
+            return Ok((None, false));
+        }
+        let held = job.get("claim").filter(|c| mine(c, device, session));
+        let since = held.and_then(|c| c.get("since")).and_then(Value::as_str);
+        let claim = new_claim(device, session, since);
+        let took = held.is_none();
+        patch_job(&mut data, job_id, &json!({"claim": claim}));
+        Ok((Some(dump_board(&data)), took))
+    })
+}
+
+/// Drop the job's claim when this session holds it.
+fn merge_release(home: &Path, job_id: &str, who: &(String, String, u32)) -> Res<()> {
+    let (device, session, _) = who;
+    cas(home, "/api/board", |text| {
+        let mut data = load_board(text)?;
+        let held = find_job(&data, job_id)
+            .and_then(|j| j.get("claim"))
+            .is_some_and(|c| mine(c, device, session));
+        if !held {
+            return Ok((None, ()));
+        }
+        patch_job(&mut data, job_id, &json!({"claim": null}));
+        Ok((Some(dump_board(&data)), ()))
+    })
+}
+
+/// Run merge under this session's claim. A claim taken here stays after a merge or an unknown result,
+/// where the session or a later pickup closes the job out, and is dropped after any other ending.
+fn with_merge_claim(
+    home: &Path,
+    job_id: &str,
+    who: &(String, String, u32),
+    out: &mut dyn Write,
+    merge: impl FnOnce(&mut dyn Write) -> Res<()>,
+) -> Res<()> {
+    let took = merge_claim(home, job_id, who)?;
+    let mut printed = Vec::new();
+    let result = merge(&mut printed);
+    out.write_all(&printed).ok();
+    let merged = loads(&String::from_utf8_lossy(&printed))
+        .is_ok_and(|v| v.get("status").and_then(Value::as_str) == Some("merged"));
+    let unknown = result.as_ref().is_err_and(|e| e.code == WORKER);
+    if took && !merged && !unknown {
+        if let Err(e) = merge_release(home, job_id, who) {
+            eprint!("{}", e.stderr);
+            eprintln!("pr-merge could not release its claim on {job_id}; it ages out");
+        }
+    }
+    result
+}
+
 pub fn pr_merge_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     let pr = board_pr(&home, &slug, &job_id, false)?;
@@ -2098,14 +2168,9 @@ pub fn pr_merge_cmd(call: &Call) -> Res<()> {
         .and_then(|j| j.get("checked_head"))
         .and_then(Value::as_str)
         .filter(|s| COMMIT.is_full(s));
-    pr_merge_run(
-        &mut host,
-        &pr,
-        &base,
-        &board_base,
-        checked,
-        &mut io::stdout(),
-    )
+    with_merge_claim(&home, &job_id, &holder(&home)?, &mut io::stdout(), |out| {
+        pr_merge_run(&mut host, &pr, &base, &board_base, checked, out)
+    })
 }
 
 const CI_FAILED: &[&str] = &[
@@ -4110,6 +4175,134 @@ mod tests {
         let put = loads(&String::from_utf8(seen[1].body.clone()).unwrap()).unwrap();
         assert_eq!(put["jobs"][0]["checked_head"], MERGE_HEAD);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    const CLAIM_FREE: &str =
+        r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open"}]}"#;
+    const CLAIM_MERGED: &str =
+        r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"merged"}]}"#;
+    const CLAIM_MINE: &str = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open","claim":{"device":"box","session":"a1b2c3","since":"2026-01-01T00:00:00Z","seen":"2026-01-01T00:00:00Z"}}]}"#;
+    const CLAIM_OTHER: &str = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","stage":"pr-open","claim":{"device":"box","session":"d4e5f6","since":"2026-01-01T00:00:00Z","seen":"2099-01-01T00:00:00Z"}}]}"#;
+
+    /// Run with_merge_claim over the boards its reads get, an empty one answered 500. merge gets the
+    /// number of requests sent before it ran. Returns merge's exit code, the output, how many requests
+    /// went out and the job each PUT wrote.
+    fn claim_run(
+        name: &str,
+        boards: &[&'static str],
+        session: &str,
+        merge: impl FnOnce(&mut dyn Write, usize) -> Res<()>,
+    ) -> (i32, String, usize, Vec<Value>) {
+        use crate::shared::http::tests::{home_for, serve};
+        let replies = boards
+            .iter()
+            .flat_map(|board| {
+                let status = if board.is_empty() { 500 } else { 200 };
+                [
+                    (status, *board, vec![("ETag", "\"b1\"")]),
+                    (200, "{}", vec![("ETag", "\"b2\"")]),
+                ]
+            })
+            .collect();
+        let (origin, seen) = serve(replies);
+        let home = home_for(name, &origin);
+        let who = ("box".to_string(), session.to_string(), 120);
+        let mut out = Vec::new();
+        let code = with_merge_claim(&home, "042-sample-export", &who, &mut out, |out| {
+            let before = seen.lock().unwrap().len();
+            merge(out, before)
+        })
+        .map_or_else(|e| e.code, |()| 0);
+        std::fs::remove_dir_all(home).unwrap();
+        let seen = seen.lock().unwrap();
+        let puts = seen
+            .iter()
+            .filter(|r| r.method == "PUT")
+            .map(|r| loads(&String::from_utf8(r.body.clone()).unwrap()).unwrap()["jobs"][0].clone())
+            .collect();
+        (code, String::from_utf8(out).unwrap(), seen.len(), puts)
+    }
+
+    #[test]
+    fn merge_claim_kept_after_merge() {
+        let (code, out, requests, puts) = claim_run(
+            "merge-claim-kept",
+            &[CLAIM_FREE, CLAIM_MINE],
+            "a1b2c3",
+            |out, before| {
+                assert_eq!(before, 2, "the claim is written before the merge");
+                pr_status(out, "42", "merged", "head a1a1a1a1a1a1".into(), 0)
+            },
+        );
+        assert_eq!((code, requests), (0, 2));
+        assert_eq!(out, line("merged", "head a1a1a1a1a1a1"));
+        assert_eq!(puts[0]["claim"]["session"], "a1b2c3");
+    }
+
+    #[test]
+    fn merge_claim_dropped_when_nothing_merged() {
+        for (status, exits) in [("blocked", 1), ("enqueued", 0)] {
+            let (code, out, requests, puts) = claim_run(
+                &format!("merge-claim-{status}"),
+                &[CLAIM_FREE, CLAIM_MINE],
+                "a1b2c3",
+                |out, _| pr_status(out, "42", status, "why".into(), exits),
+            );
+            assert_eq!((code, requests), (exits, 4), "{status}");
+            assert_eq!(out, line(status, "why"));
+            assert_eq!(puts[0]["claim"]["session"], "a1b2c3");
+            assert!(puts[1].get("claim").is_none(), "{}", puts[1]);
+        }
+    }
+
+    #[test]
+    fn merge_claim_kept_when_unknown() {
+        let (code, _, requests, _) = claim_run(
+            "merge-claim-unknown",
+            &[CLAIM_FREE, CLAIM_MINE],
+            "a1b2c3",
+            |_, _| Err(fail("timed out", 5)),
+        );
+        assert_eq!((code, requests), (5, 2));
+    }
+
+    #[test]
+    fn merge_claim_not_taken() {
+        for (board, session, expected) in [
+            (CLAIM_FREE, "", 0),
+            (CLAIM_MERGED, "a1b2c3", 1),
+            (CLAIM_OTHER, "a1b2c3", 1),
+        ] {
+            let (code, out, requests, _) =
+                claim_run("merge-claim-not-taken", &[board], session, |out, _| {
+                    pr_status(out, "42", "blocked", "why".into(), 1)
+                });
+            assert_eq!((code, requests), (1, expected), "{board}");
+            assert_eq!(out, line("blocked", "why"));
+        }
+    }
+
+    #[test]
+    fn failed_release_keeps_the_merge_result() {
+        let (code, out, requests, puts) =
+            claim_run("failed-release", &[CLAIM_FREE, ""], "a1b2c3", |out, _| {
+                pr_status(out, "42", "blocked", "why".into(), 1)
+            });
+        assert_eq!((code, requests, puts.len()), (1, 3, 1));
+        assert_eq!(out, line("blocked", "why"));
+    }
+
+    #[test]
+    fn merge_claim_already_held() {
+        let (code, _, requests, puts) = claim_run(
+            "merge-claim-held",
+            &[CLAIM_MINE, CLAIM_MINE],
+            "a1b2c3",
+            |out, _| pr_status(out, "42", "blocked", "why".into(), 1),
+        );
+        assert_eq!((code, requests), (1, 2));
+        assert_eq!(puts[0]["claim"]["since"], "2026-01-01T00:00:00Z");
+        assert_ne!(puts[0]["claim"]["seen"], "2026-01-01T00:00:00Z");
     }
 
     #[test]
