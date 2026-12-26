@@ -6872,6 +6872,7 @@ async function submitNeeds() {
       needsSaving = false;
       if (openId !== id) {
         if ($('needs-form')) updateNeedsBar();
+        if (result.boardError) showBoardStatus(`Answers for ${id} were saved, but the board still shows it waiting on you. Open it and submit again to retry.`);
         return;
       }
       await openJob(id);

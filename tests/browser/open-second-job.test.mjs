@@ -28,6 +28,7 @@ const BOARD = [
   row("601-fix-sync", "Fix sync", "build"),
   row("602-pick-path", "Pick path", "needs-human", { needs: "answer at #602-pick-path/needs" }),
   row("603-new-idea", "Old idea", "idea", { idea: "Old idea" }),
+  row("604-pick-name", "Pick name", "needs-human", { needs: "answer at #604-pick-name/needs" }),
   ...Array.from({ length: 30 }, (_, n) =>
     row(`${500 + n}-merged`, `Merged ${500 + n}`, "merged", { updated: at(n), done: at(n) }),
   ),
@@ -37,6 +38,7 @@ const FILES = {
   "600-add-export/build.md": "# Export build\n",
   "601-fix-sync/spec.md": "# Sync spec\n",
   "602-pick-path/needs.md": NEEDS,
+  "604-pick-name/needs.md": NEEDS,
 };
 
 test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
@@ -58,6 +60,7 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
     }
 
     // hold(method, path) parks every matching request. It resolves to a release function once the first one arrives.
+    // release(response) answers the parked requests with that response instead of the server's.
     const open = async (hash) => {
       const page = await (await browser.createBrowserContext()).newPage();
       page.setDefaultTimeout(10000);
@@ -70,14 +73,13 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       await page.setRequestInterception(true);
       page.on("request", (request) => {
         const url = new URL(request.url());
-        const send = () =>
-          url.pathname === "/api/board/archive"
-            ? request.respond({
-                status: 200,
-                contentType: "application/json",
-                body: JSON.stringify({ jobs: [ARCHIVED] }),
-              })
-            : request.continue();
+        const archived = url.pathname === "/api/board/archive" && {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ jobs: [ARCHIVED] }),
+        };
+        const send = (response = archived) =>
+          response ? request.respond(response) : request.continue();
         const held = holds.find((h) => h.method === request.method() && h.path === url.pathname);
         if (!held) return send();
         held.parked.push(send);
@@ -91,9 +93,9 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
         const missing = await promise;
         clearTimeout(timer);
         if (missing) throw new Error(missing);
-        return async () => {
+        return async (response) => {
           holds.splice(holds.indexOf(held), 1);
-          for (const send of held.parked) await send();
+          for (const send of held.parked) await send(response);
         };
       };
       const go = (id) =>
@@ -112,18 +114,22 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
           wait,
           heading,
         );
+      const submitAnswers = async () => {
+        await page.waitForSelector("#needs-form", wait);
+        await page.click('#needs-form input[value="0"]');
+        await page.click("#ask-submit");
+      };
       const ends = async (id, title) => {
         await page.waitForFunction((want) => openId === want && !filesLoading, wait, id);
         await new Promise((resolve) => setTimeout(resolve, 300));
-        assert.equal(await page.evaluate(() => openId), id);
-        assert.equal(await page.evaluate(() => parseHash().id), id);
+        assert.equal((await page.evaluate(() => location.hash)).slice(1).split("/")[0], id);
         assert.equal(await page.$eval("#d-title", (el) => el.textContent), title);
         assert.deepEqual(errors, []);
         await page.close();
       };
       await page.goto(origin + "/" + hash, { waitUntil: "domcontentloaded" });
       await waitForBoard(page);
-      return { page, hold, go, shows, doc, ends };
+      return { page, hold, go, shows, doc, submitAnswers, ends };
     };
 
     await t.test("a late file load leaves the second job's address alone", async () => {
@@ -162,17 +168,54 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       await ends("601-fix-sync", "Fix sync");
     });
 
+    await t.test("a failed board update after saved answers names the first job", async () => {
+      const { page, hold, go, shows, submitAnswers, ends } = await open("#602-pick-path/needs");
+      const update = hold("PATCH", "/api/board");
+      await submitAnswers();
+      const release = await update;
+      await go("601-fix-sync");
+      await shows("Fix sync");
+      await release({ status: 500, body: "synthetic failure" });
+      await page.waitForFunction(
+        () => document.getElementById("board-status").textContent.includes("602-pick-path"),
+        wait,
+      );
+      assert.equal(await page.$eval("#board-status", (el) => el.checkVisibility()), true);
+      await ends("601-fix-sync", "Fix sync");
+    });
+
+    await t.test("saved answers free the second job's own form", async () => {
+      const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
+      const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
+      await submitAnswers();
+      const release = await save;
+      await go("602-pick-path");
+      await shows("Pick path");
+      const status = (saving) =>
+        page.waitForFunction(
+          (want) => {
+            const el = document.getElementById("ask-status");
+            return el && (el.textContent === "Saving answers.") === want;
+          },
+          wait,
+          saving,
+        );
+      await status(true);
+      await release();
+      await status(false);
+      await ends("602-pick-path", "Pick path");
+    });
+
     await t.test("saved answers do not reopen the first job", async () => {
-      const { page, hold, go, shows, ends } = await open("#602-pick-path/needs");
-      await page.waitForSelector("#needs-form", wait);
-      await page.click('#needs-form input[value="0"]');
+      const { page, hold, go, shows, submitAnswers, ends } = await open("#602-pick-path/needs");
       const save = hold("PUT", "/api/jobs/sample/602-pick-path/answers.md");
-      await page.click("#ask-submit");
+      await submitAnswers();
       const release = await save;
       await go("601-fix-sync");
       await shows("Fix sync");
       await release();
       await page.waitForFunction(() => !needsSaving, wait);
+      assert.equal(await page.$eval("#board-status", (el) => el.hidden), true);
       await ends("601-fix-sync", "Fix sync");
     });
 
