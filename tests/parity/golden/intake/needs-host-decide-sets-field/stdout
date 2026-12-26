@@ -1,0 +1,6 @@
+{
+  "id": "205-finish-the-rollout",
+  "project": "sample",
+  "decision": "approved",
+  "line": "- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)"
+}

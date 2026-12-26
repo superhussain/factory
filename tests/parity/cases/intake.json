@@ -17693,13 +17693,22 @@
       "home": "intake-next",
       "stubs": {},
       "routes": {
-        "GET /projects.json": [200, [{ "slug": "sample" }]],
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
         "GET /api/backlog": [200, "- [ ] sample: Dark mode toggle\n"],
         "PUT /api/backlog": [200, ""],
         "GET /api/board": [200, "{\"updated\": \"2026-01-01T00:00:00Z\", \"jobs\": []}\n"],
         "PUT /api/board": [200, ""]
       },
-      "env": { "FACTORY_SESSION": "s1" },
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
       "exit": 0
     },
     {
@@ -17708,7 +17717,14 @@
       "home": "intake-next",
       "stubs": {},
       "routes": {
-        "GET /projects.json": [200, [{ "slug": "sample" }]],
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
         "GET /api/backlog": [
           200,
           "- [x] sample: Parse recipe URLs (052-parse-recipe-urls)\n- [ ] sample: Store imported recipes\n  Depends on: sample: Parse recipe URLs\n"
@@ -17720,7 +17736,9 @@
         ],
         "PUT /api/board": [200, ""]
       },
-      "env": { "FACTORY_SESSION": "s1" },
+      "env": {
+        "FACTORY_SESSION": "s1"
+      },
       "exit": 0
     },
     {
@@ -18152,6 +18170,595 @@
                 "project": "sample",
                 "stage": "idea",
                 "updated": "2026-11-01T00:00:00Z"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-add-keeps-line",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "add",
+        "sample: Finish the rollout (follow-up-of 198-sample-export)",
+        "--context",
+        "{home}/context.md"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "POST /api/backlog/triage": [
+          200,
+          {
+            "decision": "hold",
+            "confidence": 86,
+            "threshold": 80,
+            "reason": "Rated against the project rules.",
+            "model": "sample-model"
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-add-refused",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "add",
+        "sample: Finish the rollout (follow-up-of 198-sample-export)",
+        "--context",
+        "{home}/context-unwatched.md"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "intake/needs-host-triage-sets-field",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "add",
+        "sample: Finish the rollout (follow-up-of 198-sample-export)",
+        "--context",
+        "{home}/context.md"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          [200, "# Backlog\n"],
+          [
+            200,
+            "# Backlog\n- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)\n  Recommend: approve\n  Needs host: host-b\n"
+          ]
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "POST /api/backlog/triage": [
+          200,
+          {
+            "decision": "queue",
+            "confidence": 86,
+            "threshold": 80,
+            "reason": "Rated against the project rules.",
+            "model": "sample-model"
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-decide-sets-field",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "decide",
+        "0eaa8ca7c5aa",
+        "approve",
+        "--chat-file",
+        "{home}/chat.txt"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)\n  Recommend: approve\n  Needs host: host-b\n"
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-decide-rework-leaves-field-out",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "decide",
+        "0eaa8ca7c5aa",
+        "rework",
+        "--chat-file",
+        "{home}/chat.txt",
+        "--notes-file",
+        "{home}/chat.txt"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)\n  Recommend: approve\n  Needs host: host-b\n"
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/needs-host-next-skips",
+      "argv": ["--home", "{home}", "next"],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)\n  Recommend: approve\n  Needs host: host-b\n- [ ] sample: Add a sample report\n"
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-old-job",
+                "stage": "done"
               }
             ]
           }

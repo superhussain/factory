@@ -26,7 +26,7 @@ use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, write_atomic};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{api, api_url, cas};
-use crate::shared::needs_host::{needs_host, HostWatch};
+use crate::shared::needs_host::{check_needs_host, context_host, needs_host, HostWatch};
 use crate::shared::paseo::paseo_server;
 use crate::shared::proc::{git, paseo_bin, paseo_capture};
 use crate::shared::project::{local_bytes, r2_target, read_paths, safe_job_folder, sha};
@@ -1211,6 +1211,8 @@ pub(crate) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res
             4,
         ));
     }
+    let host = context.and_then(context_host).map(Value::from);
+    check_needs_host(home, host.as_ref())?;
     let added = cas(home, "/api/backlog", |text| {
         let text = text.unwrap_or(BACKLOG_TEMPLATE);
         let lines: Vec<&str> = text.split('\n').map(rstrip).collect();
@@ -1768,6 +1770,9 @@ fn queue_backlog_item(
         if !refs.is_empty() {
             job["refs"] = Value::Array(refs);
         }
+        if let Some(host) = context.and_then(context_host) {
+            job["needs_host"] = Value::from(host);
+        }
         data["jobs"].as_array_mut().unwrap().push(job);
         Ok((Some(dump_board(&data)), job_id))
     });
@@ -2311,6 +2316,9 @@ fn backlog_decide(
         if !refs.is_empty() {
             job["refs"] = Value::Array(refs);
         }
+        if let (Some(host), "approved") = (context_host(&held), stored) {
+            job["needs_host"] = Value::from(host);
+        }
         data["jobs"].as_array_mut().unwrap().push(job);
         Ok((Some(dump_board(&data)), job_id))
     })?;
@@ -2535,14 +2543,16 @@ fn open_job_ids(jobs: &[Value]) -> BTreeSet<String> {
 type Item = (String, String, String, Vec<Value>);
 
 /// The first unchecked line this device can run, or None. Lines for a project with no checkout
-/// here, and lines whose Depends on: prerequisite is unchecked or open, are skipped and noted in
-/// skipped. open_ids gives the open board ids, and is called only for a line with Depends on: refs.
+/// here, and lines whose Depends on: prerequisite is unchecked or open or whose Needs host: is
+/// offline, are skipped and noted in skipped. open_ids gives the open board ids, and is called only
+/// for a line with Depends on: refs. host_waits is called only for a line nothing else holds.
 fn first_item(
     text: &str,
     projects: &BTreeSet<String>,
     paths: &[(String, String)],
     skipped: &mut BTreeSet<String>,
     open_ids: &mut dyn FnMut() -> Res<BTreeSet<String>>,
+    host_waits: &mut dyn FnMut(&str) -> Res<bool>,
 ) -> Res<Option<Item>> {
     let lines = backlog_rows(text);
     for (i, line) in lines.iter().enumerate() {
@@ -2591,7 +2601,7 @@ fn first_item(
         }
         let context = context_below(&lines, i);
         let feature = rstrip(&m[2]).to_string();
-        let (refs, why) = if LESSON_MARK.search(&context).is_some() {
+        let (refs, mut why) = if LESSON_MARK.search(&context).is_some() {
             (
                 Vec::new(),
                 Some("a lesson card waits for a person".to_string()),
@@ -2605,6 +2615,13 @@ fn first_item(
             };
             backlog_waits(text, &context, &open)
         };
+        if why.is_none() {
+            if let Some(host) = context_host(&context) {
+                if host_waits(&host)? {
+                    why = Some(format!("it needs host {host}, which is offline"));
+                }
+            }
+        }
         let Some(why) = why else {
             let mut all = suffix_refs(&feature);
             all.extend(refs);
@@ -2651,7 +2668,8 @@ pub fn next_item(_call: &Call) -> Res<()> {
 }
 
 fn next_item_in(home: &Path) -> Res<()> {
-    holder(home)?;
+    let device = holder(home)?.0;
+    let hosts = HostWatch::new(home, &device, api);
     let projects = registered(home)?;
     let paths = read_paths(home)?;
     let mut skipped = BTreeSet::new();
@@ -2669,8 +2687,14 @@ fn next_item_in(home: &Path) -> Res<()> {
             }
             Ok(ids.clone().unwrap())
         };
-        let Some((raw, slug, feature, refs)) =
-            first_item(&text, &projects, &paths, &mut skipped, &mut open_ids)?
+        let Some((raw, slug, feature, refs)) = first_item(
+            &text,
+            &projects,
+            &paths,
+            &mut skipped,
+            &mut open_ids,
+            &mut |host| hosts.waits(host),
+        )?
         else {
             let why = if skipped.is_empty() {
                 "backlog is empty"
@@ -6862,10 +6886,17 @@ mod tests {
         let paths = vec![("sample".to_string(), "/x".to_string())];
         let mut skipped = BTreeSet::new();
         let mut reads = 0;
-        let found = first_item(text, &projects, &paths, &mut skipped, &mut || {
-            reads += 1;
-            Ok(open.iter().map(|s| s.to_string()).collect())
-        })
+        let found = first_item(
+            text,
+            &projects,
+            &paths,
+            &mut skipped,
+            &mut || {
+                reads += 1;
+                Ok(open.iter().map(|s| s.to_string()).collect())
+            },
+            &mut |_| Ok(false),
+        )
         .unwrap();
         (found, skipped, reads)
     }
