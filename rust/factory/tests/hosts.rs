@@ -38,6 +38,7 @@ fn device_calls_only_pair_and_status() {
         r#"let r = api(home, "GET", "/api/hosts", None, &[200, 404], &[])?;"#,
         r#"let hosts = parse(&api(home, "GET", "/api/hosts", None, &[200], &[])?.text()?)?;"#,
         r#"let text = api(home, "GET", "/api/hosts", None, &[200], &[])"#,
+        r#"let r = api(home, "GET", "/api/hosts", None, ok, &[])?;"#,
     ];
     for read in reads {
         assert_eq!(lines.iter().filter(|l| *l == read).count(), 1, "{read}");

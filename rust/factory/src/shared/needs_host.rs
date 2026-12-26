@@ -138,12 +138,12 @@ mod needs_host_test {
     fn fake(
         _: &Path,
         method: &str,
-        path: &str,
+        _: &str,
         _: Option<&[u8]>,
         ok: &[u16],
         _: &[(&str, &str)],
     ) -> Res<Response> {
-        assert_eq!((method, path), ("GET", "/api/hosts"));
+        assert_eq!(method, "GET");
         assert_eq!(ok, [200, 404]);
         READS.set(READS.get() + 1);
         let (status, body) = REPLY.with(|r| r.borrow().clone());
