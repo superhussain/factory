@@ -15240,6 +15240,25 @@ mod close_out_test {
     }
 
     #[test]
+    fn leaves_a_session_its_own_merge() {
+        let (fx, _files, p) = setup(true, "idle");
+        let claimed = |minutes| {
+            let claim = json!({"device": DEVICE, "session": "a1b2c3",
+                               "since": stamp(minutes), "seen": stamp(minutes)});
+            json!([with(open_pr(), json!({"claim": claim}))])
+        };
+        fx.jobs(claimed(-5));
+        fx.pickup(&[]);
+        assert_eq!(fx.job(ID)["stage"], "pr-open");
+        assert_eq!(mark(&fx), Value::Null);
+        assert!(p.sent().is_empty());
+        fx.jobs(claimed(-121));
+        fx.pickup(&[]);
+        assert_eq!(fx.job(ID)["stage"], "merged");
+        assert_due(&fx);
+    }
+
+    #[test]
     fn marks_a_merge_with_held_items() {
         for kind in ["sub-job-of", "follow-up-of"] {
             let (fx, files, _p) = setup(false, "idle");
