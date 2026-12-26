@@ -1923,6 +1923,7 @@ async function offlineLesson() {
     backlogText: backlog,
     jobs: [],
     archivedJobs: new Map(),
+    hostName: () => "Host <B>",
   });
   vm.runInContext(
     script.match(/^function esc\(s\) \{[\s\S]*?^\}/m)[0] +
@@ -1937,6 +1938,11 @@ async function offlineLesson() {
   assert.ok(page.includes('placeholder="Say why you denied it, if you deny it."'));
   assert.ok(view.render(plain, "").includes('value="rework"'));
   assert.ok(view.render(plain, "").includes("or say what to change."));
+  assert.ok(
+    view
+      .render({ ...plain, context: "Recommend: approve\nNeeds host: host-b" }, "")
+      .includes("and pickup starts it once Host &lt;B&gt; is online."),
+  );
   console.log("PASS backlog offline lesson");
 }
 

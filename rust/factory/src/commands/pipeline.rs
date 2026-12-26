@@ -5076,9 +5076,9 @@ fn batch(home: &Path, slug: &str, lead_id: &str, ids: &[String], o: &mut Out) ->
                 }
                 if let Some(host) = needs_host(&lead) {
                     return Err(fail(
-                        format!(
+                        audit_clean(&format!(
                             "{lead_id} needs host {host}, so it takes no riders. Nothing was written."
-                        ),
+                        )),
                         2,
                     ));
                 }

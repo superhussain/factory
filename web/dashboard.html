@@ -6959,7 +6959,7 @@ function sessionStopLine(j) {
   return lines.join(' ');
 }
 
-// The chat decision, held, not-before, needs-host and auto-babysit state as drawer lines, so touch, keyboard and screen reader users get what the chip titles say.
+// The chat decision, held, not-before, needs-host and auto-babysit state as drawer lines, so touch, keyboard and screen reader users get what the chip titles say. The needs-host line shows the chip text.
 function renderDrawerStatus(j) {
   const paused = backpressureState(j);
   const chat = chatDecision(j), held = paused ? null : batchState(j), later = notBefore(j), offline = needsHost(j);
@@ -11224,6 +11224,7 @@ function renderBacklogDecision(item, triageHtml) {
   const ctx = item.context === undefined ? null : parseBacklogContext(item.context);
   const draft = backlogDrafts.get(item.raw) ?? { pick: '', notes: '', answers: [] };
   const { waiting } = backlogDepends(item.context ?? '', backlogText);
+  const host = backlogNeedsHost(item.context ?? '');
   const lesson = isLessonCard(item);
   const radio = (value, name, desc, key) =>
     '<label class="ask-option"><input type="radio" name="backlog-pick" value="' + value + '"' + (key ? ' aria-keyshortcuts="' + key + '"' : '') + (draft.pick === value ? ' checked' : '') +
@@ -11254,7 +11255,7 @@ function renderBacklogDecision(item, triageHtml) {
     '<form id="backlog-form" novalidate><fieldset class="ask"><legend>Decision</legend>' +
     '<p>What should happen to this backlog item?</p><p class="muted backlog-key-hint">' + (ctx?.questions.length ? 'Choose one. Answer the questions below first, then press A to approve or D to deny, and the next item opens.' : 'Choose one. Press A to approve or D to deny, then the next item opens.') + '</p>' +
     '<p class="muted backlog-tap-hint">On a touch screen, the decision submits by itself once you tap Approve or Deny and every question has an answer. Write any notes first.</p>' +
-    radio('approved', 'Approve', lesson ? 'It adds the lesson to ' + esc(item.project) + '/notes.md. No job starts.' : 'It moves to the idea column, and pickup starts it.', 'a') +
+    radio('approved', 'Approve', lesson ? 'It adds the lesson to ' + esc(item.project) + '/notes.md. No job starts.' : 'It moves to the idea column, and pickup starts it' + (host ? ' once ' + esc(hostName(host)) + ' is online' : '') + '.', 'a') +
     radio('denied', 'Deny', 'It moves to closed and is not built.', 'd') +
     (lesson ? '' : radio('rework', 'Rework', 'An agent rewrites it from your notes, and it comes back here for another decision.')) +
     '<label class="ask-other-label"><span id="backlog-notes-label">Notes (optional)</span><textarea class="ask-other" id="backlog-notes" maxlength="2000" rows="4"' +
