@@ -27,6 +27,24 @@ const FOUR_QUESTIONS =
   ["Path", "Name", "Color", "Size"]
     .map((q) => `\n## Question: ${q}\nWhich one?\nPick: one\n- Fast: ship now.\n- Careful: wait.\n`)
     .join("");
+const BACKLOG = `# Backlog
+
+- [ ] sample: Long backlog item
+  Recommend: approve
+
+  ## Question: Scope
+  Which jobs?
+  Pick: one
+  - Visible: the shown cards.
+  - All: every card.
+
+  ## Question: Columns
+  Which columns?
+  Pick: one
+  - Title: the card title.
+  - Stage: the stage name.
+- [ ] sample: Short backlog item
+`;
 // Waits for the board status message to read exactly this and be on screen.
 const toast = (page, text) =>
   page.waitForFunction(
@@ -72,6 +90,12 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
     );
     await seedBoard(origin, BOARD);
+    const seeded = await fetch(origin + "/api/backlog", {
+      method: "PUT",
+      headers: { "Content-Type": "text/markdown", "If-None-Match": "*" },
+      body: BACKLOG,
+    });
+    assert.equal(seeded.status, 200);
     for (const [path, body] of Object.entries(FILES)) {
       const response = await fetch(`${origin}/api/jobs/sample/${path}`, {
         method: "PUT",
@@ -272,44 +296,129 @@ test("opening a second job keeps it open", { timeout: 180000 }, async (t) => {
       },
     );
 
-    await t.test("on a phone the message leaves Submit on the open form tappable", async () => {
-      const { page, hold, go, shows, submitAnswers, ends } = await open("#604-pick-name/needs");
+    // A phone with answers to 604 still saving. fail() makes that save fail and waits for the message.
+    const openPhone = async () => {
+      const opened = await open("#604-pick-name/needs");
+      const { page, hold, go, submitAnswers } = opened;
       await page.setViewport({ width: 390, height: 844 });
       const save = hold("PUT", "/api/jobs/sample/604-pick-name/answers.md");
       await submitAnswers();
       const release = await save;
+      const fail = async () => {
+        await release({ status: 500, body: "synthetic failure" });
+        await toast(
+          page,
+          "604-pick-name: Could not save answers (status 500). Your answers are kept.",
+        );
+      };
       const openForm = async (id, title) => {
         await go(id);
-        await shows(title);
+        await opened.shows(title);
         await page.waitForSelector("#needs-form", wait);
       };
-      const measure = () =>
-        page.evaluate(() => {
-          const submit = document.getElementById("ask-submit");
+      const openItem = async (text) => {
+        await page.waitForFunction((t) => backlog.some((b) => b.raw.includes(t)), wait, text);
+        await page.evaluate((t) => {
+          location.hash = "#/backlog/" + backlog.find((b) => b.raw.includes(t)).key;
+        }, text);
+        await page.waitForFunction(
+          (t) => openBacklogRaw?.includes(t) && document.getElementById("backlog-form"),
+          wait,
+          text,
+        );
+      };
+      // Two frames let the size observers run before the boxes are read.
+      const frames = () =>
+        page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      const submitClear = async (id, when) => {
+        await frames();
+        const seen = await page.evaluate((button) => {
           const status = document.getElementById("board-status").getBoundingClientRect();
-          const { left, right, top, bottom } = submit.getBoundingClientRect();
-          const space = document
-            .getElementById("notify-toasts")
-            .style.getPropertyValue("--board-status-space");
+          const { left, right, top, bottom } = document
+            .getElementById(button)
+            .getBoundingClientRect();
           return {
             hit: document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.id,
+            shown: status.height > 0,
             overlaps: status.top < bottom && status.bottom > top,
-            toastsClear: 16 + parseFloat(space) >= innerHeight - status.top + 7,
           };
+        }, id);
+        assert.deepEqual(seen, { hit: id, shown: true, overlaps: false }, when);
+      };
+      // A real notification sits at least 8 px above the message.
+      const toastClear = async (when) => {
+        await page.evaluate(() =>
+          showNotifyToast("spec", "#600-add-export", "Synthetic export", "600-add-export"),
+        );
+        await frames();
+        const gap = await page.evaluate(() => {
+          const top = document.getElementById("board-status").getBoundingClientRect().top;
+          const shown = document.querySelector(".notify-toast").getBoundingClientRect();
+          document.getElementById("notify-toasts").replaceChildren();
+          return top - shown.bottom;
         });
-      const clear = { hit: "ask-submit", overlaps: false, toastsClear: true };
+        assert.ok(gap >= 7, `${when}: ${gap} px between the notification and the message`);
+      };
+      const statusBottom = async () => {
+        await frames();
+        return page.$eval("#board-status", (el) => el.getBoundingClientRect().bottom);
+      };
+      return { ...opened, fail, openForm, openItem, frames, submitClear, toastClear, statusBottom };
+    };
+
+    await t.test("on a phone the message leaves Submit on the open form tappable", async () => {
+      const { fail, openForm, submitClear, toastClear, ends } = await openPhone();
       await openForm("606-pick-many", "Pick many");
-      await release({ status: 500, body: "synthetic failure" });
-      await toast(
-        page,
-        "604-pick-name: Could not save answers (status 500). Your answers are kept.",
-      );
-      assert.deepEqual(await measure(), clear, "pinned answer bar");
+      await fail();
+      await submitClear("ask-submit", "pinned answer bar");
+      await toastClear("pinned answer bar");
       await openForm("607-pick-one", "Pick one");
-      assert.deepEqual(await measure(), clear, "answer bar above the message's usual place");
+      await submitClear("ask-submit", "answer bar above the message's usual place");
+      await toastClear("answer bar above the message's usual place");
       await openForm("606-pick-many", "Pick many");
-      assert.deepEqual(await measure(), clear, "form opened while the message shows");
+      await submitClear("ask-submit", "form opened while the message shows");
       await ends("606-pick-many", "Pick many");
+    });
+
+    await t.test("on a phone the message leaves Submit on a backlog item tappable", async () => {
+      const { page, fail, openItem, submitClear, toastClear, statusBottom } = await openPhone();
+      await openItem("Long backlog item");
+      await fail();
+      await submitClear("backlog-submit", "item open before the message");
+      await toastClear("item open before the message");
+      await openItem("Short backlog item");
+      await openItem("Long backlog item");
+      await submitClear("backlog-submit", "item opened while the message shows");
+      await page.click("#d-close");
+      assert.equal(await statusBottom(), 828, "message after the drawer closes");
+      await page.close();
+    });
+
+    await t.test("on a phone the message moves when late triage pushes Submit down", async () => {
+      const { page, hold, fail, openItem, submitClear, statusBottom } = await openPhone();
+      const triage = hold("POST", "/api/backlog/triage/verdicts");
+      await openItem("Short backlog item");
+      const release = await triage;
+      await fail();
+      assert.equal(await statusBottom(), 828, "Submit is above the message's usual place");
+      await submitClear("backlog-submit", "before triage");
+      const verdict = {
+        reason: "Synthetic reason. ".repeat(40),
+        at: at(1),
+        confidence: 50,
+        threshold: 80,
+      };
+      await release({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ verdicts: [verdict] }),
+      });
+      await page.waitForSelector("#backlog-triage:not([hidden])", wait);
+      await submitClear("backlog-submit", "after triage");
+      assert.ok((await statusBottom()) < 828, "the message moved up");
+      await page.close();
     });
 
     await t.test("saved answers free the second job's own form", async () => {

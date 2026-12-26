@@ -7554,7 +7554,6 @@ function renderDetail() {
   renderMermaid();
   if ($('needs-form')) updateNeedsBar();
   measureHead();
-  syncToastOffset();
   restorePanelFocus(held);
 }
 
@@ -7841,6 +7840,8 @@ function measureHead() {
 function setDocHtml(html) {
   if ($('d-gallery').parentElement === $('d-doc')) moveMedia(false);
   $('d-doc').innerHTML = html;
+  docObserver.disconnect();
+  for (const el of [$('d-doc'), ...$('d-doc').children]) docObserver.observe(el);
 }
 function syncHeadShift() {
   headShift = Math.min(headCollapse, Math.max(0, $('d-doc').scrollTop));
@@ -9359,7 +9360,7 @@ function syncToastOffset() {
   if (!status.hidden && !status.textContent) return;
   const h = status.offsetHeight;
   status.style.bottom = '';
-  const submit = matchMedia('(max-width: 760px)').matches && $('ask-submit');
+  const submit = matchMedia('(max-width: 760px)').matches && $('d-doc').querySelector('.ask-bar .btn');
   const low = status.getBoundingClientRect(), b = submit && submit.getBoundingClientRect();
   const raise = b && low.top < b.bottom && low.bottom > b.top ? low.bottom - submit.parentElement.getBoundingClientRect().top : 0;
   if (raise) status.style.bottom = 16 + raise + 'px';
@@ -9368,6 +9369,8 @@ function syncToastOffset() {
   stack.toggleAttribute('data-status-overlap', h > 0 && s.left < k.right && s.right > k.left);
 }
 new ResizeObserver(syncToastOffset).observe($('board-status'));
+// setDocHtml observes each page it draws, so opening, late content and closing the drawer all measure again.
+const docObserver = new ResizeObserver(syncToastOffset);
 window.addEventListener('resize', syncToastOffset);
 
 function showCopyStatus(text) {
