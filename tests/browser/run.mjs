@@ -1988,6 +1988,14 @@ async function capture(outdir, referencePath) {
           height: 220,
         }));
       });
+      await view("board-status-long-390", 390, 844, "light", async (page) => {
+        await page.evaluate(() =>
+          showBoardStatus(
+            "Answers for 005-needs-human were saved, but the board still shows it waiting on you. Open it and submit again to retry.",
+          ),
+        );
+        await page.waitForFunction(() => document.getElementById("board-status").textContent);
+      });
       await view(
         "notify-toast-swipe-390",
         390,
@@ -3195,6 +3203,46 @@ async function capture(outdir, referencePath) {
       );
       await view("needs-late-edit-1280", 1280, 900, "light", answerNeedsHuman(null, true));
       await view("needs-late-edit-390", 390, 844, "light", answerNeedsHuman(null, true));
+      // The save fails after another job opens. The reference page says nothing, so only the after side waits for the message.
+      const failNeedsSave = async (page, side) => {
+        needsHumanAnswers = null;
+        needsHumanRow = null;
+        await page.reload({ waitUntil: "networkidle0" });
+        await page.waitForSelector(".card");
+        await page.evaluate(() => {
+          location.hash = "#005-needs-human/needs";
+        });
+        await page.waitForSelector("#needs-form fieldset.ask input", { timeout: 30000 });
+        await page.click("#needs-form fieldset.ask input");
+        await page.evaluate(() => {
+          const real = window.fetch;
+          window.fetch = (url, init) =>
+            init?.method === "PUT"
+              ? new Promise((resolve) => {
+                  window.failSave = () => resolve(new Response("", { status: 500 }));
+                })
+              : real(url, init);
+        });
+        await page.click("#ask-submit");
+        await page.evaluate(() => {
+          location.hash = "#001-capture";
+        });
+        await page.waitForFunction(() => openId === "001-capture" && !filesLoading, {
+          timeout: 30000,
+        });
+        await page.evaluate(() => window.failSave());
+        await page.waitForFunction(() => !needsSaving, { timeout: 30000 });
+        if (side === "after")
+          await page.waitForFunction(
+            () =>
+              document
+                .getElementById("board-status")
+                .textContent.startsWith("005-needs-human: Could not save answers"),
+            { timeout: 30000 },
+          );
+      };
+      await view("needs-save-failed-1280", 1280, 900, "light", failNeedsSave);
+      await view("needs-save-failed-390", 390, 844, "light", failNeedsSave);
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
