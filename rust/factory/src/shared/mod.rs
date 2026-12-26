@@ -8,6 +8,7 @@ pub mod fs;
 pub mod guide;
 pub mod home;
 pub mod http;
+pub mod needs_host;
 mod nfkc_table;
 pub mod paseo;
 pub mod proc;
