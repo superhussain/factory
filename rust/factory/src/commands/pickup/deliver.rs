@@ -80,6 +80,7 @@ pub(super) fn approved_send_pass(
     settings: &mut Cache,
     dry: bool,
     statuses: &mut Option<Option<Vec<(Value, Value)>>>,
+    hosts: &HostWatch,
 ) -> Res<Vec<String>> {
     let all = jobs_of(data);
     let mut acted = Vec::new();
@@ -105,7 +106,7 @@ pub(super) fn approved_send_pass(
         let own = claim.as_ref().is_some_and(|c| {
             get_str(c, "device") == Some(device) && paseo_claimed(home, id, &agent)
         });
-        if claim.is_some() && !own {
+        if claim.is_some() && !own || hosts.holds(j)?.is_some() {
             continue;
         }
         let (agent, idle) = match ready_agent(home, j, statuses) {

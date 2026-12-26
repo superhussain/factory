@@ -16065,6 +16065,290 @@
         "GET /api/jobs/sample/042-sample-export/?etags=1": [200, []]
       },
       "exit": 6
+    },
+    {
+      "id": "pipeline/needs-host-lead-alone",
+      "argv": ["--home", "{home}", "batch", "sample/204-sample-lead", "--session", "tag"],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                },
+                "needs_host": "host-b"
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Finish the rollout"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "pipeline/needs-host-lead-refused",
+      "argv": [
+        "--home",
+        "{home}",
+        "batch",
+        "sample/204-sample-lead",
+        "206-sample-next",
+        "--session",
+        "tag"
+      ],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                },
+                "needs_host": "host-b"
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Finish the rollout"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "pipeline/needs-host-lead-refused-escapes",
+      "argv": [
+        "--home",
+        "{home}",
+        "batch",
+        "sample/204-sample-lead",
+        "206-sample-next",
+        "--session",
+        "tag"
+      ],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                },
+                "needs_host": "host-b\u001b[2J"
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Finish the rollout"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "pipeline/needs-host-rider-refused",
+      "argv": [
+        "--home",
+        "{home}",
+        "batch",
+        "sample/204-sample-lead",
+        "205-finish-the-rollout",
+        "--session",
+        "tag"
+      ],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                }
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Finish the rollout",
+                "needs_host": "host-b"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 2
+    },
+    {
+      "id": "pipeline/needs-host-rider-left-out",
+      "argv": ["--home", "{home}", "batch", "sample/204-sample-lead", "--session", "tag"],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [200, "# Backlog\n"],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                }
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Finish the rollout",
+                "needs_host": "host-b"
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
+    },
+    {
+      "id": "pipeline/needs-host-line-left-out",
+      "argv": ["--home", "{home}", "batch", "sample/204-sample-lead", "--session", "tag"],
+      "home": null,
+      "stubs": {},
+      "routes": {
+        "GET /api/backlog": [
+          200,
+          "# Backlog\n- [ ] sample: Finish the rollout (follow-up-of 198-sample-export)\n  Recommend: approve\n  Needs host: host-b\n- [ ] sample: Add a sample report\n"
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "204-sample-lead",
+                "project": "sample",
+                "stage": "spec",
+                "title": "Name the weekly report",
+                "claim": {
+                  "device": "parity",
+                  "session": "tag",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                }
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "title": "Fix the header typo"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
     }
   ]
 }

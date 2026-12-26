@@ -1,0 +1,2 @@
+skip 205-finish-the-rollout alpha: needs host host-b, which is offline
+host parity: would launch 0

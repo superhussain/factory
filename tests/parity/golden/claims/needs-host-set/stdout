@@ -1,0 +1,9 @@
+{
+  "id": "205-finish-the-rollout",
+  "project": "sample",
+  "stage": "build",
+  "round": 0,
+  "updated": "{now}",
+  "started": "2026-11-01T00:00:00Z",
+  "needs_host": "host-b"
+}

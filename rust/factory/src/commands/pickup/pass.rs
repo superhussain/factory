@@ -232,6 +232,7 @@ pub(super) fn pickup_pass(
     if let Some(f) = fake!(pickup_pass) {
         return f(io, home);
     }
+    let hosts = HostWatch::new(home, device, api);
     let paths = paths_of(home)?;
     let mut data = match data {
         Some(data) => data,
@@ -364,6 +365,7 @@ pub(super) fn pickup_pass(
         &mut settings,
         dry,
         &mut statuses,
+        &hosts,
     )?;
     notice_send_pass(io, home, &data, device, dry, &mut statuses)?;
     let mut jobs: Vec<&Value> = jobs_of(&data)
@@ -417,6 +419,11 @@ pub(super) fn pickup_pass(
         }
         if let Some(c) = claims::blocking(Some(j), device, "", minutes)? {
             return Ok(Some(format!("skip {id} {project}: {}", claimed_by(&c))));
+        }
+        if let Some(host) = hosts.holds(j)? {
+            return Ok(Some(format!(
+                "skip {id} {project}: needs host {host}, which is offline"
+            )));
         }
         if let (Some(e), Some(until)) = (&experiment, &exp_limited) {
             if job_arm(Some(j), experiment.as_ref()).as_deref() == Some("b") {
@@ -618,6 +625,7 @@ pub(super) fn pickup_pass(
                 experiment: experiment.as_ref(),
                 route: Some(&route),
                 skip_ids: skip_ids.clone(),
+                hosts: &hosts,
             };
             picked = claim_ideas(home, device, "", minutes, &paths, 1, &pick)?;
             if !picked.is_empty() {

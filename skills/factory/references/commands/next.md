@@ -5,7 +5,7 @@ Works from any directory. The backlog is `backlog.md` in R2, one
 project has a checkout on this device. Each skipped line prints one stderr line:
 `skipping <slug>: no checkout on this device`, or `skipping "<slug>: <feature>": <why>`
 for a line that waits on a `Depends on:` prerequisite. An item may be followed by indented context lines that
-`backlog add --context` wrote. `next` ignores them except `Depends on:` lines.
+`backlog add --context` wrote. `next` ignores them except `Depends on:` and `Needs host:` lines. `next` skips a line whose host is offline, and `batch` leaves out any line that names a host.
 `next` and `batch` skip a line whose `Depends on:` line names an unchecked line or a job still open on the board. `batch` names each line it leaves out with a `skipping backlog:<key>` stderr line.
 
 1. Run `<this skill's dir>/runtime/factory sync`, with no slug, since the

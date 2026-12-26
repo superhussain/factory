@@ -743,6 +743,246 @@
       },
       "exit": 0,
       "from": "tests/cli/test_pickup.py::AutoBabysitTest.test_dry_run_and_launch"
+    },
+    {
+      "id": "pickup/needs-host-offline-skips",
+      "argv": ["--home", "{home}", "pickup", "--dry-run"],
+      "home": "pickup",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "/",
+              "fetch",
+              "-q",
+              "origin",
+              "+refs/heads/main:refs/remotes/origin/main"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-list", "--max-parents=0", "refs/remotes/origin/main"],
+            "stdout": "r00t\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-parse", "--verify", "-q", "refs/heads/main"],
+            "stdout": "a1\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-list", "--max-parents=0", "refs/heads/main"],
+            "stdout": "r00t\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "stage": "idea",
+                "title": "Made-up idea",
+                "idea": "made-up idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "project": "alpha",
+                "needs_host": "host-b",
+                "refs": [
+                  {
+                    "kind": "follow-up-of",
+                    "id": "198-sample-export"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/alpha": [
+          200,
+          "{\"project\": \"alpha\", \"merge\": \"auto\", \"review_rounds\": 2, \"reviewers\": [\"code\"], \"gates\": [], \"pickup\": {\"enabled\": true, \"hosts\": [\"parity\"]}, \"stage_notes\": {}, \"versions\": {\"global\": 1, \"project\": 1}, \"floors\": []}"
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "pickup/needs-host-online-launches",
+      "argv": ["--home", "{home}", "pickup", "--dry-run"],
+      "home": "pickup",
+      "stubs": {
+        "git": [
+          {
+            "argv": [
+              "-C",
+              "/",
+              "fetch",
+              "-q",
+              "origin",
+              "+refs/heads/main:refs/remotes/origin/main"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-list", "--max-parents=0", "refs/remotes/origin/main"],
+            "stdout": "r00t\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-parse", "--verify", "-q", "refs/heads/main"],
+            "stdout": "a1\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "/", "rev-list", "--max-parents=0", "refs/heads/main"],
+            "stdout": "r00t\n",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "stage": "idea",
+                "title": "Made-up idea",
+                "idea": "made-up idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "project": "alpha",
+                "needs_host": "host-b",
+                "refs": [
+                  {
+                    "kind": "follow-up-of",
+                    "id": "198-sample-export"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/alpha": [
+          200,
+          "{\"project\": \"alpha\", \"merge\": \"auto\", \"review_rounds\": 2, \"reviewers\": [\"code\"], \"gates\": [], \"pickup\": {\"enabled\": true, \"hosts\": [\"parity\"]}, \"stage_notes\": {}, \"versions\": {\"global\": 1, \"project\": 1}, \"floors\": []}"
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ]
+      },
+      "exit": 0
     }
   ]
 }

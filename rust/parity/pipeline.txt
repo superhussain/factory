@@ -322,3 +322,4 @@ pipeline/lesson-bad-input-writes-nothing-13
 pipeline/grounding-*
 pipeline/verdict-*
 pipeline/lesson-*
+pipeline/needs-host-*

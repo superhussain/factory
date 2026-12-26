@@ -24,6 +24,7 @@ use crate::shared::exit::{fail, Res};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
+use crate::shared::needs_host::check_needs_host;
 use crate::shared::paseo::paseo_session;
 use crate::shared::proc::{git_ok, origin_git};
 use crate::shared::project::{r2_target, safe_job_folder};
@@ -909,6 +910,7 @@ pub(crate) fn board_write(
     check_tracer(patch.get("tracer"))?;
     check_pipeline(patch.get("pipeline"))?;
     check_not_before(patch.get("not_before"))?;
+    check_needs_host(home, patch.get("needs_host"))?;
     check_snooze(patch.get("snooze"))?;
     let (device, session, minutes) = holder(home)?;
     let paseo = paseo_session();
@@ -1101,7 +1103,9 @@ pub(crate) fn board_write(
             |job: &Map<String, Value>| mine(or_null(job.get("claim")), &device, &session);
         if is_one_of(patch.get("stage"), RELEASE) {
             job.shift_remove("claim");
-        } else if patch.get("not_before").is_some_and(Value::is_string)
+        } else if ["not_before", "needs_host"]
+            .iter()
+            .any(|k| patch.get(*k).is_some_and(Value::is_string))
             && !is_one_of(job.get("stage"), TERMINAL)
             && held_here(job)
         {
