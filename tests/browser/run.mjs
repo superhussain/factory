@@ -3215,7 +3215,23 @@ async function capture(outdir, referencePath) {
       );
       await view("needs-late-edit-1280", 1280, 900, "light", answerNeedsHuman(null, true));
       await view("needs-late-edit-390", 390, 844, "light", answerNeedsHuman(null, true));
-      // The save fails after another job opens. The reference page says nothing, so only the after side waits for the message.
+      const openNext = (id) => async (page) => {
+        await page.evaluate((next) => {
+          location.hash = "#" + next;
+        }, id);
+        await page.waitForFunction(
+          (next) => openId === next && !filesLoading,
+          { timeout: 30000 },
+          id,
+        );
+      };
+      const openNextItem = async (page) => {
+        await page.evaluate(() => {
+          location.hash = "#/backlog/" + backlog[0].key;
+        });
+        await page.waitForSelector("#backlog-form");
+      };
+      // The save fails after another job or backlog item opens. The reference page says nothing, so only the after side waits for the message.
       const failNeedsSave = (next) => async (page, side) => {
         needsHumanAnswers = null;
         needsHumanRow = null;
@@ -3236,14 +3252,7 @@ async function capture(outdir, referencePath) {
               : real(url, init);
         });
         await page.click("#ask-submit");
-        await page.evaluate((id) => {
-          location.hash = "#" + id;
-        }, next);
-        await page.waitForFunction(
-          (id) => openId === id && !filesLoading,
-          { timeout: 30000 },
-          next,
-        );
+        await next(page);
         await page.evaluate(() => window.failSave());
         await page.waitForFunction(() => !needsSaving, { timeout: 30000 });
         if (side === "after")
@@ -3255,9 +3264,28 @@ async function capture(outdir, referencePath) {
             { timeout: 30000 },
           );
       };
-      await view("needs-save-failed-1280", 1280, 900, "light", failNeedsSave("001-capture"));
-      await view("needs-save-failed-390", 390, 844, "light", failNeedsSave("001-capture"));
-      await view("needs-save-failed-form-390", 390, 844, "light", failNeedsSave("002-needs"));
+      await view(
+        "needs-save-failed-1280",
+        1280,
+        900,
+        "light",
+        failNeedsSave(openNext("001-capture")),
+      );
+      await view(
+        "needs-save-failed-390",
+        390,
+        844,
+        "light",
+        failNeedsSave(openNext("001-capture")),
+      );
+      await view(
+        "needs-save-failed-form-390",
+        390,
+        844,
+        "light",
+        failNeedsSave(openNext("002-needs")),
+      );
+      await view("needs-save-failed-backlog-390", 390, 844, "light", failNeedsSave(openNextItem));
       const { needs: _, ...answered } = CAPTURE_JOBS.find((j) => j.id === "005-needs-human");
       needsHumanRow = { ...answered, note: "answered: waiting for pickup to resume this job" };
       await view("board-needs-answered-1440", 1440, 900, "light", (page) =>
