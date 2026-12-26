@@ -2641,6 +2641,46 @@ async function capture(outdir, referencePath) {
     };
     await view("idea-chips-390", 390, 844, "dark", openIdeaChips, true);
     await view("idea-chips-1280", 1280, 900, "light", openIdeaChips);
+    const openHeldDrawer = async (page) => {
+      await page.evaluate(() => {
+        location.hash = "#107-held-rider";
+      });
+      await page.waitForFunction(() =>
+        document.getElementById("d-meta").textContent.includes("107-held-rider"),
+      );
+      return clipOf(page, ".detail-head");
+    };
+    // Moving hostsGeneration drops the page's own hosts read if it is still in flight.
+    const waitForOfflineHost = (page) =>
+      page.evaluate(() => {
+        hostsGeneration++;
+        hostRegistry = [
+          {
+            id: "host-b",
+            label: "Host B",
+            state: "active",
+            offline: true,
+            status: { scheduler: "systemd" },
+          },
+        ];
+        jobs.find((j) => j.id === "107-held-rider").needs_host = "host-b";
+        renderBoard();
+      });
+    const openNeedsHost = async (page) => {
+      const wrap = '.card-wrap:has(.card[data-id="107-held-rider"])';
+      await waitForOfflineHost(page);
+      await page.evaluate(
+        (s) => document.querySelector(s).scrollIntoView({ block: "center", inline: "center" }),
+        wrap,
+      );
+      return clipOf(page, wrap);
+    };
+    await view("needs-host-1280", 1280, 900, "light", openNeedsHost);
+    await view("needs-host-390", 390, 844, "dark", openNeedsHost, true);
+    await view("needs-host-drawer-1280", 1280, 900, "light", async (page) => {
+      await waitForOfflineHost(page);
+      return openHeldDrawer(page);
+    });
     const openIdeaChipsLoading = async (page) => {
       await page.evaluate(() => {
         clearHoldConfigs();
@@ -2946,15 +2986,6 @@ async function capture(outdir, referencePath) {
     };
     await view("chat-drawer-390", 390, 844, "dark", openChatDrawer, true);
     await view("chat-drawer-1280", 1280, 900, "light", openChatDrawer);
-    const openHeldDrawer = async (page) => {
-      await page.evaluate(() => {
-        location.hash = "#107-held-rider";
-      });
-      await page.waitForFunction(() =>
-        document.getElementById("d-meta").textContent.includes("107-held-rider"),
-      );
-      return clipOf(page, ".detail-head");
-    };
     await view("held-drawer-390", 390, 844, "dark", openHeldDrawer, true);
     const openSpecGate = async (page) => {
       await page.evaluate(() => {
