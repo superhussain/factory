@@ -67,6 +67,7 @@ fn skill_waits_on_a_condition() {
     assert!(execution.contains("## Waiting on a condition"));
     assert!(execution.contains("Never write a loop of `sleep` and `hold`."));
     assert!(execution.contains("Never use it to run a command that was denied."));
+    assert!(execution.contains("Exit 12 means the same command timed out before for this job."));
 }
 
 #[cfg(unix)]
