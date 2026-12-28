@@ -108,7 +108,10 @@ approve. `checked_head` is the PR head that `factory checks` last saw pass, or s
 scheduled resumes without progress, and only `factory stuck` writes it.
 `refs` links a job to the jobs it came from, and the dashboard shows them on the
 card and as links in the job panel. The drawer's Add follow-up idea item saves a
-new idea with a `follow-up-of` ref to the open job. `build` is set only on merged jobs that need a
+new idea with a `follow-up-of` ref to the open job.
+On a rollout job, the `follow-up-of` refs list every merged job its run must mark done, and
+`factory backlog add` adds to them.
+`build` is set only on merged jobs that need a
 device build. Jobs whose `runs` match rode the same build. Both are optional, and
 `factory` rejects a malformed one.
 `pipeline` holds the pipeline configuration versions the job last ran under, from

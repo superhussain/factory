@@ -47,10 +47,22 @@ through `needs.md`, and hand over a step as a command they can run.
 | Result | When |
 | --- | --- |
 | `done` | The step ran and its check passed |
-| `queued` | The host is offline or the step failed. Queue `"<slug>: Finish the rollout of <id> on <host> (follow-up-of <id>)"` as step 9 does, with the first error line in the context, with any token, key or credential removed. When the host is offline, put `Needs host: <host-id>` on the line after `Recommend: approve` in the context file, with the host's registered id, the name it uses as `device` on the board. Pickup then leaves the job alone until that host is online. Leave the line out when the step failed on an online host. If `backlog add` refuses the id, it lists the ids it accepts. Use the matching one, or drop the line when none matches |
+| `queued` | The host is offline or the step failed. Queue `"<slug>: Finish the rollout of <id> on <host> (follow-up-of <id>)"` as step 9 does, with the first error line in the context, with any token, key or credential removed. Put that same error line in the row's Step cell too. `backlog add` may answer `folded ... into <job>` or `already in <job>`: an open rollout job for that host now covers this merge. The result is still `queued`. When the host is offline, put `Needs host: <host-id>` on the line after `Recommend: approve` in the context file, with the host's registered id, the name it uses as `device` on the board. Pickup then leaves the job alone until that host is online. Leave the line out when the step failed on an online host. If `backlog add` refuses the id, it lists the ids it accepts. Use the matching one, or drop the line when none matches |
 | `for a person` | A permission check denied the step, or the project file leaves it to a person. Never retry a denied step another way |
 
 A rollout result never reopens the job or undoes the merge.
+
+## Rollout jobs
+
+A job whose backlog line reads `Finish the rollout of <id> on <host>` can cover several merges.
+
+- Its `follow-up-of` refs are the merged jobs to finish. Pull each one and read its merged diff.
+- Run each project file Rollout step for that host once, when its condition matches any of those diffs.
+- Read `factory job <id>` again just before you mark rows. A step that ran before a ref was added does
+  not count for that ref, so run it again.
+- In each merged job's `decision.md`, set that host's `queued` row under `## Rollout` to `done` once its
+  step's check passed. Then run `push "$SLUG/<merged-id>"`. Leave the row `queued` when the step failed.
+- When every row is `done`, close the rollout job as usual.
 
 ## Held items
 

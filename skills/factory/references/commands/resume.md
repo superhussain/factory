@@ -6,3 +6,4 @@ live claim. Read `handoff.md` and `scratchpad.md` if present,
 inspect the worktree and board, and continue at the recorded stage using the
 [resume table](../execution.md#resume). Do not claim a new id, write a
 rework file, reset review caps, or approve it just because the runtime changed.
+A job that finishes a rollout follows [Rollout jobs](../close-out.md#rollout-jobs).
