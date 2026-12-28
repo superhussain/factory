@@ -123,7 +123,7 @@ batch. `{"needs_host": null}` clears it. `factory board` refuses an id that is n
 with a pickup heartbeat. Setting it on an open job releases the writer's own claim. A host shows as
 offline up to 30 minutes after its last report. A session that launches and still cannot reach the
 host sets `needs_host` again with a `not_before` 30 minutes ahead, then ends.
-When the job's own Paseo session sets either field, `board` also archives that session's workspace, as [integrations.md](integrations.md) describes.
+When the job's own Paseo session sets either field, `board` also archives that session's workspace, as [integrations.md](integrations.md) describes. Follow [Parking](#parking) before that write.
 `steer` holds up to 10 steering notes a person added on the dashboard while the job is at
 `spec`, `build` or `review`, oldest first. Only a signed-in person appends one, one per write, and the
 Worker refuses any edit, a device write, a write that drops stored notes,
@@ -157,3 +157,14 @@ session, and `{due, sent, session}` once pickup handed the job to one. Only pick
 `babysit` is `{at}`, set on a `pr-open` job by Babysit PR or `control` (plus `via`, `quote`,
 `by`). A `/factory babysit` session clears it with `null`; `board` refuses other values. Clearing it also drops a priority with the same at.
 `handled` maps babysit item signatures to `{count, at}`. Only `factory pr-handled` writes it, newest 32 kept.
+
+## Parking
+
+Do these in order when a session parks its own job with `not_before` or `needs_host`:
+
+1. Push the job files.
+2. Claim any job this session will do next.
+3. Send the closing message.
+4. Make the parking write the session's last command.
+
+`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` there means the workspace stays, and needs no action.
