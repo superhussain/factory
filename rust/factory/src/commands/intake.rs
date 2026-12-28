@@ -1198,6 +1198,97 @@ fn known_projects(projects: &BTreeSet<String>) -> String {
     }
 }
 
+/// The host words in the backlog line of a job that finishes a rollout.
+fn rollout_host(j: &Value) -> Option<String> {
+    let item = j["backlog"]["line"].as_str()?.strip_prefix("- [ ] ")?;
+    Some(rollout_item(&ITEM.fullmatch(item)?[2])?.1)
+}
+
+/// Add a merged job's rollout line to the open rollout job for the same project and host. True when
+/// a rollout job covers the line, so no backlog line is needed. The context never reaches the job,
+/// because no triage has read it.
+fn fold_rollout(
+    home: &Path,
+    slug: &str,
+    feature: &str,
+    host_id: Option<&str>,
+    has_context: bool,
+) -> Res<bool> {
+    let Some((merged, new_host)) = rollout_item(feature) else {
+        return Ok(false);
+    };
+    let item = format!("{slug}: {feature}");
+    let listed = cas(home, "/api/backlog", |text| {
+        Ok((None, already_added(text.unwrap_or(""), &item).is_some()))
+    })?;
+    if listed {
+        return Ok(false);
+    }
+    let covered = cas(home, "/api/board", |board| {
+        let mut data = load_board(board)?;
+        let jobs = jobs_of(&data);
+        let in_project = |j: &Value| get_str(j, "project") == Some(slug);
+        if !jobs.iter().any(|j| {
+            get_str(j, "id") == Some(merged.as_str())
+                && in_project(j)
+                && get_str(j, "stage") == Some("merged")
+        }) {
+            return Ok((None, None));
+        }
+        let rollouts: Vec<(&Value, String)> = jobs
+            .iter()
+            .filter(|j| in_project(j) && !has_str(TERMINAL, j.get("stage")))
+            .filter_map(|j| Some((j, rollout_host(j)?)))
+            .filter(|(j, host)| match (host_id, needs_host(j)) {
+                (Some(new), Some(open)) => new == open,
+                _ => host.eq_ignore_ascii_case(&new_host),
+            })
+            .collect();
+        let new_ref = json!({"id": merged, "kind": "follow-up-of"});
+        let refs = |j: &Value| j["refs"].as_array().cloned().unwrap_or_default();
+        if let Some((j, _)) = rollouts.iter().find(|(j, _)| {
+            refs(j)
+                .iter()
+                .any(|r| r["id"] == new_ref["id"] && r["kind"] == new_ref["kind"])
+        }) {
+            return Ok((None, Some((py_opt(j.get("id")), None))));
+        }
+        let Some((job, host)) = rollouts.into_iter().find(|(j, _)| {
+            has_str(&["idea", "spec", "needs-human"], j.get("stage"))
+                && !truthy(j.get("claim"))
+                && !closing(j)
+                && lead_of(j).is_none()
+                && j["backlog"]["decision"] == "approved"
+        }) else {
+            return Ok((None, None));
+        };
+        let id = py_opt(job.get("id"));
+        let mut refs = refs(job);
+        refs.push(new_ref);
+        let idea = get_str(job, "idea").unwrap_or("");
+        let mut patch = json!({"refs": refs, "idea": format!("{idea}\n\nAlso finish the rollout of {merged} on {host}. Run each rollout step on {host} once for every job named here. Then set the {host} row under Rollout in the decision.md of {merged} to done and push that job.")});
+        if let Some(new) = host_id.filter(|_| needs_host(job).is_none()) {
+            patch["needs_host"] = Value::from(new);
+        }
+        patch_job(&mut data, &id, &patch);
+        Ok((Some(dump_board(&data)), Some((id, Some(host)))))
+    })?;
+    let Some((job_id, folded_on)) = covered else {
+        return Ok(false);
+    };
+    let note = if has_context {
+        " (the --context file was not added)"
+    } else {
+        ""
+    };
+    match folded_on {
+        Some(host) => println!("folded {item} into {job_id}: one run on {host} covers it{note}"),
+        None => println!("already in {job_id}: {item}{note}"),
+    }
+    println!("link: {}/#{}", api_url(home)?, quote_all(&job_id));
+    Ok(true)
+}
+
 /// Append a backlog line, with its context block, then triage it. True when the line was added.
 pub(crate) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res<bool> {
     if splitlines(item, false) != [item] {
@@ -1236,6 +1327,10 @@ pub(crate) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res
     }
     let host = context.and_then(context_host).map(Value::from);
     check_needs_host(home, host.as_ref())?;
+    let host_id = host.as_ref().and_then(Value::as_str);
+    if fold_rollout(home, &m[1], &m[2], host_id, context.is_some())? {
+        return Ok(false);
+    }
     let added = cas(home, "/api/backlog", |text| {
         let text = text.unwrap_or(BACKLOG_TEMPLATE);
         if let Some(id) = already_added(text, item) {
@@ -9051,7 +9146,117 @@ mod backlog_triage_pass_test {
 
 #[cfg(test)]
 mod rollout_fold_test {
+    //! backlog_add against a scripted Worker that answers requests in order. Output goes to the
+    //! process streams, so these tests check what was sent.
     use super::*;
+    use crate::shared::http::tests::{home_for, serve, Seen};
+    use std::sync::{Arc, Mutex};
+
+    type Reply = (u16, &'static str, Vec<(&'static str, &'static str)>);
+
+    const ITEM_201: &str =
+        "sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)";
+    const LINE_198: &str = "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)";
+    const CONTEXT: &str =
+        "Recommend: approve\nNeeds host: host-b\n\nThe pull failed with a made-up error.";
+    const FOLD: [&str; 5] = [
+        "GET /projects.json",
+        "GET /api/hosts",
+        "GET /api/backlog",
+        "GET /api/board",
+        "PUT /api/board",
+    ];
+
+    fn reply(status: u16, body: impl Into<String>) -> Reply {
+        let body: &'static str = Box::leak(body.into().into_boxed_str());
+        (status, body, vec![("ETag", "\"e\"")])
+    }
+
+    fn open_job() -> Value {
+        json!({"id": "205-finish-the-rollout", "project": "sample", "stage": "idea",
+               "updated": "2026-11-01T00:00:00Z", "idea": "Finish the first rollout",
+               "backlog": {"line": LINE_198, "decision": "approved"},
+               "refs": [{"id": "198-sample-export", "kind": "follow-up-of"}],
+               "needs_host": "host-b"})
+    }
+
+    fn merged_job() -> Value {
+        json!({"id": "201-sample-filter", "project": "sample", "stage": "merged"})
+    }
+
+    fn board(jobs: &[Value]) -> Reply {
+        reply(
+            200,
+            json!({"updated": "2026-11-01T00:00:00Z", "jobs": jobs}).to_string(),
+        )
+    }
+
+    /// The replies up to the backlog read the fold makes, with a hosts reply when context names one.
+    fn opening(context: Option<&str>) -> Vec<Reply> {
+        let mut replies = vec![reply(200, r#"[{"slug": "sample"}]"#)];
+        if context.and_then(context_host).is_some() {
+            let host =
+                |id: &str| json!({"id": id, "state": "active", "status": {"scheduler": "cron"}});
+            replies.push(reply(
+                200,
+                json!([host("host-b"), host("host-c")]).to_string(),
+            ));
+        }
+        replies.push(reply(200, "# Backlog\n"));
+        replies
+    }
+
+    /// The replies of a line that is added and that the Worker has no triage for.
+    fn appended() -> Vec<Reply> {
+        vec![reply(200, "# Backlog\n"), reply(200, ""), reply(404, "")]
+    }
+
+    /// Whether backlog_add added the line, and the requests it sent.
+    fn add(
+        name: &str,
+        item: &str,
+        context: Option<&str>,
+        replies: Vec<Reply>,
+    ) -> (bool, Arc<Mutex<Vec<Seen>>>) {
+        let (origin, seen) = serve(replies);
+        let home = home_for(&format!("rollout-fold-{name}"), &origin);
+        (backlog_add(&home, item, context).unwrap(), seen)
+    }
+
+    fn sent(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
+        let seen = seen.lock().unwrap();
+        seen.iter()
+            .map(|s| format!("{} {}", s.method, s.path))
+            .collect()
+    }
+
+    fn last_body(seen: &Mutex<Vec<Seen>>) -> String {
+        String::from_utf8(seen.lock().unwrap().last().unwrap().body.clone()).unwrap()
+    }
+
+    fn folds(name: &str, jobs: &[Value], context: Option<&str>) {
+        let mut replies = opening(context);
+        replies.extend([board(jobs), reply(200, "")]);
+        let (added, seen) = add(name, ITEM_201, context, replies);
+        assert!(!added, "{name}");
+        assert_eq!(sent(&seen).last().unwrap(), "PUT /api/board", "{name}");
+    }
+
+    fn does_not_fold(name: &str, jobs: &[Value], context: Option<&str>) {
+        let mut replies = opening(context);
+        replies.push(board(jobs));
+        replies.extend(appended());
+        let (added, seen) = add(name, ITEM_201, context, replies);
+        assert!(added, "{name}");
+        let sent = sent(&seen);
+        assert!(!sent.contains(&"PUT /api/board".to_string()), "{name}");
+        assert_eq!(sent.last().unwrap(), "POST /api/backlog/triage", "{name}");
+    }
+
+    fn with(mut job: Value, field: &str, value: Value) -> Value {
+        job[field] = value;
+        job
+    }
 
     #[test]
     fn rollout_fold_parses_the_line() {
@@ -9066,5 +9271,198 @@ mod rollout_fold_test {
         ] {
             assert_eq!(rollout_item(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn rollout_fold_joins_the_open_job() {
+        let mut replies = opening(Some(CONTEXT));
+        let open = with(open_job(), "needs_host", Value::Null);
+        replies.extend([board(&[merged_job(), open]), reply(200, "")]);
+        let (added, seen) = add("joins", ITEM_201, Some(CONTEXT), replies);
+        assert!(!added);
+        assert_eq!(sent(&seen), FOLD);
+        let body = last_body(&seen);
+        assert!(!body.contains("made-up error"));
+        let board = loads(&body).unwrap();
+        assert_eq!(board["jobs"][0], merged_job());
+        let job = &board["jobs"][1];
+        assert_eq!(
+            job["refs"],
+            json!([{"id": "198-sample-export", "kind": "follow-up-of"},
+                   {"id": "201-sample-filter", "kind": "follow-up-of"}])
+        );
+        assert_eq!(job["idea"], "Finish the first rollout\n\nAlso finish the rollout of 201-sample-filter on Host B. Run each rollout step on Host B once for every job named here. Then set the Host B row under Rollout in the decision.md of 201-sample-filter to done and push that job.");
+        assert_eq!(job["needs_host"], "host-b");
+        assert_ne!(job["updated"], "2026-11-01T00:00:00Z");
+        assert_eq!(board["updated"], job["updated"]);
+        assert_eq!(job["stage"], "idea");
+        assert_eq!(job["backlog"], open_job()["backlog"]);
+    }
+
+    #[test]
+    fn rollout_fold_needs_the_same_project() {
+        let other = with(open_job(), "project", json!("beta"));
+        does_not_fold("project", &[merged_job(), other.clone()], None);
+        folds("project-next", &[merged_job(), other, open_job()], None);
+    }
+
+    #[test]
+    fn rollout_fold_needs_the_same_host() {
+        let line = |host: &str| {
+            with(
+                open_job(),
+                "backlog",
+                json!({"line": LINE_198.replace("Host B", host), "decision": "approved"}),
+            )
+        };
+        let on = |job: Value, id: Value| with(job, "needs_host", id);
+        let context = Some(CONTEXT);
+        does_not_fold(
+            "other-id",
+            &[merged_job(), on(open_job(), json!("host-c"))],
+            context,
+        );
+        folds("same-id", &[merged_job(), line("the desk PC")], context);
+        folds(
+            "words",
+            &[merged_job(), on(line("host b"), Value::Null)],
+            context,
+        );
+        folds("words-no-context", &[merged_job(), line("HOST B")], None);
+        does_not_fold("other-words", &[merged_job(), line("Host C")], None);
+    }
+
+    #[test]
+    fn rollout_fold_needs_an_open_approved_job() {
+        for stage in ["idea", "spec", "needs-human"] {
+            folds(
+                stage,
+                &[merged_job(), with(open_job(), "stage", json!(stage))],
+                None,
+            );
+        }
+        for (name, field, value) in [
+            (
+                "claimed",
+                "claim",
+                json!({"device": "host-b", "session": "s"}),
+            ),
+            ("closing", "close", json!({"at": "2026-11-01T00:00:00Z"})),
+            (
+                "batched",
+                "refs",
+                json!([{"id": "204-sample-lead", "kind": "batched-into"}]),
+            ),
+            ("build", "stage", json!("build")),
+            (
+                "rework",
+                "backlog",
+                json!({"line": LINE_198, "decision": "rework"}),
+            ),
+            (
+                "not-a-rollout",
+                "backlog",
+                json!({"line": "- [ ] sample: Add a sample report", "decision": "approved"}),
+            ),
+        ] {
+            does_not_fold(name, &[merged_job(), with(open_job(), field, value)], None);
+        }
+    }
+
+    #[test]
+    fn rollout_fold_needs_a_merged_job() {
+        does_not_fold("absent", &[open_job()], None);
+        for (name, field, value) in [
+            ("at-review", "stage", "review"),
+            ("merged-beta", "project", "beta"),
+        ] {
+            let job = with(merged_job(), field, json!(value));
+            does_not_fold(name, &[job, open_job()], None);
+        }
+    }
+
+    #[test]
+    fn rollout_fold_twice_writes_once() {
+        let mut replies = opening(None);
+        replies.extend([board(&[merged_job(), open_job()]), reply(200, "")]);
+        let (_, seen) = add("once", ITEM_201, None, replies);
+        let folded = loads(&last_body(&seen)).unwrap()["jobs"][1].clone();
+        let claimed = with(folded.clone(), "claim", json!({"device": "host-b"}));
+        for (name, job) in [("twice", folded), ("twice-claimed", claimed)] {
+            let mut replies = opening(None);
+            // A second open rollout job must not take the ref either.
+            replies.push(board(&[merged_job(), open_job(), job]));
+            let (added, seen) = add(name, ITEM_201, None, replies);
+            assert!(!added, "{name}");
+            assert_eq!(
+                sent(&seen),
+                ["GET /projects.json", "GET /api/backlog", "GET /api/board"],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rollout_fold_rereads_after_a_conflict() {
+        let claimed = with(open_job(), "claim", json!({"device": "host-b"}));
+        let mut replies = opening(None);
+        replies.extend([
+            board(&[merged_job(), open_job()]),
+            reply(412, ""),
+            board(&[merged_job(), claimed]),
+        ]);
+        replies.extend(appended());
+        let (added, seen) = add("conflict", ITEM_201, None, replies);
+        assert!(added);
+        assert_eq!(
+            sent(&seen)[2..],
+            [
+                "GET /api/board",
+                "PUT /api/board",
+                "GET /api/board",
+                "GET /api/backlog",
+                "PUT /api/backlog",
+                "POST /api/backlog/triage"
+            ]
+        );
+    }
+
+    #[test]
+    fn rollout_fold_leaves_other_items_alone() {
+        for (name, item) in [
+            ("report", "sample: Add a sample report"),
+            (
+                "no-host",
+                "sample: Finish the rollout (follow-up-of 201-sample-filter)",
+            ),
+        ] {
+            let mut replies = vec![reply(200, r#"[{"slug": "sample"}]"#)];
+            replies.extend(appended());
+            let (added, seen) = add(name, item, None, replies);
+            assert!(added, "{name}");
+            assert_eq!(
+                sent(&seen),
+                [
+                    "GET /projects.json",
+                    "GET /api/backlog",
+                    "PUT /api/backlog",
+                    "POST /api/backlog/triage"
+                ],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rollout_fold_keeps_a_listed_line() {
+        let mut replies = vec![reply(200, r#"[{"slug": "sample"}]"#)];
+        let listed = format!("# Backlog\n- [ ] {ITEM_201}\n");
+        replies.extend([reply(200, listed.clone()), reply(200, listed)]);
+        let (added, seen) = add("listed", ITEM_201, None, replies);
+        assert!(!added);
+        assert_eq!(
+            sent(&seen),
+            ["GET /projects.json", "GET /api/backlog", "GET /api/backlog"]
+        );
     }
 }
