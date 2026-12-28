@@ -4630,7 +4630,7 @@ fn prioritized(j: &Value) -> bool {
 }
 
 /// The job's not_before stamp while it is still in the future, else None.
-fn waiting_until(j: &Value) -> Option<String> {
+pub(crate) fn waiting_until(j: &Value) -> Option<String> {
     let t = j.get("not_before")?.as_str()?;
     (NOT_BEFORE.is_full(t) && t > now().as_str()).then(|| t.to_string())
 }

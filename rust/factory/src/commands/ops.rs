@@ -8,6 +8,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
+use crate::commands::pipeline::waiting_until;
+use crate::commands::sync::{sync_problems, sync_state};
 use crate::commands::{checks, claims, worktree};
 use crate::shared::board::{branch_owner, branch_patterns, dump_board, load_board, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
@@ -16,6 +18,7 @@ use crate::shared::exit::{exit, fail, Res, CONFLICT};
 use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::cas;
+use crate::shared::needs_host::needs_host;
 use crate::shared::paseo::{paseo_session, paseo_workspace};
 use crate::shared::proc::{
     capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
@@ -738,7 +741,18 @@ fn keep_reason(lines: &[String]) -> Option<String> {
     }
 }
 
-/// Why an orchestrator workspace wks stays, or None once every job its agents ran is merged or closed.
+/// True for an unclaimed open job that waits for a time or a host and needs nothing from a person.
+fn parked(j: &Value) -> bool {
+    j.get("stage")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !TERMINAL.contains(&s) && s != "needs-human")
+        && !truthy(j.get("needs"))
+        && !truthy(j.get("claim"))
+        && (waiting_until(j).is_some() || needs_host(j).is_some())
+}
+
+/// Why an orchestrator workspace wks stays, or None once every job its agents ran is merged, closed
+/// or parked.
 fn orchestrator_reason(
     jobs: &[Value],
     job_id: &str,
@@ -785,6 +799,7 @@ fn orchestrator_reason(
             !j.get("stage")
                 .and_then(Value::as_str)
                 .is_some_and(|s| TERMINAL.contains(&s))
+                && !parked(j)
         })
         .map(|j| py_str(&j["id"]))
         .collect();
@@ -850,13 +865,19 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         ));
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    archive_run(&home, &slug, &job_id, check, &|line| println!("{line}"))
+}
+
+/// Archive this session's workspace for a merged, closed or parked job, or with `check` only report
+/// what would happen. `say` prints each JSON line.
+fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(&str)) -> Res<()> {
     let session = paseo_session();
     let paseo = paseo_bin();
     if let Some(reason) = early_reason(session.is_some(), paseo.as_deref().map(Path::new)) {
-        println!(
-            "{}",
-            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-        );
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
         return Ok(());
     }
     let (Some(session), Some(bin)) = (session, paseo) else {
@@ -867,11 +888,11 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
     };
     let agent = py_str(&session["agent"]);
     let server = py_str(&session["server"]);
-    let board = read_board(&home)?;
+    let board = read_board(home)?;
     let jobs = board_jobs(&board)?;
     let found = jobs
         .iter()
-        .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id.as_str()));
+        .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id));
     let Some(found) = found else {
         return Err(fail(
             format!("no job {job_id} on the board. Nothing was written."),
@@ -879,14 +900,30 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         ));
     };
     let stage = found.get("stage");
-    if !stage
-        .and_then(Value::as_str)
-        .is_some_and(|s| s == "merged" || s == "closed")
+    let waiting = parked(found);
+    if !waiting
+        && !stage
+            .and_then(Value::as_str)
+            .is_some_and(|s| s == "merged" || s == "closed")
     {
         return Err(fail(
-            format!("{job_id} is at {}, not merged or closed", py_str(stage)),
+            format!(
+                "{job_id} is at {}, not merged, closed or parked",
+                py_str(stage)
+            ),
             2,
         ));
+    }
+    if waiting {
+        let (folder, manifest, remote) = sync_state(home, slug, job_id)?;
+        if let Some(problem) = sync_problems(&folder, &manifest, &remote)?.first() {
+            let reason = format!("job files not pushed: {problem}");
+            say(&dumps(
+                &json!({"archived": null, "reason": reason}),
+                DEFAULT,
+            ));
+            return Ok(());
+        }
     }
     let (code, out) = paseo_run(&["inspect", &agent, "--json"]);
     let cwd = if code == 0 {
@@ -921,10 +958,10 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
     });
     let Some(space) = space else {
         let reason = format!("no Paseo workspace at {cwd}");
-        println!(
-            "{}",
-            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-        );
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
         return Ok(());
     };
     let wks = space.get("workspaceId");
@@ -947,21 +984,21 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             "workspace {} is not this job's worktree workspace",
             py_str(wks)
         );
-        println!(
-            "{}",
-            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-        );
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
         return Ok(());
     };
-    if !ours {
+    if !ours || waiting {
         let Some(Value::Array(agents)) = crate::shared::paseo::paseo_ls(&[]) else {
             return Err(fail("paseo ls failed", 1));
         };
-        if let Some(reason) = orchestrator_reason(jobs, &job_id, wks, &server, &agent, &agents) {
-            println!(
-                "{}",
-                dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-            );
+        if let Some(reason) = orchestrator_reason(jobs, job_id, wks, &server, &agent, &agents) {
+            say(&dumps(
+                &json!({"archived": null, "reason": reason}),
+                DEFAULT,
+            ));
             return Ok(());
         }
     }
@@ -971,10 +1008,10 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         Err(cause) => Some(format!("workspace {wks} labels unknown: {cause}")),
     };
     if let Some(reason) = reason {
-        println!(
-            "{}",
-            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-        );
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
         return Ok(());
     }
     let all = workspace_leftovers(&cwd);
@@ -985,32 +1022,29 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
         let save_to = uncommitted.then(|| {
             format!(
                 "{}/",
-                home.join("backups").join(&slug).join(&job_id).display()
+                home.join("backups").join(slug).join(job_id).display()
             )
         });
-        println!(
-            "{}",
-            dumps(
-                &json!({"archived": null, "would_archive": wks, "leftovers": leftovers,
-                        "save_to": save_to, "keep": keep}),
-                DEFAULT
-            )
-        );
+        say(&dumps(
+            &json!({"archived": null, "would_archive": wks, "leftovers": leftovers,
+                    "save_to": save_to, "keep": keep}),
+            DEFAULT,
+        ));
         return Ok(());
     }
     let kept = |why: &str| {
         let reason = format!("workspace {wks} kept: {why}");
-        println!(
-            "{}",
-            dumps(&json!({"archived": null, "reason": reason}), DEFAULT)
-        );
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
     };
     if let Some(keep) = keep {
         kept(&keep);
         return Ok(());
     }
     let saved = if uncommitted {
-        match worktree::save_patch(&home, &slug, &job_id, Path::new(&cwd)) {
+        match worktree::save_patch(home, slug, job_id, Path::new(&cwd)) {
             Ok(saved) => saved,
             Err(e) => {
                 kept(&format!("leftovers not saved: {e}"));
@@ -1020,16 +1054,13 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
     } else {
         None
     };
-    println!(
-        "{}",
-        dumps(
-            &json!({"archived": wks, "leftovers": leftovers, "saved": saved}),
-            DEFAULT
-        )
-    );
+    say(&dumps(
+        &json!({"archived": wks, "leftovers": leftovers, "saved": saved}),
+        DEFAULT,
+    ));
     let _ = io::stdout().flush();
     let job = format!("{slug}/{job_id}");
-    if let Err(e) = start_archive(&home, &bin, wks, &agent, &job) {
+    if let Err(e) = start_archive(home, &bin, wks, &agent, &job) {
         return Err(fail(
             format!(
                 "could not start the workspace archive: {}",
@@ -1037,6 +1068,16 @@ pub fn archive_workspace(call: &Call) -> Res<()> {
             ),
             1,
         ));
+    }
+    // Pickup messages a linked agent only while its marker exists, and this one is going away.
+    let link = json!({"server": server, "agent": agent});
+    for j in jobs {
+        if parked(j) && j.get("paseo") == Some(&link) {
+            let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
+            if let Some(marker) = claims::paseo_claim_path(home, id, &agent) {
+                let _ = fs::remove_file(marker);
+            }
+        }
     }
     Ok(())
 }
@@ -1374,6 +1415,38 @@ mod tests {
             reason(&open, &agents).as_deref(),
             Some("workspace wks_0a1b still has open jobs: 043-other")
         );
+        open[1]["needs_host"] = json!("host-b");
+        assert_eq!(reason(&open, &agents), None);
+    }
+
+    #[test]
+    fn archive_parked_rows() {
+        let row = |patch: Value| {
+            let mut j = json!({"id": "042-dark-mode", "stage": "build", "needs_host": "host-b"});
+            for (key, value) in patch.as_object().unwrap() {
+                j[key] = value.clone();
+            }
+            j
+        };
+        for yes in [
+            json!({}),
+            json!({"needs_host": null, "not_before": "2999-01-01T00:00:00Z"}),
+            json!({"needs": null, "claim": null}),
+        ] {
+            assert!(parked(&row(yes.clone())), "{yes}");
+        }
+        for no in [
+            json!({"claim": {"device": "test", "session": "abc123"}}),
+            json!({"needs": "pick a color"}),
+            json!({"stage": "needs-human"}),
+            json!({"stage": "merged"}),
+            json!({"stage": "closed"}),
+            json!({"stage": null}),
+            json!({"needs_host": null}),
+            json!({"needs_host": null, "not_before": "2020-01-01T00:00:00Z"}),
+        ] {
+            assert!(!parked(&row(no.clone())), "{no}");
+        }
     }
 
     #[test]
