@@ -5,11 +5,15 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
 
 const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark-mode","project":"sample","stage":"merged"}]}"#;
+const HOSTS: &str =
+    r#"[{"id":"host-b","state":"active","status":{"scheduler":"cron"},"offline":true}]"#;
+const NEEDS_HOST: &str = r#"{"needs_host":"host-b"}"#;
 
 fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -40,6 +44,12 @@ struct Fixture {
 }
 
 fn setup(name: &str) -> Fixture {
+    setup_board(name, BOARD)
+}
+
+/// A fixture whose Worker starts from `board`, stores each board write, and lists the job files in
+/// `<tmp>/jobs-reply`, or none without that file.
+fn setup_board(name: &str, board: &str) -> Fixture {
     let tmp = std::env::temp_dir().join(format!("factory-archive-{name}-{}", std::process::id()));
     fs::create_dir_all(&tmp).unwrap();
     let tmp = fs::canonicalize(&tmp).unwrap();
@@ -48,6 +58,8 @@ fn setup(name: &str) -> Fixture {
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let board = Arc::new(Mutex::new(board.to_string()));
+    let jobs_reply = tmp.join("jobs-reply");
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -60,9 +72,35 @@ fn setup(name: &str) -> Fixture {
                 }
                 seen.extend_from_slice(&buf[..n]);
             }
+            let text = String::from_utf8(seen.clone()).unwrap();
+            let body = if text.starts_with("GET /api/jobs/") {
+                fs::read_to_string(&jobs_reply).unwrap_or_else(|_| "[]".into())
+            } else if text.starts_with("GET /api/hosts") {
+                HOSTS.into()
+            } else if text.starts_with("PUT /api/board") {
+                let head = text.find("\r\n\r\n").unwrap() + 4;
+                let length: usize = text[..head]
+                    .lines()
+                    .find_map(|l| {
+                        let (name, value) = l.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse().unwrap())
+                    })
+                    .unwrap();
+                let mut put = seen[head..].to_vec();
+                while put.len() < length {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0, "short board write");
+                    put.extend_from_slice(&buf[..n]);
+                }
+                *board.lock().unwrap() = String::from_utf8(put).unwrap();
+                "{}".into()
+            } else {
+                board.lock().unwrap().clone()
+            };
             let reply = format!(
-                "HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{BOARD}",
-                BOARD.len()
+                "HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
             );
             let _ = stream.write_all(reply.as_bytes());
         }
@@ -226,6 +264,7 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
             "#!/bin/sh\n[ \"$1\" = --home ] && shift 2\necho \"$*\" >> {calls}\ncase \"$1 $2\" in\n\
              \"status --json\") cat {status} ;;\n\
              \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}}}' ;;\n\
+             \"ls -g\") echo '[]' ;;\n\
              \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
              \"workspace archive\") {archive} ;;\n\
              \"archive \"*) exit {agent_code} ;;\n\
@@ -246,22 +285,91 @@ fn wait_for(calls: &Path, needle: &str) {
     panic!("no {needle:?} in {calls:?}");
 }
 
-fn archive_workspace(f: &Fixture) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_factory"))
-        .arg("--home")
+/// `factory --home <home>` in the Paseo session of `agent`.
+fn factory(f: &Fixture, agent: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
+    cmd.arg("--home")
         .arg(&f.home)
-        .args(["archive-workspace", "sample/042-dark-mode"])
         .env("PATH", &f.path)
         .env("PASEO_HOME", &f.paseo_home)
-        .env("PASEO_AGENT_ID", "agent-1")
+        .env("PASEO_AGENT_ID", agent)
         .env("GIT_CONFIG_GLOBAL", &f.global)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("FACTORY_SESSION")
         .env_remove("FACTORY_ACCESS_CLIENT_ID")
         .env_remove("FACTORY_ACCESS_CLIENT_SECRET")
-        .stdin(std::process::Stdio::null())
+        .stdin(std::process::Stdio::null());
+    cmd
+}
+
+fn archive_workspace(f: &Fixture) -> std::process::Output {
+    factory(f, "agent-1")
+        .args(["archive-workspace", "sample/042-dark-mode"])
         .output()
         .unwrap()
+}
+
+/// Write `patch` to job 042-dark-mode with `factory board` from `agent`, and echo what it printed.
+fn board_park(f: &Fixture, agent: &str, patch: &str) -> (Value, String) {
+    let mut child = factory(f, agent)
+        .arg("board")
+        .arg(&f.home)
+        .arg("042-dark-mode")
+        .env("FACTORY_SESSION", "abc123")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(patch.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    println!("board {patch}\nstdout:\n{stdout}stderr:\n{stderr}");
+    assert!(out.status.success(), "{stderr}");
+    let row: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(row["id"], "042-dark-mode");
+    for (key, value) in serde_json::from_str::<Value>(patch)
+        .unwrap()
+        .as_object()
+        .unwrap()
+    {
+        assert_eq!(&row[key], value, "{row}");
+    }
+    (row, stderr)
+}
+
+/// The JSON `board` printed on stderr for the archive.
+fn park_line(stderr: &str) -> Value {
+    let line = stderr
+        .strip_prefix("archive-workspace: ")
+        .unwrap_or_else(|| panic!("no archive-workspace line in {stderr:?}"));
+    serde_json::from_str(line).unwrap()
+}
+
+/// A board whose 042-dark-mode row is at build, linked to agent-1 and unclaimed, plus `more` rows.
+fn build_board(more: &[Value]) -> Value {
+    let row = json!({"id": "042-dark-mode", "project": "sample", "stage": "build",
+        "updated": "2026-11-01T00:00:00Z", "paseo": {"server": "srv_1", "agent": "agent-1"}});
+    let jobs: Vec<Value> = std::iter::once(row).chain(more.iter().cloned()).collect();
+    json!({"updated": "2026-11-01T00:00:00Z", "jobs": jobs})
+}
+
+/// `build_board` with 042-dark-mode claimed by the session `board_park` runs as.
+fn claimed_board(more: &[Value]) -> String {
+    let mut board = build_board(more);
+    board["jobs"][0]["claim"] = json!({"device": "test", "session": "abc123",
+        "at": "2026-11-01T00:00:00Z", "seen": "2026-11-01T00:00:00Z"});
+    board.to_string()
+}
+
+fn claim_marker(f: &Fixture) -> PathBuf {
+    f.home.join("paseo-claims/042-dark-mode/agent-1")
 }
 
 fn archive_finish(f: &Fixture, job: &str) -> std::process::Output {
@@ -492,5 +600,158 @@ fn archive_finish_refuses_bad_job() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.starts_with("usage: archive-finish"), "{err}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn board_park_archives_workspace() {
+    for (name, patch) in [
+        ("park-host", NEEDS_HOST),
+        ("park-time", r#"{"not_before":"2999-01-01T00:00:00Z"}"#),
+    ] {
+        let f = setup_board(name, &claimed_board(&[]));
+        let kept = f.home.join("worktrees/sample/042-dark-mode/keep.txt");
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::write(&kept, "keep\n").unwrap();
+        fs::create_dir_all(claim_marker(&f).parent().unwrap()).unwrap();
+        fs::write(claim_marker(&f), "").unwrap();
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        let (row, stderr) = board_park(&f, "agent-1", patch);
+        assert_eq!(row.get("claim"), None, "{row}");
+        let line = park_line(&stderr);
+        assert_eq!(line["archived"], "wks_0a1b", "{line}");
+        assert!(!claim_marker(&f).exists());
+        wait_for(&calls, "workspace archive wks_0a1b");
+        assert!(kept.exists());
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn board_park_keeps_unpushed() {
+    let f = setup_board("park-unpushed", &claimed_board(&[]));
+    let folder = f.home.join("jobs/sample/042-dark-mode");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("scratchpad.md"), "notes\n").unwrap();
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    let line = park_line(&stderr);
+    assert_eq!(line["archived"], Value::Null, "{line}");
+    assert_eq!(
+        line["reason"],
+        "job files not pushed: scratchpad.md is local-only; the sync manifest has no entry for it"
+    );
+    assert!(claim_marker(&f).exists());
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn board_park_keeps_other_work() {
+    let other = json!({"id": "043-other", "project": "sample", "stage": "build",
+        "paseo": {"server": "srv_1", "agent": "agent-1"}});
+    let f = setup_board("park-open-job", &claimed_board(&[other]));
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    let line = park_line(&stderr);
+    assert_eq!(line["archived"], Value::Null, "{line}");
+    assert_eq!(
+        line["reason"],
+        "workspace wks_0a1b still has open jobs: 043-other"
+    );
+    fs::remove_dir_all(&f.tmp).unwrap();
+
+    let f = setup_board("park-running", &claimed_board(&[]));
+    fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
+    let paseo = f.bin.join("paseo");
+    let script = fs::read_to_string(&paseo).unwrap();
+    let agents = json!([{"id": "agent-2", "status": "running", "workspaceId": "wks_0a1b"}]);
+    fs::write(&paseo, script.replace("'[]'", &format!("'{agents}'"))).unwrap();
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    let line = park_line(&stderr);
+    assert_eq!(line["archived"], Value::Null, "{line}");
+    assert_eq!(
+        line["reason"],
+        "workspace wks_0a1b has another running agent agent-2"
+    );
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn board_park_only_own_job() {
+    for (name, agent, patch) in [
+        ("park-agent-2", "agent-2", NEEDS_HOST),
+        (
+            "park-past",
+            "agent-1",
+            r#"{"not_before":"2020-01-01T00:00:00Z"}"#,
+        ),
+        ("park-note", "agent-1", r#"{"note":"still building"}"#),
+        (
+            "park-needs",
+            "agent-1",
+            r#"{"needs_host":"host-b","needs":"pick a color"}"#,
+        ),
+        (
+            "park-human",
+            "agent-1",
+            r#"{"needs_host":"host-b","stage":"needs-human"}"#,
+        ),
+    ] {
+        let f = setup_board(name, &build_board(&[]).to_string());
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        let (_, stderr) = board_park(&f, agent, patch);
+        assert!(!stderr.contains("archive-workspace: "), "{stderr}");
+        let seen = fs::read_to_string(&calls).unwrap_or_default();
+        assert!(!seen.contains("workspace archive"), "{seen}");
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn board_park_survives_archive_error() {
+    let f = setup_board("park-inspect-fails", &claimed_board(&[]));
+    fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
+    fs::write(f.bin.join("paseo"), "#!/bin/sh\nexit 1\n").unwrap();
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    assert_eq!(stderr, "archive-workspace: paseo inspect failed: exit 1\n");
+    fs::remove_dir_all(&f.tmp).unwrap();
+
+    let f = setup_board("park-listing-fails", &claimed_board(&[]));
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    fs::write(f.tmp.join("jobs-reply"), "not json").unwrap();
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    assert!(stderr.starts_with("archive-workspace: "), "{stderr}");
+    assert!(!stderr.contains("\"archived\""), "{stderr}");
+    assert!(!calls.exists());
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_workspace_parked_check() {
+    let check = |f: &Fixture| {
+        factory(f, "agent-1")
+            .args(["archive-workspace", "sample/042-dark-mode", "--check"])
+            .output()
+            .unwrap()
+    };
+    let mut board = build_board(&[]);
+    let f = setup_board("open-check", &board.to_string());
+    let out = check(&f);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("not merged, closed or parked"), "{err}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+
+    board["jobs"][0]["needs_host"] = json!("host-b");
+    let f = setup_board("parked-check", &board.to_string());
+    fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
+    let line = result_line(&check(&f));
+    assert_eq!(line["would_archive"], "wks_0a1b", "{line}");
+    assert_eq!(line["archived"], Value::Null, "{line}");
     fs::remove_dir_all(&f.tmp).unwrap();
 }
