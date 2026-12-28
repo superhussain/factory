@@ -190,7 +190,8 @@ usage:
                                             what was removed and left as JSON
   factory archive-workspace <project-slug>/<job-id> [--check]
                                             archive this session's Paseo worktree workspace and agent once
-                                            the job is merged or closed; first save uncommitted leftovers
+                                            the job is merged, closed or parked; board runs it when this
+                                            session parks its own job; first save uncommitted leftovers
                                             as a patch under <home>/backups/<slug>/<id>/, and keep the
                                             workspace on unpushed commits, a failed git call or a failed
                                             save; print leftovers as JSON
