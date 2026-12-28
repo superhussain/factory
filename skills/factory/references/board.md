@@ -123,6 +123,7 @@ batch. `{"needs_host": null}` clears it. `factory board` refuses an id that is n
 with a pickup heartbeat. Setting it on an open job releases the writer's own claim. A host shows as
 offline up to 30 minutes after its last report. A session that launches and still cannot reach the
 host sets `needs_host` again with a `not_before` 30 minutes ahead, then ends.
+When the job's own Paseo session sets either field, `board` also archives that session's workspace, as [integrations.md](integrations.md) describes.
 `steer` holds up to 10 steering notes a person added on the dashboard while the job is at
 `spec`, `build` or `review`, oldest first. Only a signed-in person appends one, one per write, and the
 Worker refuses any edit, a device write, a write that drops stored notes,
