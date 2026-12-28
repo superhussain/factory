@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::cli::Call;
 use crate::commands::checks::close_stacked_prs;
 use crate::commands::intake::{spec_approval_record, CHAT_APPROVED_NOTE, COMMAND_APPROVED_NOTE};
+use crate::commands::ops;
 use crate::commands::sync::{conflict_exit, pull_job, push_target, sync_problems, sync_state};
 use crate::commands::tracer::{tracer_after_board, SPEC_APPROVED_NOTES};
 use crate::shared::board::{
@@ -804,7 +805,10 @@ pub fn board(call: &Call) -> Res<()> {
     let Value::Object(patch) = patch else {
         return Err(fail("stdin must be a JSON object", 2));
     };
-    board_write(
+    let parks = ["not_before", "needs_host"]
+        .iter()
+        .any(|k| patch.get(*k).is_some_and(Value::is_string));
+    let job = board_write(
         Path::new(&call.args[0]),
         &call.args[1],
         patch,
@@ -814,6 +818,9 @@ pub fn board(call: &Call) -> Res<()> {
             rewrite_round: None,
         },
     )?;
+    if parks {
+        ops::archive_parked(&job);
+    }
     Ok(())
 }
 

@@ -1082,6 +1082,23 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
     Ok(())
 }
 
+/// Archive this session's workspace after it parked its own `job`. Prints to stderr and never fails,
+/// so the board write that parked the job keeps its own output and exit code.
+pub(crate) fn archive_parked(job: &Value) {
+    if !parked(job) || paseo_session().is_none_or(|p| p != job["paseo"]) {
+        return;
+    }
+    let target = format!("{}/{}", py_str(&job["project"]), py_str(&job["id"]));
+    let done = r2_target(&target, true).and_then(|(home, slug, job_id)| {
+        archive_run(&home, &slug, &job_id, false, &|line| {
+            eprintln!("archive-workspace: {line}")
+        })
+    });
+    if let Err(e) = done {
+        eprintln!("archive-workspace: {}", e.stderr.trim_end());
+    }
+}
+
 const USAGE_ARCHIVE_FINISH: &str =
     "usage: archive-finish <paseo-bin> <workspace-id> <agent-id> <project-slug>/<job-id>";
 

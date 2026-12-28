@@ -709,6 +709,13 @@ fn board_park_only_own_job() {
         assert!(!seen.contains("workspace archive"), "{seen}");
         fs::remove_dir_all(&f.tmp).unwrap();
     }
+
+    let mut board = build_board(&[]);
+    board["jobs"][0].as_object_mut().unwrap().remove("paseo");
+    let f = setup_board("park-terminal", &board.to_string());
+    let (_, stderr) = board_park(&f, "", NEEDS_HOST);
+    assert_eq!(stderr, "", "a terminal parks an unlinked job");
+    fs::remove_dir_all(&f.tmp).unwrap();
 }
 
 #[test]
