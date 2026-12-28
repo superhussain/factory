@@ -65,6 +65,10 @@ pub(crate) static BACKLOG_SUFFIX: Pattern = Pattern::new(
     r" \((rework-of|follow-up-of|sub-job-of|depends-on) (\w[\w.-]*)\)$",
     Flags::ASCII,
 );
+static ROLLOUT_ITEM: Pattern = Pattern::new(
+    r"Finish the rollout of (\w[\w.-]*) on (\S.*?) \(follow-up-of (\w[\w.-]*)\)",
+    Flags::ASCII,
+);
 const BACKLOG_UNANSWERED: &str =
     "answer every question to approve or deny; pass --answers with one line per question";
 const BACKLOG_LIST_USAGE: &str = "usage: backlog list [--project <slug>] [--json]";
@@ -1167,6 +1171,25 @@ fn checked_word<'a>(line: &'a str, item: &str) -> Option<&'a str> {
     (!id.is_empty() && !id.chars().any(is_space)).then_some(id)
 }
 
+/// The job id on item's checked backlog line, or "" when its line is still open. None when text has neither.
+fn already_added(text: &str, item: &str) -> Option<String> {
+    let open = format!("- [ ] {item}");
+    let lines: Vec<&str> = text.split('\n').map(rstrip).collect();
+    if lines.contains(&open.as_str()) {
+        return Some(String::new());
+    }
+    lines
+        .iter()
+        .find_map(|l| checked_word(l, item))
+        .map(String::from)
+}
+
+/// The merged job's id and the host words in a feature that finishes a rollout.
+fn rollout_item(feature: &str) -> Option<(String, String)> {
+    let m = ROLLOUT_ITEM.fullmatch(rstrip(feature))?;
+    (m[1] == m[3]).then(|| (m[1].to_string(), m[2].to_string()))
+}
+
 fn known_projects(projects: &BTreeSet<String>) -> String {
     if projects.is_empty() {
         "none".into()
@@ -1215,12 +1238,8 @@ pub(crate) fn backlog_add(home: &Path, item: &str, context: Option<&str>) -> Res
     check_needs_host(home, host.as_ref())?;
     let added = cas(home, "/api/backlog", |text| {
         let text = text.unwrap_or(BACKLOG_TEMPLATE);
-        let lines: Vec<&str> = text.split('\n').map(rstrip).collect();
-        if lines.contains(&line.as_str()) {
-            return Ok((None, Err(String::new())));
-        }
-        if let Some(id) = lines.iter().find_map(|l| checked_word(l, item)) {
-            return Ok((None, Err(id.to_string())));
+        if let Some(id) = already_added(text, item) {
+            return Ok((None, Err(id)));
         }
         let mut text = text.to_string();
         if !text.is_empty() && !text.ends_with('\n') {
@@ -9027,5 +9046,25 @@ mod backlog_triage_pass_test {
         assert_eq!(notes[0], "Lesson 5");
         assert_eq!(notes[19], "Lesson 24");
         assert_eq!(explore_history("sample", &[], None)["notes"], json!([]));
+    }
+}
+
+#[cfg(test)]
+mod rollout_fold_test {
+    use super::*;
+
+    #[test]
+    fn rollout_fold_parses_the_line() {
+        assert_eq!(
+            rollout_item("Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)"),
+            Some(("201-sample-filter".into(), "Host B".into()))
+        );
+        for other in [
+            "Finish the rollout of 201-sample-filter on Host B (follow-up-of 198-sample-export)",
+            "Finish the rollout of 201-sample-filter (follow-up-of 201-sample-filter)",
+            "Finish the rollout (follow-up-of 198-sample-export)",
+        ] {
+            assert_eq!(rollout_item(other), None, "{other}");
+        }
     }
 }
