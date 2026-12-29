@@ -2694,19 +2694,32 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
     }
 }
 
+const BASE_READ_ARGS: [&str; 2] = ["-c", "core.useReplaceRefs=false"];
+const BASE_READ_ENV: [(&str, &str); 2] = [
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+    (
+        "GIT_GRAFT_FILE",
+        if cfg!(windows) { "nul" } else { "/dev/null" },
+    ),
+];
+
 /// Run git in wt with replace refs and grafts off, so the worktree cannot swap the base's objects.
 pub(crate) fn base_read(wt: &Path, args: &[&str]) -> Option<crate::shared::proc::Out> {
-    let graft = if cfg!(windows) { "nul" } else { "/dev/null" };
-    let argv: Vec<&str> = ["-c", "core.useReplaceRefs=false"]
-        .into_iter()
-        .chain(args.iter().copied())
-        .collect();
-    git_run(
-        wt,
-        &argv,
-        &[("GIT_NO_REPLACE_OBJECTS", "1"), ("GIT_GRAFT_FILE", graft)],
-        None,
-    )
+    git_run(wt, &[&BASE_READ_ARGS, args].concat(), &BASE_READ_ENV, None)
+}
+
+/// `base_read`'s stdout with every byte as git printed it, or None when git fails.
+pub(crate) fn base_read_bytes(wt: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(wt)
+        .args(BASE_READ_ARGS)
+        .args(args)
+        .envs(BASE_READ_ENV)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
 }
 
 fn nul_paths(out: &str) -> Vec<String> {
@@ -7092,6 +7105,46 @@ mod tests {
             fs::write(last, &text).unwrap();
             f.commit(&["docs/b.md"]);
             assert!(f.part_lines().is_empty());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_skip_bytes_that_mislead() {
+            for (name, bytes) in [
+                ("plan-lone-cr", &b"// tidy up\r planted();\n"[..]),
+                ("plan-not-utf8", &b"caf\xe9\n"[..]),
+            ] {
+                let f = Fix::new(name);
+                f.worktree(&["docs/a.md"]);
+                fs::write(f.wt.join("docs/a.js"), bytes).unwrap();
+                f.git(&["add", "-A"]);
+                f.git(&["commit", "-q", "-m", "bytes"]);
+                f.skipped("1");
+                assert!(f.part_lines().is_empty(), "{name}");
+                assert!(!f.part_folder().exists(), "{name}");
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_keep_crlf() {
+            let f = Fix::new("plan-crlf-diff-parts");
+            f.worktree(&["docs/a.md"]);
+            fs::write(f.wt.join("docs/crlf.md"), "a sample line\r\n").unwrap();
+            f.git(&["add", "-A"]);
+            f.git(&["commit", "-q", "-m", "crlf"]);
+            f.skipped("1");
+            assert_eq!(f.part_lines().len(), 3);
+            let part = fs::read(f.part_folder().join("part-01-of-01.diff")).unwrap();
+            let raw = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&f.wt)
+                .args(["diff", "origin/main", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout;
+            assert!(raw.ends_with(b"+a sample line\r\n"));
+            assert!(part == raw, "the part is not git's own bytes");
         }
 
         #[cfg(unix)]

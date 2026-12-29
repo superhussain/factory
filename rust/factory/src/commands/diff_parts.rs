@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::commands::pipeline::base_read;
+use crate::commands::pipeline::{base_read, base_read_bytes};
 use crate::shared::fs::{is_link, mkdir_private, write_atomic};
 use crate::shared::py::strip;
 
@@ -18,7 +18,9 @@ struct RoundDiff {
     parts: Vec<String>,
 }
 
-/// The worktree's diff from where it left origin/<base> to HEAD, or None on any git failure.
+/// The worktree's diff from where it left origin/<base> to HEAD, or None on any git failure. Also None
+/// when the diff is not UTF-8 or holds a lone carriage return, which can make an added line look like
+/// unchanged code.
 fn round_diff(wt: &Path, base: &str) -> Option<RoundDiff> {
     let read = |args: &[&str]| {
         base_read(wt, args)
@@ -29,14 +31,21 @@ fn round_diff(wt: &Path, base: &str) -> Option<RoundDiff> {
     let mb = strip(&mb);
     let head = read(&["rev-parse", "HEAD"])?;
     let head = strip(&head).get(..12)?;
-    let diff = read(&[
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        mb,
-        "HEAD",
-    ])?;
+    let diff = base_read_bytes(
+        wt,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            mb,
+            "HEAD",
+        ],
+    )?;
+    let diff = String::from_utf8(diff).ok()?;
+    if diff.replace("\r\n", "").contains('\r') {
+        return None;
+    }
     Some(RoundDiff {
         folder: format!("diff-{}-{head}", mb.get(..12)?),
         head: head.to_string(),
