@@ -82,6 +82,10 @@ auto-merge armed reads `wait`, so a mismatch there is not caught. `pr-merge` and
 start, so a `base` change during a watch is not caught. Clearing `base` and merging
 without a new review round is not caught by any of them.
 
+This repo's `cli` check is `tools/rust-check.mjs`. It runs only the `host` build when the same files
+already passed on this host in the last 7 days. Any process of the same user can write that record, so it
+saves time and proves nothing. CI runs every test on the PR without it.
+
 Every base read names `refs/remotes/origin/<base>` in full, so a tag or branch
 called `origin/<base>` cannot stand in for it. Those reads run git with
 `-c core.useReplaceRefs=false`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_GRAFT_FILE`
