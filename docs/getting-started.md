@@ -59,7 +59,7 @@ The slug comes from the checkout's `origin` remote, so `example-org/example-app`
 | Verify | Commands that must pass before handoff, and the formatting fixers |
 | Spec | How specs name affected areas, and project risks to call out |
 | UI | Paths that count as UI, styling, and how to capture screenshots |
-| Security | What the security reviewer checks beyond the general list, and an optional threat model |
+| Security | What the security reviewer checks beyond the general list, and an optional threat model ([rules](trust.md#threat-model)) |
 | UX | Surfaces and states to judge, and the copy tone |
 | Code | Conventions the code reviewer enforces |
 | Escalate | Extra triggers that hold a PR for a human |
