@@ -92,6 +92,8 @@ feature.
    `"$RUNTIME" review-plan "$SLUG/<id>" <N>` and run
    `"$RUNTIME" verdict "$SLUG/<id>" <N> <r> SKIPPED` for each reviewer `<r>` in its
    `skipped` list.
+   review-plan also writes the round's diff to `part-NN-of-NN.diff` files in the job's
+   prompts folder, and `prompt` lists them for the reviewers and the approver.
    Then for each reviewer `<r>` in its `run` list whose round N-1 review starts
    `VERDICT: PASS`, run `"$RUNTIME" carry "$SLUG/<id>" <N> <r>`. On exit 0, do not
    spawn it. On a non-zero exit, spawn it.
