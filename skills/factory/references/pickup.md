@@ -85,10 +85,14 @@ Each run, in order:
 - Skips ideas that are gated, held by a live claim, waiting on a human, or whose
   `not_before` is still in the future (`skip <id> <project>: not before <time>`), or whose `needs_host` is offline
   (`skip <id> <project>: needs host <host>, which is offline`), or
+  that finish a rollout and have no `needs_host`
+  (`skip <id> <project>: rollout job names no host, set {"needs_host": "<host-id>"} on the board`), or
   that depend on a job still open on the board (`skip <id> <project>: waits on <dep-id>`),
   except a `pr-open` job with `draft` true, and
   projects whose effective pipeline has pickup off, does not list this host, or
   cannot be read. Each skip reason is printed once and the run goes on.
+- Prints the `rollout job names no host` skip on every run, not only with `--dry-run`. Set the field with
+  `echo '{"needs_host":"<host-id>"}' | "$RUNTIME" board <project> <id>`, and the next run can launch the job.
 - Holds back batchable ideas: an idea with a `follow-up-of` ref, or one backlog
   triage queued (`backlog.by` is `triage`). An idea a person added or approved
   from the dashboard (it has `capture_id`) or prioritized is never held. A
