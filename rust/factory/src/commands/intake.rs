@@ -9381,6 +9381,18 @@ mod rollout_fold_test {
         let room = IDEA_LIMIT - utf16_len(added);
         folds("at-limit", &[merged_job(), idea(room)], None);
         does_not_fold("over-limit", &[merged_job(), idea(room + 1)], None);
+        // A full job listed first must not hide a later one with room.
+        let full = with(idea(room + 1), "id", json!("199-sample-full"));
+        let mut replies = opening(None);
+        replies.extend([
+            board(&[merged_job(), full.clone(), open_job()]),
+            reply(200, ""),
+        ]);
+        let (added, seen) = add("full-first", ITEM_201, None, replies);
+        assert!(!added);
+        let jobs = loads(&last_body(&seen)).unwrap()["jobs"].clone();
+        assert_eq!(jobs[1], full);
+        assert_eq!(jobs[2]["refs"][1]["id"], "201-sample-filter");
     }
 
     #[test]
