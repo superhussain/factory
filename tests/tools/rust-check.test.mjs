@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { STEPS, main } from "../../tools/rust-check.mjs";
 
 const ALL = STEPS.map((s) => s.name);
@@ -101,6 +102,28 @@ test("a changed file, an untracked file and another toolchain each run every ste
   assert.deepEqual(check(t, at).ran, ALL);
 });
 
+test("a same-size edit in the second of its git add runs every step", async (t) => {
+  const at = repo(t);
+  check(t, at);
+  // Git also compares ctime, which a test cannot set, so all three writes share one real second.
+  await sleep(1020 - (Date.now() % 1000));
+  write(at.root, "rust/factory/src/main.rs", "one\n");
+  git(at.root, "add", "-A");
+  write(at.root, "rust/factory/src/main.rs", "two\n");
+  await sleep(1100);
+  assert.deepEqual(check(t, at).ran, ALL);
+});
+
+test("a check leaves no untracked file content in the git store", (t) => {
+  const at = repo(t);
+  write(at.root, "note.txt", "sample note\n");
+  check(t, at);
+  const run = (...args) => spawnSync("git", args, { cwd: at.root, encoding: "utf8" });
+  const blob = run("hash-object", "note.txt").stdout.trim();
+  assert.match(blob, /^[0-9a-f]{40}$/);
+  assert.notEqual(run("cat-file", "-e", blob).status, 0);
+});
+
 test("a failed step stops the run, keeps its exit code and records nothing", (t) => {
   const at = repo(t);
   assert.deepEqual(check(t, at, { fail: "cargo test" }), { ran: ["cargo test"], code: 101 });
@@ -156,6 +179,22 @@ test("the cache keeps two seeds", (t) => {
   build(at.root);
   for (const toolchain of ["rustc 1", "rustc 2", "rustc 3"]) check(t, at, { toolchain });
   assert.equal(readdirSync(join(at.cache, "deps")).length, 2);
+});
+
+test("a stopped copy never counts as a seed and is deleted after a day", (t) => {
+  const at = repo(t);
+  const deps = join(at.cache, "deps");
+  build(at.root);
+  check(t, at, { toolchain: "rustc 1" });
+  const [first] = readdirSync(deps);
+  for (const name of ["tmp-1", "tmp-2"]) write(deps, `${name}/out`, "half");
+  const old = new Date(Date.now() - 2 * 86400_000);
+  utimesSync(join(deps, "tmp-1"), old, old);
+  check(t, at, { toolchain: "rustc 2" });
+  const kept = readdirSync(deps);
+  assert.equal(kept.length, 3);
+  assert.ok(kept.includes(first));
+  assert.ok(kept.includes("tmp-2"));
 });
 
 test("an unusable cache never fails the check or the seed", (t) => {

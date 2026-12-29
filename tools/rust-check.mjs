@@ -4,7 +4,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -62,17 +61,23 @@ function rustc(root) {
 const sha256 = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 // The git tree of the files on disk, tracked or not, so a commit of them keeps the same key.
-export function workingTree(root) {
+// New objects go to the temporary folder, so an untracked file never stays in the repository's store.
+function workingTree(root) {
   const dir = mkdtempSync(join(tmpdir(), "rust-check-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
   const git = (...args) => {
-    const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
     const { status, stdout, stderr } = spawnSync("git", args, { cwd: root, env, encoding: "utf8" });
     if (status !== 0) throw new Error(`git ${args[0]} failed: ${stderr}`);
     return stdout.trim();
   };
   try {
     const gitDir = resolve(root, git("rev-parse", "--git-dir"));
-    copyFileSync(join(gitDir, "index"), join(dir, "index"));
+    // Git rereads a file as new as the index, so the copy must keep the index's own time.
+    cpSync(join(gitDir, "index"), join(dir, "index"), { preserveTimestamps: true });
+    const store = git("rev-parse", "--path-format=absolute", "--git-path", "objects");
+    env.GIT_OBJECT_DIRECTORY = join(dir, "objects");
+    env.GIT_ALTERNATE_OBJECT_DIRECTORIES = store;
+    mkdirSync(env.GIT_OBJECT_DIRECTORY);
     git("add", "-A");
     return git("write-tree");
   } finally {
@@ -132,8 +137,10 @@ function saveDeps({ root, cache, toolchain }) {
   mkdirSync(deps, { recursive: true, mode: 0o700 });
   copyWhole(join(root, "rust", "target"), to, join(deps, `tmp-${process.pid}`));
   const age = (name) => statSync(join(deps, name)).mtimeMs;
-  const old = readdirSync(deps).sort((a, b) => age(b) - age(a));
-  for (const name of old.slice(SEEDS_KEPT))
+  const names = readdirSync(deps);
+  const seeds = names.filter((n) => !n.startsWith("tmp-")).sort((a, b) => age(b) - age(a));
+  const stopped = names.filter((n) => n.startsWith("tmp-") && Date.now() - age(n) > 86400_000);
+  for (const name of [...stopped, ...seeds.slice(SEEDS_KEPT)])
     rmSync(join(deps, name), { recursive: true, force: true });
 }
 
