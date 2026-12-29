@@ -177,6 +177,20 @@ pub fn daemon(call: &Call) -> Res<()> {
     }
 }
 
+/// One malloc arena for the whole daemon. glibc gives threads their own, and each kept the board
+/// copies its thread had freed.
+fn one_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_ARENA_MAX: i32 = -8;
+        // SAFETY: called before the daemon starts any thread.
+        unsafe { mallopt(M_ARENA_MAX, 1) };
+    }
+}
+
 /// The daemon for home. Returns Ok once a stop signal has closed the socket and any pickup child
 /// has ended; the lock is released as it returns.
 fn run(home: &Path) -> Res<()> {
@@ -208,6 +222,7 @@ fn run(home: &Path) -> Res<()> {
             &format!("clock pinned: FACTORY_PARITY_NOW={pinned} is set, so this daemon reads that time, not the real one"),
         );
     }
+    one_heap();
     let board = Mirror::new(&home);
     // Without the endpoint, commands read the Worker as before.
     if let Err(e) = mirror::listen(board.clone()) {
