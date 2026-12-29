@@ -68,9 +68,9 @@ sessions stalled on a Claude usage limit; see references/pickup.md.
 
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job, and `factory board` runs it when a session parks its own job.
 
-A parked job is an unclaimed open job that is not at `needs-human`, has no `needs`, and has `needs_host` or a future `not_before`. Its workspace stays while a job file is not pushed, or while another open job or running agent uses it. `board` prints the JSON on stderr after `archive-workspace: ` and keeps its own exit code. The job's worktree under the factory home stays.
+A parked job is an unclaimed open job that is not at `needs-human`, has no `needs`, and has a future `not_before` or a `needs_host` that names another host. Its workspace stays while a job file is not pushed, or while another open job or running agent uses it. `board` prints the JSON on stderr after `archive-workspace: ` and keeps its own exit code. The job's worktree under the factory home stays.
 
-It archives the session's Paseo workspace only when the job is merged, closed or parked, the
+`archive-workspace` archives the session's Paseo workspace only when the job is merged, closed or parked, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
 `factory-<id>-<n>`. A worktree workspace with any other name is an orchestrator's: it is archived once every job its workspace's agents ran is merged, closed or parked and no other agent in it is running. Any other workspace is skipped. A workspace labeled `persistent` or `poc` in Paseo (any case) is never archived, and one whose labels cannot be read from the running Paseo daemon, or whose labels value is not a list, is kept too. Factory sends no password and needs a TCP address, so a password-protected or socket-only daemon keeps every workspace. Unpushed commits or a failed git call keep the workspace. Uncommitted leftovers are first saved as a checked patch under `<home>/backups/<slug>/<id>/`, and a failed save keeps the workspace.
 The JSON lists leftovers first: `uncommitted: <porcelain line>` for each uncommitted file,
