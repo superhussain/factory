@@ -634,6 +634,14 @@ pub(crate) mod tests {
         (origin, seen)
     }
 
+    /// An `http://<host>:<port>` origin that refuses every connection. A child process that another test is
+    /// starting holds a copy of every open listener until its exec, so a freed port can still accept a
+    /// connection and then reset it. This takes new ports until one refuses.
+    pub(crate) fn refused_origin(host: &str) -> String {
+        let freed = TcpListener::bind((host, 0)).unwrap().local_addr().unwrap();
+        format!("http://{freed}")
+    }
+
     pub(crate) fn home_for(name: &str, origin: &str) -> std::path::PathBuf {
         let home = temp_dir(name);
         std::fs::write(
@@ -836,11 +844,35 @@ pub(crate) mod tests {
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
+    // Other tests bind only 127.0.0.1, so on Linux none can take a port freed on 127.0.0.2.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn refused_origin_refuses_while_children_start() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = AtomicBool::new(false);
+        let accepted = std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        std::process::Command::new("true").status().unwrap();
+                    }
+                });
+            }
+            let accepted = (0..1000)
+                .filter(|_| {
+                    let origin = refused_origin("127.0.0.2");
+                    std::net::TcpStream::connect(origin.strip_prefix("http://").unwrap()).is_ok()
+                })
+                .count();
+            stop.store(true, Ordering::Relaxed);
+            accepted
+        });
+        assert_eq!(accepted, 0);
+    }
+
     #[test]
     fn refused_connection_reads_like_urllib() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        drop(listener);
+        let origin = refused_origin("127.0.0.1");
         let home = home_for("http-refused", &origin);
         let e = api(&home, "GET", "/projects.json", None, &[200], &[]).unwrap_err();
         assert_eq!(e.code, 5);
