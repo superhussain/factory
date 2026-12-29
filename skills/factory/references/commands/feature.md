@@ -157,6 +157,8 @@ feature.
 6. Every verdict PASS or SKIPPED: set stage `approve` and spawn `factory-approver`
    with `Rounds left: <n>`, the review rounds this build cycle still allows, or 0 when the approver already
    returned CHANGES this cycle. It writes `decision.md`.
+   `prompt ... approve` first moves an earlier one to `round-N/decision.md`, for the round
+   it judged, and names it in the prompt.
    APPROVE ships the PR and merges it as Rules describes. ESCALATE ships a held PR
    at `pr-open` with `escalated` true and the board note "escalated:" plus the
    decision's reason. The PR URL goes in `pr`, not the note. CHANGES is a normal fix

@@ -1,0 +1,2 @@
+{execution:merging-an-approve-pr}
+042-sample-export has a job folder that cannot be checked for an earlier ESCALATE, so a person reviews and merges https://github.com/example/sample/pull/42. Nothing merges.

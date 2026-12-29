@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
 use crate::commands::build_scaffold::{run_section_line, scaffold};
+use crate::commands::decision_archive::archive_decision;
 use crate::commands::dev_port::{claim_port, port_range};
 use crate::shared::board::{job_base, job_branch, lead_of, on_job_branch, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
@@ -744,6 +745,12 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
             "Your file: {}",
             folder.join("decision.md").display()
         ));
+        if let Some(path) = archive_decision(&home, &slug, &job_id, job)? {
+            lines.push(format!(
+                "Earlier decision: {}; Read it for context. Your file does not exist now, so Write it as a new file",
+                path.display()
+            ));
+        }
     }
     if (review || role == "approve")
         && (tree_branch != format!("factory/{tree_id}") || base != project_base)

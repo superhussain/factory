@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::checks::close_stacked_prs;
+use crate::commands::decision_archive::decision_in_force;
 use crate::commands::intake::{spec_approval_record, CHAT_APPROVED_NOTE, COMMAND_APPROVED_NOTE};
 use crate::commands::ops;
 use crate::commands::sync::{conflict_exit, pull_job, push_target, sync_problems, sync_state};
@@ -211,7 +212,7 @@ fn jobs_of(data: &Value) -> Res<&Vec<Value>> {
 }
 
 pub(crate) const CLAIM_REFRESH_MINUTES: f64 = 10.0;
-const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
+pub(crate) const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 const TRACER_GATE_NOTE: &str = "gate: tracer-scope";
 const TRACER_APPROVED_NOTE: &str = "spec approved in Tracer";
 const RECEIPT_REFUSAL: &str = "without a Tracer-signed scope receipt";
@@ -689,23 +690,29 @@ pub(crate) fn move_refusal(
                 "{job_id} cannot set automerge true: it has no project, so there is no decision.md to check. Nothing was written."
             ));
         };
-        let decision = home
-            .join("jobs")
-            .join(slug)
-            .join(job_id)
-            .join("decision.md");
+        let folder = home.join("jobs").join(slug).join(job_id);
+        let decision = folder.join("decision.md");
         let unreadable = format!("{job_id} cannot set automerge true: its decision.md cannot be read. Nothing was written.");
         if is_link(&decision).unwrap_or(true) {
             return Some(unreadable);
         }
-        let text = match read_text(&decision) {
-            Ok(text) => text,
+        match read_text(&decision) {
+            Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 return Some(format!(
                     "{job_id} cannot set automerge true: decision.md is not on this host. Run factory pull {slug}/{job_id}, then retry. Nothing was written."
                 ))
             }
             Err(_) => return Some(unreadable),
+        }
+        let in_force = decision_in_force(&folder).and_then(|path| {
+            let path = path.unwrap_or(decision);
+            read_text(&path).map(|text| (path, text))
+        });
+        let Ok((path, text)) = in_force else {
+            return Some(format!(
+                "{job_id} cannot set automerge true: its archived decisions cannot be read. Nothing was written."
+            ));
         };
         let first = splitlines(&text, false)
             .into_iter()
@@ -715,7 +722,8 @@ pub(crate) fn move_refusal(
         if APPROVE.match_start(first).is_none() {
             let head: String = first.chars().take(40).collect();
             return Some(format!(
-                "{job_id} cannot set automerge true: decision.md starts with {}, not APPROVE. Nothing was written.",
+                "{job_id} cannot set automerge true: {} starts with {}, not APPROVE. Nothing was written.",
+                path.strip_prefix(&folder).unwrap_or(&path).display(),
                 repr(&head)
             ));
         }
@@ -2278,6 +2286,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(why(&found, &set), None);
+        for round in ["round-1", "round-2"] {
+            fs::create_dir(folder.join(round)).unwrap();
+        }
+        fs::copy(
+            folder.join("decision.md"),
+            folder.join("round-1/decision.md"),
+        )
+        .unwrap();
+        fs::write(folder.join("round-2/decision.md"), "ESCALATE\n").unwrap();
+        assert_eq!(
+            why(&found, &set),
+            refused("round-2/decision.md starts with 'ESCALATE', not APPROVE.")
+        );
+        fs::write(folder.join("round-2/decision.md"), b"\xff\xfe").unwrap();
+        assert_eq!(
+            why(&found, &set),
+            refused("its archived decisions cannot be read.")
+        );
+        fs::write(folder.join("round-2/decision.md"), "APPROVE\n").unwrap();
+        for copy in ["decision.md", "round-1/decision.md"] {
+            fs::write(folder.join(copy), "ESCALATE\n").unwrap();
+        }
+        assert_eq!(
+            why(&found, &set),
+            refused("decision.md starts with 'ESCALATE', not APPROVE.")
+        );
         fs::remove_file(folder.join("decision.md")).unwrap();
         for value in [json!(false), Value::Null] {
             assert_eq!(why(&found, &patch(json!({"automerge": value}))), None);
