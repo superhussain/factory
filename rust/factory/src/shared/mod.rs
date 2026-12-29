@@ -6,6 +6,8 @@ pub mod consts;
 pub mod exit;
 pub mod fs;
 pub mod guide;
+#[cfg(test)]
+pub mod heap;
 pub mod home;
 pub mod http;
 pub mod needs_host;

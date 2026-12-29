@@ -1309,4 +1309,75 @@ mod tests {
         assert_eq!((runs, taken), (2, 1));
         assert_eq!(methods, ["GET", "PATCH", "GET"]);
     }
+
+    /// A synthetic board of 600 rows, about 2.3 KB each. Row `changed` has another note.
+    fn long_board(changed: usize) -> String {
+        let rows = (0..600).map(|n| {
+            json!({"id": format!("{n}-synthetic-job"), "project": "sample", "stage": "build",
+                   "note": (if n == changed { "y" } else { "x" }).repeat(2200),
+                   "claim": {"by": "sample", "seen": "2026-11-23T10:00:00Z"}})
+        });
+        board(rows.collect())
+    }
+
+    /// Renewing one job's claim never holds more than the board's text, however often it runs.
+    #[test]
+    fn job_write_memory_stays_flat() {
+        const ID: &str = "300-synthetic-job";
+        let home = crate::shared::fs::temp_dir("job-write-memory");
+        let mut peaks = Vec::new();
+        for refresh in 0..12 {
+            let text = long_board(refresh);
+            let patched = std::cell::Cell::new(false);
+            let api = |_: &Path,
+                       method: &str,
+                       _: &str,
+                       body: Option<&[u8]>,
+                       _: &[u16],
+                       _: &[(&str, &str)]| {
+                let (etag, body) = if method == "GET" {
+                    ("\"e1\"", text.clone())
+                } else {
+                    assert_eq!(method, "PATCH");
+                    let sent: Value = serde_json::from_slice(body.unwrap()).unwrap();
+                    assert_eq!(sent["rows"].as_array().unwrap().len(), 1);
+                    assert_eq!(
+                        sent["rows"][0]["row"]["claim"]["seen"],
+                        "2026-11-23T10:05:00Z"
+                    );
+                    patched.set(true);
+                    ("\"e2\"", "ok".to_string())
+                };
+                Ok(Response {
+                    status: 200,
+                    headers: vec![
+                        ("ETag".into(), etag.into()),
+                        ("Accept-Patch".into(), "application/json".into()),
+                    ],
+                    body: body.into_bytes(),
+                })
+            };
+            let peak = crate::shared::heap::peak_of(|| {
+                cas_via(&home, None, &api, |text| {
+                    let mut b = loads(text.unwrap()).unwrap();
+                    let j = b["jobs"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|j| j["id"] == ID);
+                    j.unwrap()["claim"]["seen"] = "2026-11-23T10:05:00Z".into();
+                    Ok((Some(dumps(&b, COMPACT)), ()))
+                })
+                .unwrap()
+            });
+            assert!(patched.get());
+            assert!(
+                peak <= 2 * text.len() as isize + (1 << 20),
+                "refresh {refresh} held {peak} bytes for a board of {}",
+                text.len()
+            );
+            peaks.push(peak);
+        }
+        assert!(peaks.iter().all(|p| p - peaks[0] <= 64 << 10), "{peaks:?}");
+    }
 }
