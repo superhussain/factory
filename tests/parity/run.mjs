@@ -110,6 +110,7 @@ const RUN_TAG = new RegExp(
   "g",
 );
 const DROPPED = new Set([
+  "CLAUDE_CODE_SESSION_ID",
   "FACTORY_HOME",
   "FACTORY_SESSION",
   "PASEO_HOME",

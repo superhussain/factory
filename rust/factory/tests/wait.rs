@@ -72,46 +72,50 @@ fn skill_waits_on_a_condition() {
 
 #[cfg(unix)]
 #[test]
-fn outer_timeout_exits_11() {
+fn beside_a_watch_exits_11() {
     use std::os::unix::fs::DirBuilderExt;
     use std::process::Command;
-    let root = std::env::temp_dir().join(format!("factory-outer-timeout-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("factory-beside-watch-{}", std::process::id()));
     let temp = root.join("factory-sample-043-empty");
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&temp)
         .unwrap();
-    let lock = fs::File::create(temp.join("watch-spec.md.lock")).unwrap();
+    // The hash is for the session id s-demo-1.
+    let lock = fs::File::create(temp.join("watch-spec.md-6462fd70202e.lock")).unwrap();
     lock.lock_shared().unwrap();
-    let wait = |extra: &[&str]| {
-        Command::new("timeout")
-            .args(["5", env!("CARGO_BIN_EXE_factory"), "--home"])
+    let wait = |var: &str, session: &str| {
+        Command::new(env!("CARGO_BIN_EXE_factory"))
+            .arg("--home")
             .arg(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../tests/parity/homes/wait"
             ))
-            .args(["wait", "sample/043-empty", "spec.md"])
-            .args(extra)
+            .args(["wait", "sample/043-empty", "spec.md", "--timeout", "0"])
             .env("TMPDIR", &root)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("FACTORY_SESSION")
+            .env(var, session)
             .output()
+            .unwrap()
     };
-    let out = match wait(&[]) {
-        // A stock Mac has no `timeout`.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::remove_dir_all(&root).unwrap();
-            return;
-        }
-        out => out.unwrap(),
-    };
+    let out = wait("CLAUDE_CODE_SESSION_ID", "s-demo-1");
     assert_eq!(out.status.code(), Some(11));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
-        "factory: a running watch already covers spec.md, and the outer timeout would cut this wait short. Stop here: end your turn with no other call. That watch wakes this session when it ends.\n"
+        "factory: this session's running watch already covers spec.md. Stop here: do not wait again, and end your turn if no other work is ready. The watch's completion notification wakes this session.\n"
+    );
+    assert_eq!(wait("FACTORY_SESSION", "s-demo-1").status.code(), Some(11));
+    assert_eq!(
+        wait("CLAUDE_CODE_SESSION_ID", "s-demo-2").status.code(),
+        Some(3)
     );
     drop(lock);
-    let out = wait(&["--timeout", "0"]).unwrap();
-    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(
+        wait("CLAUDE_CODE_SESSION_ID", "s-demo-1").status.code(),
+        Some(3)
+    );
     fs::remove_dir_all(&root).unwrap();
 }
