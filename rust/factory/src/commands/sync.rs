@@ -1104,6 +1104,7 @@ pub fn sync(call: &Call) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::decision_archive::decision_in_force;
     use crate::shared::fs::temp_dir;
     use crate::shared::http::tests::home_for;
 
@@ -1127,6 +1128,45 @@ mod tests {
             None => std::env::remove_var("FACTORY_HOME"),
         }
         result
+    }
+
+    /// A job whose pushed APPROVE was rewritten as ESCALATE, then archived in round-1/. R2 lists
+    /// decision.md with this ETag and serves `body`. `extra` joins its manifest entry.
+    fn archived_home(name: &str, etag: &'static str, body: &'static str, extra: Value) -> PathBuf {
+        let list = json!([{"name": "decision.md", "etag": etag}]).to_string();
+        let (origin, _) = crate::shared::http::tests::serve(vec![
+            (200, Box::leak(list.into_boxed_str()), vec![]),
+            (200, body, vec![("ETag", etag)]),
+        ]);
+        let home = job_home(name, &origin, &[("decision.md", b"APPROVE\n")]);
+        let folder = home.join("jobs/alpha/042-sample-export");
+        let mut entry = json!({"etag": "\"d1\"", "sha256": sha(b"APPROVE\n")});
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let manifest = json!({"decision.md": entry}).to_string();
+        fs::write(folder.join(".sync.json"), manifest).unwrap();
+        fs::write(folder.join("decision.md"), "ESCALATE\n").unwrap();
+        fs::create_dir(folder.join("round-1")).unwrap();
+        fs::rename(
+            folder.join("decision.md"),
+            folder.join("round-1/decision.md"),
+        )
+        .unwrap();
+        home
+    }
+
+    #[test]
+    fn pull_leaves_an_archived_decision() {
+        let home = archived_home("sync-pull-archived", "\"d1\"", "APPROVE\n", json!({}));
+        let folder = home.join("jobs/alpha/042-sample-export");
+        let (line, _) = pull_job(&home, "alpha", "042-sample-export").unwrap();
+        assert!(!folder.join("decision.md").exists(), "{line}");
+        let in_force = decision_in_force(&folder).unwrap().unwrap();
+        assert_eq!(in_force, folder.join("round-1/decision.md"));
+        assert_eq!(read_text(&in_force).unwrap(), "ESCALATE\n");
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

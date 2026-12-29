@@ -7263,6 +7263,23 @@ mod tests {
             );
         }
 
+        #[cfg(unix)]
+        #[test]
+        fn archived_visible_change_runs_all() {
+            let f = Fix::new("plan-archived-visible");
+            fs::create_dir(f.folder.join("round-1")).unwrap();
+            fs::write(
+                f.folder.join("round-1/decision.md"),
+                "CHANGES\n\n## Visible change\n\nThe CLI prints new copy.\n",
+            )
+            .unwrap();
+            f.worktree(&["docs/trust.md"]);
+            assert_eq!(
+                f.runs_all("2")["reason"],
+                "decision.md names a visible change"
+            );
+        }
+
         #[test]
         fn missing_worktree_runs_all() {
             let f = Fix::new("plan-no-worktree");
@@ -7629,6 +7646,20 @@ mod tests {
             );
         }
 
+        #[test]
+        fn archived_full_review_raises_floor() {
+            let f = Fix::new("plan-archived-floor");
+            fs::write(f.folder.join("spec.md"), medium()).unwrap();
+            fs::create_dir(f.folder.join("round-1")).unwrap();
+            fs::write(f.folder.join("round-1/decision.md"), FULL).unwrap();
+            let (r, o) = f.floor_cmd();
+            r.unwrap();
+            assert_eq!(
+                loads(&o.out).unwrap(),
+                json!({"tier": "medium", "full_review": true})
+            );
+        }
+
         #[cfg(unix)]
         #[test]
         fn floor_keeps_recorded_tier() {
@@ -7936,6 +7967,21 @@ mod tests {
         fn full_review_heading_refuses_carry() {
             let (f, _) = setup("carry-full-review");
             fs::write(f.folder.join("decision.md"), "CHANGES\n\n## Full review\n").unwrap();
+            assert_eq!(
+                refused(&f, "security", json!([round_1(), round_2()]), 3),
+                "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn archived_full_review_refuses_carry() {
+            let (f, _) = setup("carry-archived-full-review");
+            fs::write(
+                f.folder.join("round-1/decision.md"),
+                "CHANGES\n\n## Full review\n",
+            )
+            .unwrap();
             assert_eq!(
                 refused(&f, "security", json!([round_1(), round_2()]), 3),
                 "a full review is on record in decision.md or review-floor.json. Rerun security. Nothing was written."
