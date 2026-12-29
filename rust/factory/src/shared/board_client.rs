@@ -238,20 +238,29 @@ pub fn read_view(home: &Path, filter: Map<String, Value>) -> Res<Option<String>>
     Ok(Some(dumps(&view(&board, &filter), COMPACT)))
 }
 
-/// The board with only the jobs filter names: `{"job": id}` or `{"project": slug}`.
+/// Whether filter keeps a row with this id and project, and `open_row(row)`.
+pub fn keeps(
+    id: Option<&Value>,
+    project: Option<&Value>,
+    open: bool,
+    filter: &Map<String, Value>,
+) -> bool {
+    filter.iter().all(|(key, want)| match key.as_str() {
+        "job" => id == Some(want),
+        "project" => project == Some(want),
+        "open" => open || *want != true,
+        _ => true,
+    })
+}
+
+/// The board with only the jobs filter names: `{"job": id}`, `{"project": slug}` or
+/// `{"open": true}`, the jobs that are neither merged nor closed.
 pub fn view(board: &Value, filter: &Map<String, Value>) -> Value {
-    let keep = |j: &Value| {
-        filter.iter().all(|(key, want)| match key.as_str() {
-            "job" => j.get("id") == Some(want),
-            "project" => j.get("project") == Some(want),
-            _ => true,
-        })
-    };
     let jobs: Vec<Value> = board["jobs"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|j| keep(j))
+        .filter(|j| keeps(j.get("id"), j.get("project"), open_row(j), filter))
         .cloned()
         .collect();
     json!({"updated": board.get("updated").cloned().unwrap_or(Value::Null), "jobs": jobs})

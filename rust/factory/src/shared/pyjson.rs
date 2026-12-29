@@ -66,7 +66,7 @@ fn surrogate_at(b: &[u8], i: usize) -> Option<u32> {
 }
 
 /// text without the `\uD800`-`\uDFFF` escapes inside strings that are not a high-low pair.
-fn strip_lone_surrogates(text: &str) -> Cow<'_, str> {
+pub(super) fn strip_lone_surrogates(text: &str) -> Cow<'_, str> {
     let b = text.as_bytes();
     let mut out: Option<String> = None;
     let (mut copied, mut i, mut in_string) = (0, 0, false);

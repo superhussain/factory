@@ -1,5 +1,6 @@
 pub mod board;
 pub mod board_client;
+pub mod board_rows;
 pub mod build;
 pub mod conf;
 pub mod consts;
