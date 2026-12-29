@@ -297,7 +297,13 @@ mod tests {
         assert!(parts[1].starts_with(&format!("# continues {header}\n@@ -9 +5009,5000 @@\n")));
         assert!(parts[2].starts_with("# continues diff --git a/b.txt b/b.txt\n@@ -1 +1,5000 @@\n"));
 
-        let long = note(&"é".repeat(400), None);
-        assert!(long.len() <= NOTE_MAX && long.ends_with("é\n"));
+        let long = file(
+            &"é".repeat(400),
+            &format!("@@ -1 +1,10000 @@\n{half}{half}"),
+        );
+        let parts = split_diff(&long);
+        let first = parts[1].split_inclusive('\n').next().unwrap();
+        assert!(first.len() <= 500);
+        assert!(first.starts_with("# continues diff --git a/é"));
     }
 }
