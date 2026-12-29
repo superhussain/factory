@@ -290,6 +290,31 @@ impl Scope<'_> {
     }
 }
 
+/// The members a cut row keeps.
+const SLIM_KEYS: [&str; 12] = [
+    "id", "project", "stage", "branch", "base", "claim", "paseo", "refs", "paused", "done",
+    "outcome", "rounds",
+];
+
+/// Whether `slim_row` leaves this row whole.
+fn slim_whole(row: &Value) -> bool {
+    open_row(row)
+        || ["close", "github", "move", "tracer"]
+            .iter()
+            .any(|key| row.get(key).is_some())
+        || row.get("backlog").and_then(|b| b.get("notes")).is_some()
+}
+
+/// The row as pickup reads it.
+pub fn slim_row(mut row: Value) -> Value {
+    if !slim_whole(&row) {
+        if let Some(row) = row.as_object_mut() {
+            row.retain(|key, _| SLIM_KEYS.contains(&key.as_str()));
+        }
+    }
+    row
+}
+
 /// Whether filter keeps a row with this id and project, and `open_row(row)`.
 pub fn keeps(
     id: Option<&Value>,
@@ -822,6 +847,7 @@ pub fn cas_scoped<T>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::board_rows::slim_text;
     use super::*;
 
     fn board(jobs: Value) -> String {
@@ -1545,6 +1571,41 @@ mod tests {
                 assert_eq!(put.get("autonomy").is_some(), key.is_some());
             }
         }
+    }
+
+    /// 600 finished rows of about 2,500 bytes, one with a queued close-out, and one idea.
+    fn finished_board() -> String {
+        let text = "x".repeat(2200);
+        let mut rows: Vec<Value> = (0..600)
+            .map(|n| {
+                json!({"id": format!("{n}-synthetic-job"), "project": "sample", "stage": "merged",
+                       "idea": text, "outcome": {"result": "kept"}, "agents": [{"role": "build"}]})
+            })
+            .collect();
+        rows[599]["github"] = json!({"close_out": {"due": "2026-11-23T10:00:00Z"}});
+        rows.push(json!({"id": "600-synthetic-job", "project": "sample", "stage": "idea",
+                         "idea": "made up", "refs": [{"id": "5-synthetic-job", "kind": "depends-on"}]}));
+        dumps(
+            &json!({"updated": "2026-11-23T10:00:00Z", "jobs": rows,
+                    "autonomy": {"restored": {"sample/visible": "2026-11-23T10:00:00Z"}}}),
+            COMPACT,
+        )
+    }
+
+    #[test]
+    fn slim_text_cuts_only_finished_rows() {
+        let whole = loads(&finished_board()).unwrap();
+        let slim = loads(&slim_text(&finished_board()).unwrap()).unwrap();
+        assert_eq!(slim["autonomy"], whole["autonomy"]);
+        assert_eq!(slim["updated"], whole["updated"]);
+        assert_eq!(slim["jobs"][599], whole["jobs"][599]);
+        assert_eq!(slim["jobs"][600], whole["jobs"][600]);
+        assert_eq!(
+            slim["jobs"][7],
+            json!({"id": "7-synthetic-job", "project": "sample", "stage": "merged",
+                   "outcome": {"result": "kept"}})
+        );
+        assert_eq!(slim_text("[]"), None);
     }
 
     /// A scoped write whose change a PATCH can say reads once and sends that row.

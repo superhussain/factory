@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Deserializer, Map, Value};
 
-use super::board_client::{keeps, open_row, view};
+use super::board_client::{keeps, open_row, slim_row, view};
 use super::pyjson::{dumps, loads, strip_lone_surrogates, COMPACT};
 
 /// The JSON value at `at`, which moves past it.
@@ -90,6 +90,30 @@ pub fn view_text(text: &str, filter: &Map<String, Value>) -> Result<String, Stri
     };
     let updated = dumps(top.get("updated").unwrap_or(&Value::Null), COMPACT);
     Ok(format!("{{\"updated\":{updated},\"jobs\":[{jobs}]}}"))
+}
+
+/// The board with each finished row cut to what `slim_row` keeps, one row parsed at a time.
+/// None when the text is not one plain board object, so the caller keeps the whole text.
+pub fn slim_text(text: &str) -> Option<String> {
+    let mut jobs = String::new();
+    let top = walk(text, &mut |row| {
+        if !jobs.is_empty() {
+            jobs.push(',');
+        }
+        jobs += &dumps(&slim_row(row), COMPACT);
+    })?;
+    let members: Vec<String> = top
+        .iter()
+        .map(|(key, value)| {
+            let key_text = dumps(&Value::from(key.as_str()), COMPACT);
+            if key == "jobs" {
+                format!("{key_text}:[{jobs}]")
+            } else {
+                format!("{key_text}:{}", dumps(value, COMPACT))
+            }
+        })
+        .collect();
+    Some(format!("{{{}}}", members.join(",")))
 }
 
 /// One job row as compact JSON text, beside the fields a filter reads.
