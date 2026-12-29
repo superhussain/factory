@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::cli::Call;
+use crate::commands::decision_archive::archived_decisions;
 use crate::commands::pipeline::decision_verdict;
 use crate::shared::board::{dump_board, load_board, read_board};
 use crate::shared::board_client::cas_job;
@@ -280,10 +281,25 @@ pub(crate) fn sync_problems(
             ));
         }
     }
-    for rel in remote.keys().filter(|rel| !local.contains_key(*rel)) {
+    for (rel, etag) in remote.iter().filter(|(rel, _)| !local.contains_key(*rel)) {
+        if rel == "decision.md" && synced_copy_archived(folder, manifest, etag)? {
+            continue;
+        }
         problems.push(format!("{rel} has no local copy"));
     }
     Ok(problems)
+}
+
+/// Whether R2's decision.md is the one last synced here and an archived copy still holds its bytes.
+fn synced_copy_archived(folder: &Path, manifest: &Manifest, etag: &str) -> Res<bool> {
+    let Some(entry) = manifest.get("decision.md").filter(|e| e["etag"] == etag) else {
+        return Ok(false);
+    };
+    let archived = archived_decisions(folder).map_err(|e| os_fail(e, folder))?;
+    Ok(archived
+        .iter()
+        .filter_map(|(_, _, path)| local_bytes(path))
+        .any(|data| entry["sha256"] == sha(&data)))
 }
 
 /// `str(UnicodeDecodeError)` for `data.decode("utf-8")`.
@@ -1220,6 +1236,30 @@ mod tests {
         }
         assert_eq!(sync_problems(&dir, &manifest, &remote).unwrap(), want);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sync_problems_accepts_an_archived_decision() {
+        let dir = temp_dir("sync-archived");
+        fs::create_dir_all(dir.join("round-1")).unwrap();
+        fs::write(dir.join("round-1/decision.md"), "CHANGES\n").unwrap();
+        let round_entry = json!({"etag": "\"r1\"", "sha256": sha(b"CHANGES\n")});
+        let problems = |synced: &[u8], etag: &str| {
+            let mut manifest = Manifest::new();
+            manifest.insert("round-1/decision.md".into(), round_entry.clone());
+            manifest.insert(
+                "decision.md".into(),
+                json!({"etag": "\"d1\"", "sha256": sha(synced)}),
+            );
+            let remote = [("round-1/decision.md", "\"r1\""), ("decision.md", etag)]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into();
+            sync_problems(&dir, &manifest, &remote).unwrap()
+        };
+        let missing = ["decision.md has no local copy"];
+        assert!(problems(b"CHANGES\n", "\"d1\"").is_empty());
+        assert_eq!(problems(b"CHANGES\n", "\"d2\""), missing);
+        assert_eq!(problems(b"APPROVE\n", "\"d1\""), missing);
     }
 
     #[cfg(unix)]

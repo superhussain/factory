@@ -9,6 +9,7 @@ pub mod claims;
 pub mod daemon;
 pub mod daemon_catch_up;
 pub mod daemon_fast;
+pub mod decision_archive;
 pub mod dev_port;
 pub mod diff_parts;
 pub mod disk;

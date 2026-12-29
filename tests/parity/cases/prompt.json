@@ -1580,6 +1580,78 @@
       "from": "tests/cli/test_prompt.py::PromptTest.test_approve"
     },
     {
+      "id": "prompt/approve-archives-decision",
+      "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "approve"],
+      "home": "prompt-earlier-decision",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-sample-job",
+                "project": "sample",
+                "title": "Sample job",
+                "idea": "Add a sample feature.",
+                "stage": "approve",
+                "round": 2,
+                "rounds": [
+                  { "security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS" },
+                  { "security": "PASS", "ux": "SKIPPED", "ui": "SKIPPED", "code": "PASS" }
+                ]
+              }
+            ]
+          }
+        ],
+        "GET /api/pipeline/effective/sample": [
+          200,
+          {
+            "project": "sample",
+            "merge": "human",
+            "review_rounds": 2,
+            "reviewers": ["security", "ux", "ui", "code"],
+            "gates": [],
+            "stage_notes": {
+              "spec": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for spec."
+                }
+              ],
+              "build": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for build."
+                }
+              ],
+              "review": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for review."
+                }
+              ],
+              "approve": [
+                {
+                  "source": "pipeline:global@1",
+                  "text": "Note for approve."
+                }
+              ]
+            },
+            "versions": {
+              "global": 1,
+              "project": 0
+            }
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
       "id": "prompt/approve-file-sizes",
       "argv": ["--home", "{home}", "prompt", "sample/001-sample-job", "approve"],
       "home": "prompt-sizes",
