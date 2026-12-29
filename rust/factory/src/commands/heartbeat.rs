@@ -29,7 +29,7 @@ use serde_json::Value;
 
 use crate::commands::claims::{paseo_claim_path, CLAIM_REFRESH_MINUTES};
 use crate::shared::board::{dump_board, load_board};
-use crate::shared::board_client::{cas_via, Api};
+use crate::shared::board_client::{cas_scoped, Api, Scope};
 use crate::shared::consts::TERMINAL;
 use crate::shared::exit::Res;
 use crate::shared::home::device_name;
@@ -127,7 +127,7 @@ impl Heart {
         let mut children: HashMap<String, bool> = HashMap::new();
         let last = &mut self.last;
         let reprobe = self.reprobe;
-        cas_via(home, None, api, |text| {
+        cas_scoped(home, Scope::Open, None, api, |text| {
             let mut board = load_board(text)?;
             let cutoff = unix_now() - (CLAIM_REFRESH_MINUTES * 60.0) as i64;
             let mut due = due_claims(&board, device, server, cutoff);

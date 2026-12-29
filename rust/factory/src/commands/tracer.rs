@@ -1653,7 +1653,7 @@ pub fn tracer_cmd(call: &Call) -> Res<()> {
 mod tests {
     use super::*;
     use crate::shared::board::merge_patch;
-    use crate::shared::fs::{resolve, temp_dir};
+    use crate::shared::fs::temp_dir;
     use serde_json::Map;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
@@ -1970,11 +1970,9 @@ mod tests {
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
         let path = std::env::temp_dir().join(format!("factory-tracer-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
+        let path = crate::shared::fs::test_folder(path);
         std::fs::create_dir_all(path.join("jobs/sample/001-sample")).unwrap();
-        let t = TempHome {
-            path: resolve(&path).unwrap(),
-        };
+        let t = TempHome { path };
         std::fs::write(
             t.path.join("config.md"),
             format!("---\ndevice: test\napi_url: {}\n---\n", fake.origin),

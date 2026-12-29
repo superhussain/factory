@@ -3608,8 +3608,9 @@ mod tests {
 
     #[test]
     fn usage_prompt_counts_universal_lines() {
-        let dir = std::env::temp_dir().join(format!("audit-prompt-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("audit-prompt-{}", std::process::id())),
+        );
         let path = dir.join("t.jsonl");
         let user = r#"{"type": "user", "message": {"content": "hi é"}}"#;
         let meta = r#"{"type": "user", "isMeta": true, "message": {"content": "meta"}}"#;
@@ -3625,8 +3626,9 @@ mod tests {
 
     #[test]
     fn read_lines_stops_early() {
-        let dir = std::env::temp_dir().join(format!("audit-lines-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("audit-lines-{}", std::process::id())),
+        );
         let path = dir.join("t.jsonl");
         std::fs::write(&path, b"a\r\nb\rc\n\xffd\n").unwrap();
         assert_eq!(
@@ -3711,8 +3713,9 @@ mod tests {
 
     #[test]
     fn audit_scan_reads_calls_after_a_long_line() {
-        let dir = std::env::temp_dir().join(format!("audit-long-line-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("audit-long-line-{}", std::process::id())),
+        );
         let path = dir.join("t.jsonl");
         let call = |id: &str, command: &str| {
             json!({"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "message": {"content": [
@@ -4910,8 +4913,9 @@ mod tests {
     #[test]
     fn usage_scan_dedupes() {
         const OPUS: &str = "claude-opus-5-5";
-        let dir = std::env::temp_dir().join(format!("audit-usage-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("audit-usage-{}", std::process::id())),
+        );
         let path = dir.join("t.jsonl");
         let text = [
             turn("a", OPUS, [1, 2, 3, 4], false, None),
@@ -4967,8 +4971,9 @@ mod tests {
     fn test_sweep_session_counts_each_subagent_once() {
         const OPUS: &str = "claude-opus-5-5";
         let _lock = crate::shared::test_env_lock();
-        let root = std::env::temp_dir().join(format!("audit-sweep-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("audit-sweep-{}", std::process::id())),
+        );
         let projects = root.join("claude/projects");
         let home = root.join("home");
         let prompt = |text: String| {

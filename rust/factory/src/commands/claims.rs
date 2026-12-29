@@ -18,13 +18,14 @@ use crate::commands::tracer::{tracer_after_board, SPEC_APPROVED_NOTES};
 use crate::shared::board::{
     batch_refs, dump_board, job_branch, lead_of, load_board, patch_job, read_board,
 };
+use crate::shared::board_client::{cas_job, cas_scoped, Scope};
 use crate::shared::consts::{
     BUILD_STATES, IDEA, IN_FLIGHT, JOB_ID, NEW_JOB_ID, PASEO_ID, REF_KINDS, RELEASE, SLUG, TERMINAL,
 };
 use crate::shared::exit::{fail, Res};
 use crate::shared::fs::{is_link, read_text};
 use crate::shared::home::{factory_home, holder};
-use crate::shared::http::cas;
+use crate::shared::http::{api, cas};
 use crate::shared::needs_host::check_needs_host;
 use crate::shared::paseo::paseo_session;
 use crate::shared::proc::{git_ok, origin_git};
@@ -751,10 +752,13 @@ pub(crate) fn tracer_ids(job: &Value) -> (String, String) {
 /// the job waits for a person.
 fn receipt_cas<T>(
     home: &Path,
+    scope: Scope,
     mut change: impl FnMut(Option<&str>, bool, &mut Vec<String>) -> Res<(Option<String>, T)>,
 ) -> Res<T> {
     let mut sent = Vec::new();
-    match cas(home, "/api/board", |text| change(text, true, &mut sent)) {
+    match cas_scoped(home, scope, None, &api, |text| {
+        change(text, true, &mut sent)
+    }) {
         Err(e)
             if !sent.is_empty()
                 && e.status.as_ref().is_some_and(|(code, detail)| {
@@ -765,7 +769,7 @@ fn receipt_cas<T>(
         }
         other => return other,
     }
-    let result = cas(home, "/api/board", |text| {
+    let result = cas_scoped(home, scope, None, &api, |text| {
         change(text, false, &mut Vec::new())
     })?;
     eprintln!(
@@ -930,7 +934,12 @@ pub(crate) fn board_write(
         || patch.contains_key("stage")
         || patch.contains_key("rounds")
         || patch.get("tracer").and_then(|t| t.get("follow")) == Some(&Value::Bool(true));
-    let (job, held, stacked) = receipt_cas(home, |text, signed, sent| {
+    // A round rewrite reads only this row. Closing a job also reads the jobs stacked on it.
+    let scope = match opts.rewrite_round {
+        Some(_) => Scope::Job(job_id),
+        None => Scope::Whole,
+    };
+    let (job, held, stacked) = receipt_cas(home, scope, |text, signed, sent| {
         let mut data = load_board(text)?;
         jobs_of(&data)?;
         let before = data.clone();
@@ -1262,7 +1271,7 @@ pub(crate) fn hold_target(target: &str, take: Option<&str>) -> Res<()> {
     new_session();
     let (device, session, minutes) = holder(&home)?;
     let paseo = paseo_session();
-    let result = cas(&home, "/api/board", |text| {
+    let result = cas_job(&home, &job_id, |text| {
         let mut data = load_board(text)?;
         let Some(i) = jobs_of(&data)?
             .iter()

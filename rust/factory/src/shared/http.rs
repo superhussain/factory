@@ -33,7 +33,12 @@ impl Response {
 
     /// The body as strict UTF-8.
     pub fn text(&self) -> Res<String> {
-        String::from_utf8(self.body.clone())
+        self.clone().into_text()
+    }
+
+    /// `text`, without a copy of the body.
+    pub fn into_text(self) -> Res<String> {
+        String::from_utf8(self.body)
             .map_err(|_| fail("the Worker sent a body that is not UTF-8", 1))
     }
 }

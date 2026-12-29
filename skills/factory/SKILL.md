@@ -380,9 +380,9 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   merge-refresh, re-running a flaky check, or a hold the coordinator placed. That
   job stays in its own stage (`pr-open` with `automerge` true, `build`, `idea`
   and so on) with a plain one-line `note`. A session or coordinator that must wait
-  for a time sets `not_before`, or for an offline host sets `needs_host` to that
-  host's id, and ends. Before that write, follow [Parking](references/board.md#parking).
-  Any other wait keeps its claim. Each writes
+  for a time sets `not_before`, or for an offline host sets `needs_host` to its
+  id, and ends. Before that write, follow [Parking](references/board.md#parking).
+  Any other wait keeps its claim until exit 12. Each writes
   a `note`, not `needs`. Clear `needs` with `{"needs": null}`
   when you pick the job back up because he acted, and when the job moves to
   `merged` or `closed`.

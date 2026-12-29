@@ -2979,6 +2979,138 @@
       },
       "exit": 1,
       "from": "tests/cli/test_cleanup.py::CleanupTest.test_project_file_without_repo_skips_the_lookup"
+    },
+    {
+      "id": "worktree/cleanup-temp",
+      "argv": ["--home", "{home}", "cleanup", "sample/001-test"],
+      "home": "worktree-temp",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "worktree", "prune"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-parse",
+              "--verify",
+              "-q",
+              "refs/heads/factory/001-test"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "merge-base",
+              "--is-ancestor",
+              "refs/heads/factory/001-test",
+              "HEAD"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "branch", "-d", "factory/001-test"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0,
+      "env": {
+        "TMPDIR": "home/tmp"
+      }
+    },
+    {
+      "id": "worktree/cleanup-all-temp",
+      "argv": ["--home", "{home}", "cleanup", "--all"],
+      "home": "worktree-temp",
+      "stubs": {
+        "git": [
+          {
+            "argv": ["-C", "checkout", "worktree", "prune"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "rev-parse",
+              "--verify",
+              "-q",
+              "refs/heads/factory/001-test"
+            ],
+            "stdout": "1111111111111111111111111111111111111111\n",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "checkout",
+              "merge-base",
+              "--is-ancestor",
+              "refs/heads/factory/001-test",
+              "HEAD"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": ["-C", "checkout", "branch", "-d", "factory/001-test"],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "001-test",
+                "project": "sample",
+                "stage": "merged"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0,
+      "env": {
+        "TMPDIR": "home/tmp"
+      }
     }
   ]
 }

@@ -10,11 +10,12 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::commands::pipeline::decision_verdict;
 use crate::shared::board::{dump_board, load_board, read_board};
+use crate::shared::board_client::cas_job;
 use crate::shared::consts::{IDEA, JOB_REL, NOTE_SECRETS, TERMINAL};
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, write_atomic, write_temp};
 use crate::shared::home::factory_home;
-use crate::shared::http::{api, cas};
+use crate::shared::http::api;
 use crate::shared::project::{
     conflict_waits, local_bytes, project_files, pull_project, r2_target, read_project_state,
     safe_job_folder, save_project_state, sha, strong,
@@ -401,7 +402,7 @@ fn record_goal(
     goal: Option<String>,
     out: &mut dyn Write,
 ) -> Res<()> {
-    if cas(home, "/api/board", |text| {
+    if cas_job(home, job_id, |text| {
         goal_change(text, slug, job_id, goal.as_deref())
     })? {
         writeln!(
@@ -470,7 +471,7 @@ fn record_decision(
     decision: Option<Value>,
     out: &mut dyn Write,
 ) -> Res<()> {
-    if cas(home, "/api/board", |text| {
+    if cas_job(home, job_id, |text| {
         decision_change(text, slug, job_id, decision.as_ref())
     })? {
         match &decision {

@@ -178,7 +178,7 @@ fn remove(path: &Path, removed: &mut Vec<String>, left: &mut Vec<String>) {
     }
 }
 
-fn clean_temp(path: &Path) -> Res<(Vec<String>, Vec<String>)> {
+pub(crate) fn clean_temp(path: &Path) -> Res<(Vec<String>, Vec<String>)> {
     let (mut removed, mut left) = (Vec::new(), Vec::new());
     if link(path)? {
         left.push(format!(

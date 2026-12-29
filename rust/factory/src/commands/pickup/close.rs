@@ -1,4 +1,6 @@
 use super::*;
+use crate::commands::worktree::cleanup_temp;
+use crate::shared::fs::temp_root;
 
 /// Python's `ascii(s)`: repr with every non-ASCII character escaped.
 pub(super) fn ascii(s: &str) -> String {
@@ -440,6 +442,7 @@ pub(super) fn close_cleanup_pass(
     settings: &mut Cache,
     dry: bool,
 ) -> Res<()> {
+    let temp = std::cell::LazyCell::new(temp_root);
     for j in ops::board_jobs(data)?.to_vec() {
         let stage = get_str(&j, "stage");
         let (key, field) = if stage == Some("merged") {
@@ -500,7 +503,14 @@ pub(super) fn close_cleanup_pass(
             .filter(|h| key == "github" && COMMIT.is_full(h));
         let refused = branch.is_err();
         let left = match branch {
-            Ok(branch) => cleanup_job(repo, &wt, &branch, true, merged_head).1,
+            Ok(branch) => {
+                let (mut removed, mut left) = cleanup_job(repo, &wt, &branch, true, merged_head);
+                match &*temp {
+                    Ok(temp) => cleanup_temp(temp, project, job_id, &mut removed, &mut left),
+                    Err(e) => left.push(format!("temp folders: {}", e.stderr.trim_end())),
+                }
+                left
+            }
             Err(reason) => vec![reason],
         };
         let done = cas(home, "/api/board", |text| {

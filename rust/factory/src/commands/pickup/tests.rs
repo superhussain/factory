@@ -134,9 +134,7 @@ impl TempHome {
     pub fn new() -> TempHome {
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("factory-pickup-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        TempHome(resolve(&dir).unwrap())
+        TempHome(crate::shared::fs::test_folder(dir))
     }
 }
 
@@ -7734,6 +7732,18 @@ mod close_cleanup_test {
                 &["push", "-q", "origin", "factory/042-sample-export"],
             );
         }
+    }
+
+    #[test]
+    fn cleanup_temp_goes_with_a_closed_job() {
+        let (fx, wt, _) = setup();
+        crate::shared::fs::TEMP_ROOT.with(|r| *r.borrow_mut() = Some(fx.home.to_path_buf()));
+        let temp = fx.home.join("factory-alpha-042-sample-export");
+        fs::create_dir(&temp).unwrap();
+        fx.jobs(json!([closed(json!({}))]));
+        assert_eq!(fx.pickup(&[]).0, 0);
+        assert!(!wt.exists() && !temp.exists());
+        assert_eq!(left(&fx), json!([unreachable()]));
     }
 
     #[test]

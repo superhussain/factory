@@ -14,6 +14,7 @@ use crate::commands::wait;
 use crate::shared::board::{
     dump_board, escalated, job_base, job_branch, load_board, patch_job, read_board,
 };
+use crate::shared::board_client::read_job_board;
 use crate::shared::conf::{fm_get, frontmatter, read_conf};
 use crate::shared::consts::{PROJECT_SLUG, SLUG, TERMINAL};
 use crate::shared::exit::{exit, fail, Res, WORKER};
@@ -1077,7 +1078,7 @@ pub(crate) fn valid_handled(v: Option<&Value>) -> Map<String, Value> {
 
 /// The job's valid handled entries from the board, else {}.
 pub(crate) fn job_handled(home: &Path, job_id: &str) -> Res<Map<String, Value>> {
-    let data = read_board(home)?;
+    let data = read_job_board(home, job_id)?;
     Ok(valid_handled(
         find_job(&data, job_id).and_then(|j| j.get("handled")),
     ))
@@ -2587,8 +2588,9 @@ mod tests {
 
     #[test]
     fn sibling_repo_matches_registered_projects() {
-        let home = std::env::temp_dir().join(format!("sibling-repo-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("sibling-repo-{}", std::process::id())),
+        );
         assert!(!sibling_repo(&home, "example/sibling"));
         let projects = home.join("projects");
         std::fs::create_dir_all(&projects).unwrap();
@@ -2613,8 +2615,9 @@ mod tests {
             return;
         }
         let _lock = crate::shared::test_env_lock();
-        let empty =
-            std::env::temp_dir().join(format!("factory-test-gh-failure-{}", std::process::id()));
+        let empty = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("factory-test-gh-failure-{}", std::process::id())),
+        );
         let old = std::env::var_os("PATH");
         std::env::set_var(
             "PATH",
