@@ -75,6 +75,7 @@ test("the steps are the full Rust check", () => {
   assert.deepEqual(
     STEPS.map((s) => [s.cwd, ...s.argv.slice(s.name === "parity" ? 1 : 0)].join(" ")),
     [
+      "rust cargo clippy --locked --all-targets -- -D warnings",
       "rust cargo test --locked",
       "rust cargo build --profile host --locked",
       ". tests/parity/run.mjs --bin rust/target/host/factory",
@@ -126,7 +127,11 @@ test("a check leaves no untracked file content in the git store", (t) => {
 
 test("a failed step stops the run, keeps its exit code and records nothing", (t) => {
   const at = repo(t);
-  assert.deepEqual(check(t, at, { fail: "cargo test" }), { ran: ["cargo test"], code: 101 });
+  assert.deepEqual(check(t, at, { fail: "cargo clippy" }), { ran: ["cargo clippy"], code: 101 });
+  assert.deepEqual(check(t, at, { fail: "cargo test" }), {
+    ran: ["cargo clippy", "cargo test"],
+    code: 101,
+  });
   assert.deepEqual(check(t, at, { fail: "parity" }), { ran: ALL, code: 101 });
   assert.deepEqual(check(t, at).ran, ALL);
 });

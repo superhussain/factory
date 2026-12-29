@@ -68,14 +68,14 @@ failing command stops the run with exit 1; invalid arguments or a missing pnpm
 exit 2. The installed bundle needs no Node, pnpm or mise. On a host without Node, the
 `device` group is `cargo test --locked --manifest-path rust/Cargo.toml` run by hand.
 
-`mise exec -- node tools/rust-check.mjs` is the full Rust check: `cargo test`, the `host` build and the
-parity harness, in that order. After a pass it records the git tree of the files on disk, the Rust and
+`mise exec -- node tools/rust-check.mjs` is the full Rust check: `cargo clippy` with
+warnings as errors, `cargo test`, the `host` build and the parity harness, in that order. After a pass it records the git tree of the files on disk, the Rust and
 Node versions, and nothing else. For 7 days the same files on the same host run only the `host` build. A
 failed step keeps its exit code and records nothing. `node tools/rust-check.mjs seed` copies the
 dependencies this host already compiled into a worktree that has no `rust/target`. Both live in
 `~/.cache/factory-rust-check`, which keeps the newest 2 sets of dependencies at about 580 MB each.
 A passing run, also one that runs only the `host` build, replaces a set when the worktree has all of it
-and more, such as what `cargo clippy` compiled.
+and more.
 Delete that folder to start from cold. CI does not use it.
 
 CI runs the same leaves once each in one Ubuntu pull-request workflow with
