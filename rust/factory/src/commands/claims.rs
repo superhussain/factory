@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::checks::close_stacked_prs;
-use crate::commands::decision_archive::decision_in_force;
+use crate::commands::decision_archive::{archived_decisions, decision_in_force};
 use crate::commands::intake::{spec_approval_record, CHAT_APPROVED_NOTE, COMMAND_APPROVED_NOTE};
 use crate::commands::ops;
 use crate::commands::sync::{conflict_exit, pull_job, push_target, sync_problems, sync_state};
@@ -699,9 +699,14 @@ pub(crate) fn move_refusal(
         match read_text(&decision) {
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {
+                if archived_decisions(&folder).is_ok_and(|found| !found.is_empty()) {
+                    return Some(format!(
+                        "{job_id} cannot set automerge true: its earlier decision.md was archived and the approver has not written a new one. Nothing was written."
+                    ));
+                }
                 return Some(format!(
                     "{job_id} cannot set automerge true: decision.md is not on this host. Run factory pull {slug}/{job_id}, then retry. Nothing was written."
-                ))
+                ));
             }
             Err(_) => return Some(unreadable),
         }
@@ -2220,6 +2225,22 @@ mod tests {
                 && !truthy(Some(&json!({})))
         );
         assert!(truthy(Some(&json!(0.5))) && truthy(Some(&json!([0]))));
+    }
+
+    #[test]
+    fn automerge_names_an_archived_decision() {
+        let home = temp_dir("claims-automerge-archived");
+        let job = "042-sample-export";
+        let round = home.join("jobs/sample").join(job).join("round-1");
+        fs::create_dir_all(&round).unwrap();
+        fs::write(round.join("decision.md"), "ESCALATE\n").unwrap();
+        let found = json!({"id": job, "project": "sample", "stage": "pr-open"});
+        let set = json!({"automerge": true});
+        assert_eq!(
+            move_refusal(&home, job, Some(&found), set.as_object().unwrap()).unwrap(),
+            "042-sample-export cannot set automerge true: its earlier decision.md was archived and the approver has not written a new one. Nothing was written."
+        );
+        fs::remove_dir_all(home).unwrap();
     }
 
     /// Ported from tests/cli/test_stage_guard.py AutomergeGuardTest: automerge true needs a readable,
