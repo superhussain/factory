@@ -243,12 +243,24 @@ pub fn read_view(home: &Path, filter: Map<String, Value>) -> Res<Option<String>>
 
 /// The board with one job's row, or the whole board when it has no such job.
 pub fn read_job_board(home: &Path, job_id: &str) -> Res<Value> {
-    let text = read_view(home, Scope::Job(job_id).filter())?;
-    let board = load_board(text.as_deref())?;
-    if board["jobs"].as_array().is_none_or(Vec::is_empty) {
-        return read_board(home);
+    let scope = Scope::Job(job_id);
+    if let Some(read) = mirror_read(home, scope.filter()) {
+        let text = read.text.as_deref();
+        if text.is_some_and(|view| lacks_job(scope, view)) {
+            return read_board(home);
+        }
+        return load_board(text);
     }
-    Ok(board)
+    // The Worker sent the whole board, so a missing job needs no second read.
+    let text = http_read(home)?.text;
+    let view = text.as_deref().and_then(|text| scoped_view(scope, text));
+    load_board(view.as_deref().or(text.as_deref()))
+}
+
+/// The view of a whole board that `scope` asks for, or none when it finds no such job or no JSON.
+fn scoped_view(scope: Scope, text: &str) -> Option<String> {
+    let view = view_text(text, &scope.filter()).ok()?;
+    (!lacks_job(scope, &view)).then_some(view)
 }
 
 /// Whether scope names a job that a board view has no row for.
@@ -726,10 +738,7 @@ pub fn cas_scoped<T>(
                     // or when `scope` finds no such job or no JSON in it.
                     if !matches!(scope, Scope::Whole) {
                         let text = read.text.as_deref().filter(|_| read.patch);
-                        let view = text
-                            .and_then(|text| view_text(text, &scope.filter()).ok())
-                            .filter(|view| !lacks_job(scope, view));
-                        match view {
+                        match text.and_then(|text| scoped_view(scope, text)) {
                             Some(view) => read.text = Some(view),
                             None => scope = Scope::Whole,
                         }
