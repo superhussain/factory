@@ -808,7 +808,7 @@ keeps that worktree and its branch, lists `<worktree>: processes were not checke
 
 `cleanup` also removes the job's temp folder, `factory-<slug>-<job-id>` under the system
 temp root, for a merged, closed or done job. It keeps the folder while the worktree
-remains, and never follows a link.
+remains, and leaves a link in place. It lists either one under `left` and exits 1.
 
 `pull`, `push`, `sync` and `hold` delete a `.remote` byte-identical to its local
 file. For any other `.remote`, compare retained local and remote copies, explicitly merge/select,
