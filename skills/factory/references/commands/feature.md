@@ -203,7 +203,7 @@ feature.
     the final summary, the workspace check below, Held items, Commands, and the archive last.
     After the `merged:` line and the final summary are sent, run
     `"$RUNTIME" archive-workspace "$SLUG/<id>" --check`. If the output has a
-    `reason` (the workspace is gone, protected or not this job's), file nothing and go on to Held items.
+    `reason` (the workspace is gone, protected, in use or not this job's), file nothing and go on to Held items.
     Leftovers never include untracked `.context/` scratch, so a non-empty list means real work would be lost.
     If `leftovers` is not empty, write a file that starts with
     `Recommend: approve`, then `Left in Paseo workspace <would_archive> when <id> merged:`,
@@ -215,9 +215,9 @@ feature.
     `{"note": "workspace kept: leftovers follow-up not queued: <stderr line>"}` and go on to Held items.
     An `already in backlog:` line exits 0 and counts as queued.
     As the session's last command, once Held items and Commands allow it, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
-    It archives this session's Paseo workspace when it is the job's own worktree workspace,
-    or its orchestrator worktree workspace once
-    every job its workspace's agents ran is merged, closed or parked, and can end the session.
+    It archives this session's Paseo workspace when it is the job's own worktree workspace
+    or its orchestrator's, once no other agent in it is running and every other job
+    its agents ran is merged, closed or parked, and can end the session.
     It first saves uncommitted leftovers as a patch under `save_to`. It never archives a
     workspace labeled `persistent` or `poc` in Paseo, one whose labels it cannot read,
     one with `keep` set, or one whose save failed, and prints the reason instead.
