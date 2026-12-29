@@ -17,8 +17,8 @@ use crate::shared::consts::{PASEO_ID, TERMINAL};
 use crate::shared::exit::{exit, fail, Res, CONFLICT};
 use crate::shared::fs::{is_link, normpath, resolve, temp_root};
 use crate::shared::home::{device_name, factory_home, holder};
-use crate::shared::http::cas;
-use crate::shared::needs_host::needs_host;
+use crate::shared::http::{self, cas};
+use crate::shared::needs_host::{needs_host, HostWatch};
 use crate::shared::paseo::{paseo_session, paseo_workspace};
 use crate::shared::proc::{
     capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
@@ -741,15 +741,24 @@ fn keep_reason(lines: &[String]) -> Option<String> {
     }
 }
 
-/// True for an unclaimed open job that waits for a time or a host and needs nothing from a person.
-/// A wait for this `device` is over, since this process runs on it.
-fn parked(j: &Value, device: &str) -> bool {
+/// True for an unclaimed open job that needs nothing from a person.
+fn unattended(j: &Value) -> bool {
     j.get("stage")
         .and_then(Value::as_str)
         .is_some_and(|s| !TERMINAL.contains(&s) && s != "needs-human")
         && !truthy(j.get("needs"))
         && !truthy(j.get("claim"))
-        && (waiting_until(j).is_some() || needs_host(j).is_some_and(|h| h != device))
+}
+
+/// True when the session's own job waits for a time or for a host other than this `device`.
+fn parked(j: &Value, device: &str) -> bool {
+    unattended(j) && (waiting_until(j).is_some() || needs_host(j).is_some_and(|h| h != device))
+}
+
+/// True when another job in the workspace waits. Pickup may start it on any host once its needs_host
+/// is back, so that counts only while the host is offline, and an unread registry leaves the job open.
+fn neighbor_parked(j: &Value, hosts: &HostWatch) -> bool {
+    unattended(j) && (waiting_until(j).is_some() || hosts.holds(j).is_ok_and(|held| held.is_some()))
 }
 
 /// True when the job's agent is `agent`, or another one in workspace wks, on this Paseo server.
@@ -765,8 +774,8 @@ fn linked(j: &Value, wks: &str, server: &str, agent: &str, agents: &[Value]) -> 
         })
 }
 
-/// Why an orchestrator workspace wks stays, or None once every job its agents ran is merged, closed
-/// or parked.
+/// Why an orchestrator workspace wks stays, or None once every other job its agents ran is merged,
+/// closed or parked. The caller has checked `job_id` itself.
 fn orchestrator_reason(
     jobs: &[Value],
     job_id: &str,
@@ -774,7 +783,7 @@ fn orchestrator_reason(
     server: &str,
     agent: &str,
     agents: &[Value],
-    device: &str,
+    hosts: &HostWatch,
 ) -> Option<String> {
     let linked: Vec<&Value> = jobs
         .iter()
@@ -800,10 +809,12 @@ fn orchestrator_reason(
     let open: Vec<String> = linked
         .iter()
         .filter(|j| {
-            !j.get("stage")
-                .and_then(Value::as_str)
-                .is_some_and(|s| TERMINAL.contains(&s))
-                && !parked(j, device)
+            j.get("id").and_then(Value::as_str) != Some(job_id)
+                && !j
+                    .get("stage")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| TERMINAL.contains(&s))
+                && !neighbor_parked(j, hosts)
         })
         .map(|j| py_str(&j["id"]))
         .collect();
@@ -906,6 +917,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
     let stage = found.get("stage");
     let device = device_name(home);
     let waiting = parked(found, &device);
+    let hosts = HostWatch::new(home, &device, http::api);
     if !waiting
         && !stage
             .and_then(Value::as_str)
@@ -1002,7 +1014,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         };
         agents = listed;
         if let Some(reason) =
-            orchestrator_reason(jobs, job_id, wks, &server, &agent, &agents, &device)
+            orchestrator_reason(jobs, job_id, wks, &server, &agent, &agents, &hosts)
         {
             say(&dumps(
                 &json!({"archived": null, "reason": reason}),
@@ -1080,8 +1092,10 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
     }
     // Pickup messages a linked agent only while its marker exists, and this workspace's are going away.
     for j in jobs {
-        if parked(j, &device) && linked(j, wks, &server, &agent, &agents) {
-            let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
+        let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
+        if linked(j, wks, &server, &agent, &agents)
+            && (waiting && id == job_id || neighbor_parked(j, &hosts))
+        {
             let theirs = py_str(&j["paseo"]["agent"]);
             if let Some(marker) = claims::paseo_claim_path(home, id, &theirs) {
                 let _ = fs::remove_file(marker);
@@ -1411,7 +1425,26 @@ mod tests {
             json!({"id": "agent-2", "status": "idle", "workspaceId": "wks_0a1b"}),
             json!({"id": "agent-9", "status": "running", "workspaceId": "wks_9z"}),
         ];
-        let reason = |jobs: &[Value], agents: &[Value]| {
+        // HostWatch hands its home to the api, so here the home is the registry's reply.
+        fn api(
+            home: &Path,
+            _: &str,
+            _: &str,
+            _: Option<&[u8]>,
+            _: &[u16],
+            _: &[(&str, &str)],
+        ) -> Res<http::Response> {
+            Ok(http::Response {
+                status: 200,
+                headers: Vec::new(),
+                body: home.to_str().unwrap().into(),
+            })
+        }
+        let host_b = |offline: bool| {
+            json!([{"id": "host-b", "state": "active", "status": {"scheduler": "cron"}, "offline": offline}])
+                .to_string()
+        };
+        let reason_with = |registry: &str, jobs: &[Value], agents: &[Value]| {
             orchestrator_reason(
                 jobs,
                 "042-dark-mode",
@@ -1419,9 +1452,11 @@ mod tests {
                 "srv_1",
                 "agent-1",
                 agents,
-                "host-a",
+                &HostWatch::new(Path::new(registry), "host-a", api),
             )
         };
+        let offline = host_b(true);
+        let reason = |jobs: &[Value], agents: &[Value]| reason_with(&offline, jobs, agents);
         assert_eq!(reason(&jobs, &agents), None);
         let unlinked = [job("042-dark-mode", "merged", "srv_1", "agent-9")];
         assert_eq!(
@@ -1453,6 +1488,17 @@ mod tests {
             Some("workspace wks_0a1b still has open jobs: 043-other"),
             "a wait for this host is over"
         );
+        open[1]["needs_host"] = json!("host-b");
+        for registry in [&host_b(false), "not json"] {
+            assert_eq!(
+                reason_with(registry, &open, &agents).as_deref(),
+                Some("workspace wks_0a1b still has open jobs: 043-other"),
+                "{registry}"
+            );
+            let mut later = open.clone();
+            later[1]["not_before"] = json!("2999-01-01T00:00:00Z");
+            assert_eq!(reason_with(registry, &later, &agents), None, "{registry}");
+        }
     }
 
     #[test]

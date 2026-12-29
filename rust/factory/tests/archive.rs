@@ -16,6 +16,7 @@ const HOSTS: &str =
 /// The last calls of archive-finish. Nothing writes to the fixture folder after them.
 const FINISHED: &str = "workspace archive wks_0a1b\ninspect agent-1 --json\n";
 const NEEDS_HOST: &str = r#"{"needs_host":"host-b"}"#;
+const NOT_BEFORE: &str = r#"{"not_before":"2999-01-01T00:00:00Z"}"#;
 
 fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -50,7 +51,7 @@ fn setup(name: &str) -> Fixture {
 }
 
 /// A fixture whose Worker starts from `board`, stores each board write, and lists the job files in
-/// `<tmp>/jobs-reply`, or none without that file.
+/// `<tmp>/jobs-reply`, or none without that file. `<tmp>/hosts-reply` replaces `HOSTS`.
 fn setup_board(name: &str, board: &str) -> Fixture {
     let tmp = std::env::temp_dir().join(format!("factory-archive-{name}-{}", std::process::id()));
     fs::create_dir_all(&tmp).unwrap();
@@ -62,6 +63,7 @@ fn setup_board(name: &str, board: &str) -> Fixture {
     let port = listener.local_addr().unwrap().port();
     let board = Arc::new(Mutex::new(board.to_string()));
     let jobs_reply = tmp.join("jobs-reply");
+    let hosts_reply = tmp.join("hosts-reply");
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -78,7 +80,7 @@ fn setup_board(name: &str, board: &str) -> Fixture {
             let body = if text.starts_with("GET /api/jobs/") {
                 fs::read_to_string(&jobs_reply).unwrap_or_else(|_| "[]".into())
             } else if text.starts_with("GET /api/hosts") {
-                HOSTS.into()
+                fs::read_to_string(&hosts_reply).unwrap_or_else(|_| HOSTS.into())
             } else if text.starts_with("PUT /api/board") {
                 let head = text.find("\r\n\r\n").unwrap() + 4;
                 let length: usize = text[..head]
@@ -614,10 +616,7 @@ fn archive_finish_refuses_bad_job() {
 
 #[test]
 fn board_park_archives_workspace() {
-    for (name, patch) in [
-        ("park-host", NEEDS_HOST),
-        ("park-time", r#"{"not_before":"2999-01-01T00:00:00Z"}"#),
-    ] {
+    for (name, patch) in [("park-host", NEEDS_HOST), ("park-time", NOT_BEFORE)] {
         let f = setup_board(name, &claimed_board(&[]));
         let kept = f.home.join("worktrees/sample/042-dark-mode/keep.txt");
         fs::create_dir_all(kept.parent().unwrap()).unwrap();
@@ -732,6 +731,78 @@ fn board_park_keeps_other_work() {
         "workspace wks_0a1b has another running agent agent-2"
     );
     fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// A Worker reply for host-b: back online, or a registry that cannot be read.
+const HOST_B_UNHELD: [(&str, &str); 2] = [
+    (
+        "online",
+        r#"[{"id":"host-b","state":"active","status":{"scheduler":"cron"},"offline":false}]"#,
+    ),
+    ("unread", "not json"),
+];
+
+#[test]
+fn board_park_counts_a_neighbor_only_while_its_host_is_offline() {
+    let neighbor = |patch: Value| {
+        let mut j = json!({"id": "043-other", "project": "sample", "stage": "build",
+            "needs_host": "host-b", "paseo": {"server": "srv_1", "agent": "agent-1"}});
+        if !patch.is_null() {
+            j["not_before"] = patch;
+        }
+        claimed_board(&[j])
+    };
+    for (name, hosts) in HOST_B_UNHELD {
+        let f = setup_board(&format!("park-host-{name}"), &neighbor(Value::Null));
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        fs::write(f.tmp.join("hosts-reply"), hosts).unwrap();
+        let (_, stderr) = board_park(&f, "agent-1", NOT_BEFORE);
+        assert_eq!(
+            park_line(&stderr)["reason"],
+            "workspace wks_0a1b still has open jobs: 043-other",
+            "{name}"
+        );
+        fs::remove_dir_all(&f.tmp).unwrap();
+
+        let f = setup_board(
+            &format!("park-time-{name}"),
+            &neighbor(json!("2999-01-01T00:00:00Z")),
+        );
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        fs::write(f.tmp.join("hosts-reply"), hosts).unwrap();
+        let (_, stderr) = board_park(&f, "agent-1", NOT_BEFORE);
+        assert_eq!(park_line(&stderr)["archived"], "wks_0a1b", "{stderr}");
+        wait_for(&calls, FINISHED);
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn archive_workspace_keeps_an_open_neighbor_marker() {
+    let mut board = build_board(&[
+        json!({"id": "043-other", "project": "sample", "stage": "build",
+        "needs_host": "host-b", "paseo": {"server": "srv_1", "agent": "agent-1"}}),
+    ]);
+    board["jobs"][0]["stage"] = json!("merged");
+    for (name, hosts, kept) in [("offline", HOSTS, false)]
+        .into_iter()
+        .chain(HOST_B_UNHELD.map(|(name, hosts)| (name, hosts, true)))
+    {
+        let f = setup_board(&format!("merged-host-{name}"), &board.to_string());
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        fs::write(f.tmp.join("hosts-reply"), hosts).unwrap();
+        let marker = f.home.join("paseo-claims/043-other/agent-1");
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, "").unwrap();
+        let line = result_line(&archive_workspace(&f));
+        assert_eq!(line["archived"], "wks_0a1b", "{line}");
+        wait_for(&calls, FINISHED);
+        assert_eq!(marker.exists(), kept, "{name}");
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
 }
 
 #[test]
