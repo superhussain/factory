@@ -4396,6 +4396,7 @@ mod needs_host_test {
         );
         for (lead, line) in [
             (rollout(start.clone()), "waits for a batch"),
+            (unnamed(start.clone()), "waits for a batch"),
             (idea(ID, "alpha", start), "batches behind"),
         ] {
             let fx = setup(false);

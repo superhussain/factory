@@ -551,6 +551,7 @@ pub(super) fn batch_holds(
                 || closing(j)
                 || waiting_until(j).is_some()
                 || needs_host(j).is_some()
+                || rollout_without_host(j)
                 || tracer_building(j))
         {
             starters

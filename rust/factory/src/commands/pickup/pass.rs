@@ -1,6 +1,6 @@
 use super::*;
 
-/// The skip reason of a rollout job with no needs_host. Every pass prints it, so the pickup log says
+/// The skip reason of a rollout job with no needs_host. Every full pass prints it, so the pickup log says
 /// what to set.
 const NO_HOST: &str = r#"rollout job names no host, set {"needs_host": "<host-id>"} on the board"#;
 

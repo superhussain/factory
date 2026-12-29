@@ -28,7 +28,7 @@ use crate::shared::fs::{
 };
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{access_message, api, cas, quote};
-use crate::shared::needs_host::{context_host, needs_host, rollout_without_host};
+use crate::shared::needs_host::{context_host, needs_host, rollout_item, rollout_without_host};
 use crate::shared::paseo::{paseo_server, paseo_session};
 use crate::shared::proc::capture;
 use crate::shared::project::{project_files, r2_target, safe_job_folder};
@@ -4822,15 +4822,15 @@ fn backlog_depends(
     (refs, waiting)
 }
 
-/// (refs, why) for a line's Depends on: and Needs host: context.
+/// (refs, why) for a line's Depends on: and Needs host: context, and a rollout line with no host.
 fn backlog_waits(
     text: &str,
-    context: &str,
+    line: &Line,
     open_ids: &[Value],
     together: &[Value],
     same_call: &[(String, String)],
 ) -> (Vec<Value>, Option<String>) {
-    let (refs, waiting) = backlog_depends(text, context, same_call);
+    let (refs, waiting) = backlog_depends(text, &line.context, same_call);
     if let Some(waiting) = waiting {
         return (
             refs,
@@ -4844,7 +4844,10 @@ fn backlog_waits(
         .map(|r| &r["id"])
         .find(|id| open_ids.contains(id) && !together.contains(id))
         .map(|id| format!("it depends on {}, which is still open", py_str(Some(id))))
-        .or_else(|| context_host(context).map(|host| format!("it needs host {host}")));
+        .or_else(|| match context_host(&line.context) {
+            Some(host) => Some(format!("it needs host {host}")),
+            None => rollout_item(&line.feature).map(|_| "rollout job names no host".into()),
+        });
     (refs, held)
 }
 
@@ -5108,13 +5111,8 @@ fn batch(home: &Path, slug: &str, lead_id: &str, ids: &[String], o: &mut Out) ->
                     ));
                 }
                 for pick in &line_picks {
-                    let (refs, why) = backlog_waits(
-                        &backlog_text,
-                        &line(pick).context,
-                        &open_ids,
-                        &together,
-                        &same_call,
-                    );
+                    let (refs, why) =
+                        backlog_waits(&backlog_text, line(pick), &open_ids, &together, &same_call);
                     if let Some(why) = why {
                         return Err(fail(
                             audit_clean(&format!(
@@ -5194,7 +5192,7 @@ fn batch(home: &Path, slug: &str, lead_id: &str, ids: &[String], o: &mut Out) ->
                 if line_picks.contains(k) {
                     continue;
                 }
-                match backlog_waits(&backlog_text, &v.context, &open_ids, &together, &[]).1 {
+                match backlog_waits(&backlog_text, v, &open_ids, &together, &[]).1 {
                     None => candidates.push(v.entry.clone()),
                     Some(why) => {
                         waiting.push(format!("skipping {k} \"{}\": {why}", rstrip(&v.raw[6..])))
@@ -10070,6 +10068,20 @@ mod tests {
                 .unwrap(),
                 None
             );
+        }
+
+        #[test]
+        fn a_rollout_line_without_a_host_is_no_rider() {
+            let line = "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)";
+            for (context, why) in [
+                ("", "rollout job names no host"),
+                ("\n  Needs host: host-b", "it needs host host-b"),
+            ] {
+                let text = format!("{line}{context}\n");
+                let (_, found) = backlog_candidates(&text, "sample").remove(0);
+                let (_, held) = backlog_waits(&text, &found, &[], &[], &[]);
+                assert_eq!(held.as_deref(), Some(why));
+            }
         }
 
         #[test]
