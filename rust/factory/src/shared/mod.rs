@@ -1,11 +1,14 @@
 pub mod board;
 pub mod board_client;
+pub mod board_rows;
 pub mod build;
 pub mod conf;
 pub mod consts;
 pub mod exit;
 pub mod fs;
 pub mod guide;
+#[cfg(test)]
+pub mod heap;
 pub mod home;
 pub mod http;
 pub mod needs_host;

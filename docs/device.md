@@ -806,6 +806,10 @@ empty, cannot be resolved, is a link or sits under one, or, where there is no
 `/proc`, lsof is missing. It prints why and signals nothing. `cleanup` then
 keeps that worktree and its branch, lists `<worktree>: processes were not checked; fix the cause factory stop printed (remove the link or install lsof), or stop them and run git worktree remove yourself` under `left`, and exits 1.
 
+`cleanup` also removes the job's temp folder, `factory-<slug>-<job-id>` under the system
+temp root, for a merged, closed or done job. It keeps the folder while the worktree
+remains, and leaves a link in place. It lists either one under `left` and exits 1.
+
 `pull`, `push`, `sync` and `hold` delete a `.remote` byte-identical to its local
 file. For any other `.remote`, compare retained local and remote copies, explicitly merge/select,
 then delete only the reconciled conflict copy and push. Never upload `.remote`,

@@ -18,7 +18,8 @@ use crate::commands::activity::{
 use crate::commands::build_landed::run_gap;
 use crate::commands::pipeline::{run_check, CheckExit, PRE_REVIEW_RUNNING};
 use crate::commands::{checks, claims, ghpoll};
-use crate::shared::board::{job_base, read_board};
+use crate::shared::board::job_base;
+use crate::shared::board_client::read_job_board;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
 use crate::shared::exit::{exit, fail, Exit, Res, REPEATED, WATCHED};
@@ -930,7 +931,7 @@ fn watch_run(
     if session {
         (io.hold)(target)?;
     } else {
-        let board = read_board(home)?;
+        let board = read_job_board(home, job_id)?;
         let job = board["jobs"].as_array().and_then(|jobs| {
             jobs.iter()
                 .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
@@ -956,7 +957,7 @@ fn watch_run(
     let folder = home.join("jobs").join(slug).join(job_id);
     let mut pr_leg = if watch_pr {
         let mut host = ghpoll::Cached::new(home, PR_STATE_INTERVAL);
-        let data = read_board(home)?;
+        let data = read_job_board(home, job_id)?;
         let pr = checks::pr_on_board(&data, home, slug, job_id, true)?;
         let md = project_files(home, slug)?.0;
         let meta = frontmatter(&md)
@@ -1151,7 +1152,7 @@ fn round_wait_run(
     }
     (io.hold)(target)?;
     let board_rounds = || -> Res<Vec<Value>> {
-        let board = read_board(home)?;
+        let board = read_job_board(home, job_id)?;
         let job = board["jobs"].as_array().and_then(|jobs| {
             jobs.iter()
                 .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
@@ -1175,7 +1176,7 @@ fn round_wait_run(
     };
     let mut written = Value::Object(reviewers_of(&board_rounds()?[n - 1]));
     let board_job = || -> Res<Value> {
-        let board = read_board(home)?;
+        let board = read_job_board(home, job_id)?;
         Ok(board["jobs"]
             .as_array()
             .and_then(|jobs| jobs.iter().find(|j| j["id"] == job_id))
