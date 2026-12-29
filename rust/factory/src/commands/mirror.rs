@@ -8,8 +8,8 @@
 //! frame for REFRESH is refetched, and one that hasn't for MAX_AGE answers nothing, so a lost
 //! announcement or a snapshot that can't be refreshed never serves an old board for long.
 
-use std::collections::{HashMap, VecDeque};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::collections::VecDeque;
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -18,9 +18,9 @@ use serde_json::{json, Map, Value};
 
 use crate::commands::catch_up::random_hex;
 use crate::shared::board_client::{
-    addr_path, proof, same_secret, socket_path, view, Stream, MAX_PATCH_BYTES, MAX_PATCH_ROWS,
-    PROTOCOL,
+    addr_path, proof, same_secret, socket_path, Stream, MAX_PATCH_BYTES, MAX_PATCH_ROWS, PROTOCOL,
 };
+use crate::shared::board_rows::BoardRows;
 use crate::shared::fs::write_atomic;
 use crate::shared::http::api;
 use crate::shared::pyjson::{dumps, loads, COMPACT};
@@ -38,8 +38,7 @@ const MAX_AGE: Duration = Duration::from_secs(360);
 
 #[derive(Default)]
 struct State {
-    doc: Option<Value>,
-    text: Arc<String>,
+    board: Option<BoardRows>,
     etag: String,
     patch: bool,
     /// True while the mirror may answer: the socket is up and the mirror holds a board.
@@ -65,19 +64,24 @@ pub fn snapshot_path(home: &Path) -> PathBuf {
     home.join("cache").join("board.json")
 }
 
+/// The version fields and the board in the snapshot `moved_to` wrote, or None when it isn't one.
+fn snapshot(path: &Path) -> Option<(Value, BoardRows)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let (head, board) = text.split_once(",\"board\":")?;
+    let head = loads(&format!("{head}}}")).ok()?;
+    let board = BoardRows::parse(board.trim_end().strip_suffix('}')?).ok()?;
+    Some((head, board))
+}
+
 impl Mirror {
     /// A mirror seeded from the snapshot, if one is readable. It answers nothing until connected.
     pub fn new(home: &Path) -> Arc<Mirror> {
         let mut state = State::default();
-        if let Some(snap) = std::fs::read_to_string(snapshot_path(home))
-            .ok()
-            .and_then(|t| loads(&t).ok())
-        {
-            if let (Some(etag), Some(doc)) = (snap["etag"].as_str(), snap.get("board")) {
-                state.text = Arc::new(dumps(doc, COMPACT));
-                state.doc = Some(doc.clone());
+        if let Some((head, board)) = snapshot(&snapshot_path(home)) {
+            if let Some(etag) = head["etag"].as_str() {
+                state.board = Some(board);
                 state.etag = etag.to_string();
-                state.patch = snap["patch"] == true;
+                state.patch = head["patch"] == true;
                 state.seen.push_back(etag.to_string());
                 state.synced = std::fs::metadata(snapshot_path(home))
                     .and_then(|m| m.modified())
@@ -97,7 +101,7 @@ impl Mirror {
     /// The socket opened: answer from what the mirror holds while the caller refetches.
     pub fn connected(&self) {
         let mut s = self.state.lock().unwrap();
-        s.live = s.doc.is_some();
+        s.live = s.board.is_some();
     }
 
     /// The socket closed: answer nothing until the next connect.
@@ -116,14 +120,14 @@ impl Mirror {
             .is_none_or(|at| at.elapsed() >= REFRESH)
     }
 
-    /// The board's version and job rows, when the mirror holds a version other than `seen`.
+    /// The board's version and open job rows, when the mirror holds a version other than `seen`.
     pub fn jobs_since(&self, seen: &str) -> Option<(String, Vec<Value>)> {
         let s = self.state.lock().unwrap();
         if s.etag == seen {
             return None;
         }
-        let jobs = s.doc.as_ref()?["jobs"].as_array()?.clone();
-        Some((s.etag.clone(), jobs))
+        let board = s.board.as_ref().filter(|b| b.rows.is_some())?;
+        Some((s.etag.clone(), board.open_rows()))
     }
 
     /// Fetches the whole board. Returns how many jobs it holds, or the failure.
@@ -144,9 +148,12 @@ impl Mirror {
         }
         let etag = r.header("ETag").ok_or("the Worker sent no ETag")?;
         let etag = etag.strip_prefix("W/").unwrap_or(etag).to_string();
-        let text = r.text().map_err(|e| e.stderr.trim_end().to_string())?;
-        let doc = loads(&text).map_err(|e| format!("the board is not valid JSON: {e}"))?;
-        let jobs = doc["jobs"].as_array().map_or(0, Vec::len);
+        let patch = r.header("Accept-Patch").is_some();
+        let text = r.into_text().map_err(|e| e.stderr.trim_end().to_string())?;
+        let board =
+            BoardRows::parse(&text).map_err(|e| format!("the board is not valid JSON: {e}"))?;
+        drop(text);
+        let jobs = board.len();
         let mut s = self.state.lock().unwrap();
         // After a close since this fetch began, whatever the socket's own close and connect set
         // stands: not live, or live again on a new socket.
@@ -155,9 +162,8 @@ impl Mirror {
         if s.etag != etag && s.seen.contains(&etag) {
             s.synced = Some(Instant::now());
         } else {
-            s.patch = r.header("Accept-Patch").is_some();
-            s.text = Arc::new(dumps(&doc, COMPACT));
-            s.doc = Some(doc);
+            s.patch = patch;
+            s.board = Some(board);
             self.moved_to(&mut s, etag);
         }
         s.live = s.closes == closes || was_live;
@@ -183,36 +189,14 @@ impl Mirror {
         if s.etag != prev {
             return false;
         }
-        let Some(doc) = s.doc.as_mut() else {
+        let Some(board) = s.board.as_mut().filter(|b| b.rows.is_some()) else {
             return false;
         };
-        let Some(jobs) = doc["jobs"].as_array_mut() else {
-            return false;
-        };
-        let mut at: HashMap<String, usize> = jobs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, j)| Some((j.get("id")?.as_str()?.to_string(), i)))
-            .collect();
-        for row in frame["rows"].as_array().into_iter().flatten() {
-            let Some(id) = row.get("id").and_then(Value::as_str) else {
-                continue;
-            };
-            match at.get(id) {
-                Some(&i) => jobs[i] = row.clone(),
-                None => {
-                    at.insert(id.to_string(), jobs.len());
-                    jobs.push(row.clone());
-                }
-            }
-        }
-        if let Some(removed) = frame["removed"].as_array() {
-            jobs.retain(|j| !removed.contains(j.get("id").unwrap_or(&Value::Null)));
-        }
-        if let Some(updated) = frame.get("updated") {
-            doc["updated"] = updated.clone();
-        }
-        s.text = Arc::new(dumps(s.doc.as_ref().unwrap(), COMPACT));
+        board.apply(
+            frame["rows"].as_array().cloned().unwrap_or_default(),
+            frame["removed"].as_array().map_or(&[], Vec::as_slice),
+            frame.get("updated").cloned(),
+        );
         self.moved_to(s, etag.to_string());
         true
     }
@@ -226,15 +210,15 @@ impl Mirror {
         if s.seen.len() > SEEN {
             s.seen.pop_front();
         }
-        let snap = format!(
-            "{{\"etag\":{},\"patch\":{},\"board\":{}}}\n",
-            dumps(&Value::from(s.etag.as_str()), COMPACT),
-            s.patch,
-            s.text
-        );
+        let etag = dumps(&Value::from(s.etag.as_str()), COMPACT);
+        let mut snap = format!("{{\"etag\":{etag},\"patch\":{},\"board\":", s.patch).into_bytes();
+        if let Some(board) = &s.board {
+            let _ = board.write_to(&mut snap, &Map::new());
+        }
+        snap.extend_from_slice(b"}\n");
         let path = snapshot_path(&self.home);
         let _ = std::fs::create_dir_all(path.parent().unwrap())
-            .and_then(|_| write_atomic(&path, snap.as_bytes()));
+            .and_then(|_| write_atomic(&path, &snap));
         self.moved.notify_all();
     }
 
@@ -255,22 +239,18 @@ impl Mirror {
         }
     }
 
-    /// The board reply: its header and text, filtered when the request names a job or project.
-    fn board(&self, request: &Value) -> Option<(Value, Arc<String>)> {
+    /// The board reply: its header, the board, and the filter the request asks for.
+    fn board(&self, request: &Value) -> Option<(Value, BoardRows, Map<String, Value>)> {
         let s = self.state.lock().unwrap();
         if !s.live || s.synced.is_none_or(|at| at.elapsed() >= MAX_AGE) {
             return None;
         }
         let head = json!({"v": PROTOCOL, "ok": true, "etag": s.etag, "patch": s.patch});
-        let filter: Map<String, Value> = ["job", "project"]
+        let filter = ["job", "project", "open"]
             .iter()
             .filter_map(|k| Some((k.to_string(), request.get(*k)?.clone())))
             .collect();
-        if filter.is_empty() {
-            return Some((head, s.text.clone()));
-        }
-        let text = dumps(&view(s.doc.as_ref()?, &filter), COMPACT);
-        Some((head, Arc::new(text)))
+        Some((head, s.board.clone()?, filter))
     }
 
     /// Forwards a row PATCH to the Worker and returns its answer unchanged. A committed one goes
@@ -313,13 +293,13 @@ impl Mirror {
         if !s.live || s.etag != prev {
             return false;
         }
-        let Some(doc) = s.doc.as_ref() else {
+        let Some(board) = s.board.as_ref() else {
             return false;
         };
-        let was = doc["updated"].as_str().unwrap_or("");
+        let was = board.updated().as_str().unwrap_or("");
         let updated = match body["updated"].as_str() {
             Some(at) if at > was => Value::from(at),
-            _ => doc.get("updated").cloned().unwrap_or(Value::Null),
+            _ => board.updated().clone(),
         };
         let entries = body["rows"].as_array().into_iter().flatten();
         let (rows, removed): (Vec<&Value>, Vec<&Value>) =
@@ -380,12 +360,12 @@ impl Mirror {
         } else {
             match request["op"].as_str() {
                 Some("board") => match self.board(&request) {
-                    Some((head, text)) => {
-                        let stream = reader.get_mut();
-                        let _ = stream
-                            .write_all(format!("{head}\n").as_bytes())
-                            .and_then(|_| stream.write_all(text.as_bytes()))
-                            .and_then(|_| stream.write_all(b"\n"));
+                    Some((head, board, filter)) => {
+                        let mut out = BufWriter::with_capacity(64 * 1024, reader.get_mut());
+                        let _ = writeln!(out, "{head}")
+                            .and_then(|_| board.write_to(&mut out, &filter))
+                            .and_then(|_| out.write_all(b"\n"))
+                            .and_then(|_| out.flush());
                         return;
                     }
                     None => refused("the mirror is not live"),
@@ -570,8 +550,16 @@ mod tests {
         json!({"type": "rows", "etag": etag, "prev": prev, "updated": "2026-11-23T10:00:05Z", "rows": rows, "removed": removed})
     }
 
+    /// The whole board as the mirror would write it.
+    fn held(m: &Mirror) -> Value {
+        let mut out = Vec::new();
+        let board = m.state.lock().unwrap().board.clone().unwrap();
+        board.write_to(&mut out, &Map::new()).unwrap();
+        serde_json::from_slice(&out).unwrap()
+    }
+
     fn jobs(m: &Mirror) -> Value {
-        m.state.lock().unwrap().doc.as_ref().unwrap()["jobs"].clone()
+        held(m)["jobs"].clone()
     }
 
     #[test]
@@ -586,10 +574,7 @@ mod tests {
             json!(["2000-synthetic-spec"])
         )));
         assert_eq!(jobs(&m), json!([changed, added]));
-        assert_eq!(
-            m.state.lock().unwrap().doc.as_ref().unwrap()["updated"],
-            "2026-11-23T10:00:05Z"
-        );
+        assert_eq!(held(&m)["updated"], "2026-11-23T10:00:05Z");
         // A frame the mirror already has is skipped; one built on another version is a gap.
         assert!(m.apply(&frame("\"e2\"", E1, json!([]), json!([]))));
         assert!(!m.apply(&frame("\"e4\"", "\"e3\"", json!([]), json!([]))));
@@ -611,12 +596,41 @@ mod tests {
         // Seeded, but silent until the socket opens.
         assert!(again.board(&json!({})).is_none());
         again.connected();
-        let (head, text) = again.board(&json!({})).unwrap();
+        let (head, ..) = again.board(&json!({})).unwrap();
         assert_eq!(head["etag"], E1);
         assert_eq!(head["patch"], true);
-        assert_eq!(loads(&text).unwrap(), loads(board_json()).unwrap());
+        assert_eq!(held(&again), loads(board_json()).unwrap());
         again.closed();
         assert!(again.board(&json!({})).is_none());
+    }
+
+    #[test]
+    fn mirror_memory_stays_flat() {
+        use crate::shared::heap;
+        let row = |n: usize, stage: &str| json!({"id": format!("{n}-synthetic"), "stage": stage, "note": "x".repeat(2300)});
+        let rows: Vec<Value> = (0..600).map(|n| row(n, "merged")).collect();
+        let text = dumps(&json!({"updated": "", "jobs": rows}), COMPACT);
+        drop(rows);
+        let (m, _) = fetched("memory", vec![]);
+        let before = heap::live();
+        m.state.lock().unwrap().board = Some(BoardRows::parse(&text).unwrap());
+        let mut early = 0;
+        for n in 1..=100 {
+            let etag = |n: usize| format!("\"e{n}\"");
+            let changed = json!([row(n, "review")]);
+            assert!(m.apply(&frame(&etag(n + 1), &etag(n), changed, json!([]))));
+            if n == 10 {
+                early = heap::live();
+            }
+        }
+        let late = heap::live();
+        assert!(late.abs_diff(early) <= 64 * 1024, "{early} then {late}");
+        let held = late - before;
+        assert!(
+            held < text.len() as isize * 3 / 2,
+            "held {held} for a board of {}",
+            text.len()
+        );
     }
 
     #[test]
@@ -885,11 +899,8 @@ mod tests {
         assert_eq!(row["stage"], "build");
         let added = crate::commands::lookup::job_row(&home, "2001-add-csv-export").unwrap();
         assert_eq!(added["stage"], "idea");
-        {
-            let s = m.state.lock().unwrap();
-            assert_eq!(s.etag, "\"e2\"");
-            assert_eq!(s.doc.as_ref().unwrap()["updated"], "2026-11-23T10:00:05Z");
-        }
+        assert_eq!(m.state.lock().unwrap().etag, "\"e2\"");
+        assert_eq!(held(&m)["updated"], "2026-11-23T10:00:05Z");
         let methods: Vec<String> = seen
             .lock()
             .unwrap()
