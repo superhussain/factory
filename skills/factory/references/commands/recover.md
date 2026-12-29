@@ -12,6 +12,7 @@ from `$BASE`. If `worktree` exits 10, follow
 [Low disk space](../execution.md#low-disk-space) and stop. If the job isn't at spec,
 build, review, or approve, at `pr-open` with
 `automerge` true, or at `needs-human` with a current answer, report its stage and stop.
+If `<home>/backups/<slug>/<id>/` holds a patch saved from a parked session's workspace, read the newest one before continuing.
 
 | Stage | Action |
 | --- | --- |

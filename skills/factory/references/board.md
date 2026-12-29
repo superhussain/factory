@@ -162,9 +162,9 @@ session, and `{due, sent, session}` once pickup handed the job to one. Only pick
 
 Do these in order when a session parks its own job with `not_before` or `needs_host`:
 
-1. Push the job files.
+1. Push the job files, and commit and push any work in this workspace that the job still needs.
 2. Claim any job this session will do next.
 3. Send the closing message.
 4. Make the parking write the session's last command.
 
-`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` there means the workspace stays, and needs no action.
+`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` or an error there means the workspace stays. For `job files not pushed`, push them, then run `factory archive-workspace <slug>/<id>`. Any other reason needs no action.
