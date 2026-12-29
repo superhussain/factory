@@ -1,0 +1,2 @@
+skip 205-finish-the-rollout alpha: rollout job names no host, set {"needs_host": "<host-id>"} on the board
+host parity: would launch 0

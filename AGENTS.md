@@ -20,9 +20,9 @@ harness; neither needs Node, pnpm or mise. The affected targets cache under the 
 so build the binary first; `browser` binds owned ephemeral ports, so parallel
 jobs can run it at once. `browser` has no Nx dependency on `local`, so the two run side by side.
 
-`tools/rust-check.mjs` is the full Rust check: `cargo test`, the `host` build and the parity harness.
+`tools/rust-check.mjs` is the full Rust check: `cargo clippy`, `cargo test`, the `host` build and the parity harness.
 Pre-review runs it too. Files that passed on this host in the last 7 days run only the `host` build, so
-run it once on your final files instead of the three commands by hand. Run `pnpm install` before the
+run it once on your final files instead of the four commands by hand. Run `pnpm install` before the
 first cargo command, because it fills a missing `rust/target` with dependencies this host already compiled.
 
 Run one test group with `(cd rust && cargo test -p factory --bin factory <filter>)`. The factory

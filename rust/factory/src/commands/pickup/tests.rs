@@ -4396,6 +4396,7 @@ mod needs_host_test {
         );
         for (lead, line) in [
             (rollout(start.clone()), "waits for a batch"),
+            (unnamed(start.clone()), "waits for a batch"),
             (idea(ID, "alpha", start), "batches behind"),
         ] {
             let fx = setup(false);
@@ -4428,6 +4429,68 @@ mod needs_host_test {
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(!out.contains("launched"), "{out}");
         assert_eq!(fx.job(ID)["needs_host"], "host-b");
+        assert!(fx.job(ID).get("claim").is_none());
+    }
+
+    const LINE: &str = "- [ ] alpha: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)";
+    const NO_HOST_LINE: &str = r#"skip 205-finish-the-rollout alpha: rollout job names no host, set {"needs_host": "<host-id>"} on the board"#;
+
+    /// A rollout job as triage queues it, with no needs_host.
+    fn unnamed(extra: Value) -> Value {
+        let backlog = json!({"line": LINE, "decision": "approved", "by": "triage"});
+        with(
+            idea(ID, "alpha", json!({"refs": follow(), "backlog": backlog})),
+            extra,
+        )
+    }
+
+    #[test]
+    fn test_a_rollout_without_a_host_is_held() {
+        let start = json!({"priority": {"at": "2026-01-02T12:00:00Z"}});
+        for extra in [json!({}), json!({"needs_host": null}), start] {
+            let fx = setup(false);
+            fx.jobs(json!([
+                unnamed(extra.clone()),
+                idea("206-sample-next", "alpha", json!({}))
+            ]));
+            for args in [&["--dry-run"][..], &[]] {
+                let (code, out, err) = fx.pickup(args);
+                assert_eq!((code, err.as_str()), (0, ""), "{extra}");
+                assert!(lines(&out).contains(&NO_HOST_LINE), "{extra} {out}");
+            }
+            assert_eq!(fx.launched().len(), 1, "{extra}");
+            assert!(fx.job(ID).get("claim").is_none(), "{extra}");
+            assert!(fx.job("206-sample-next").get("claim").is_some(), "{extra}");
+        }
+    }
+
+    #[test]
+    fn test_a_rollout_with_its_host_online_launches() {
+        let fx = setup(false);
+        fx.jobs(json!([unnamed(json!({"needs_host": "host-b"}))]));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(launched_only(&out, ID), "{out}");
+    }
+
+    /// Someone clears the field after the pass read the board and before the claim.
+    #[test]
+    fn test_claim_ideas_checks_for_a_missing_host_again() {
+        let fx = setup(false);
+        fx.jobs(json!([unnamed(json!({"needs_host": "host-b"}))]));
+        let (state, reads) = (fx.state.clone(), std::cell::Cell::new(0));
+        fx.state.borrow_mut().extra = Some(Rc::new(move |method, path, _| {
+            if (method, path) == ("GET", "/api/board") {
+                reads.set(reads.get() + 1);
+                if reads.get() == 2 {
+                    state.borrow_mut().board["jobs"][0]["needs_host"] = Value::Null;
+                }
+            }
+            None
+        }));
+        let (code, out, err) = fx.pickup(&[]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(!out.contains("launched"), "{out}");
         assert!(fx.job(ID).get("claim").is_none());
     }
 

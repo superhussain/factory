@@ -122,7 +122,9 @@ effect. Setting it on an open job releases the writer's own claim, so a session 
 one board write and ends. `stuck` resumes it after that time.
 `needs_host` holds a job back from pickup, `ideas` and `stuck` while the host with that id is
 offline. The job does not count toward `max_inflight` while nobody claims it, and it never joins a
-batch. `{"needs_host": null}` clears it. `factory board` refuses an id that is not an active host
+batch. `{"needs_host": null}` clears it. Pickup and `ideas` never start an idea whose backlog line reads
+`Finish the rollout of <id> on <host>` while it has no `needs_host`, and `batch` refuses it as a rider.
+`factory board` refuses an id that is not an active host
 with a pickup heartbeat. Setting it on an open job releases the writer's own claim. A host shows as
 offline up to 30 minutes after its last report. A session that launches and still cannot reach the
 host sets `needs_host` again with a `not_before` 30 minutes ahead, then ends.
