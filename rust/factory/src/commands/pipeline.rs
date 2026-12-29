@@ -2379,6 +2379,7 @@ const PROTECTED_PATHS: &[&str] = &[
     "nx.json",
     "tools/verify.mjs",
     "tests/support/*",
+    "tools/rust-check.mjs",
     "tools/secret-scan.mjs",
     "pnpm-workspace.yaml",
     "*/pnpm-workspace.yaml",
@@ -7147,6 +7148,7 @@ mod tests {
                 "tests/support/browser-server.mjs",
                 "docs/trust.md",
                 "pnpm-lock.yaml",
+                "tools/rust-check.mjs",
                 "tools/secret-scan.mjs",
                 "pnpm-workspace.yaml",
                 "paseo-plugin/pnpm-workspace.yaml",
@@ -7170,6 +7172,7 @@ mod tests {
                     "paseo-plugin/pnpm-workspace.yaml",
                     "pnpm-workspace.yaml",
                     "tests/support/browser-server.mjs",
+                    "tools/rust-check.mjs",
                     "tools/secret-scan.mjs",
                     "tools/verify.mjs",
                 ]
