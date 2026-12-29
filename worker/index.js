@@ -1793,6 +1793,33 @@ function retroDocSplice(name, text, find, replace) {
   return { start, next };
 }
 
+// The lines of every section whose heading says "threat model", any case and any level, or "".
+// Any run of # can start a section, also in a list, a quote or a code block. Only a plain heading ends one.
+// From the first line of markup this does not parse, no section ends, and the lines before a section count
+// too, since they decide whether it is commented out. So a doubtful case is refused.
+function threatModelText(text) {
+  const kept = [];
+  const unparsed = []; // Every line from the first indented or nested code block, comment or HTML tag.
+  let level = 0; // The open section's heading level, or 0 outside one.
+  let fence = ""; // The open code block's marker, or "".
+  for (const line of text.split(/\r\n?|\n/)) {
+    const [, end] = /^ {0,3}(#{1,6})[ \t]+[\p{L}\p{N}]/u.exec(line) ?? [];
+    if (end && !fence && !unparsed.length && end.length <= level) level = 0;
+    const [, start, title] = /^[^\p{L}#]*(#+)(.*)/su.exec(line) ?? [];
+    if (start && (!level || start.length < level) && /threat[\W_]*model/i.test(title)) {
+      level = start.length;
+      kept.push(unparsed.join("\n"), fence);
+    }
+    if (level) kept.push(line);
+    const [, mark = "", rest] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+    if (unparsed.length || (!mark && /`{3}|~{3}|<!--|^[\s>*+\-\d.)]*<[a-z!?/]/i.test(line)))
+      unparsed.push(line);
+    if (!fence) fence = mark;
+    else if (mark.startsWith(fence) && !rest.trim()) fence = "";
+  }
+  return kept.join("\n");
+}
+
 // The text error in a spliced project file, or null.
 function retroDocTextError(name, next, start, replace) {
   const span = spliceLines(next, start, start + replace.length);
@@ -1820,8 +1847,12 @@ async function projectRetroPut(request, env, principal, slug, name) {
   const key = projectFileKey(slug, name);
   const current = await env.BUCKET.get(key);
   if (body.base_version !== storedVersion(current)) return reply("precondition failed", 412);
-  const splice = retroDocSplice(name, current ? await current.text() : "", body.find, body.replace);
+  const text = current ? await current.text() : "";
+  const splice = retroDocSplice(name, text, body.find, body.replace);
   if (splice instanceof Response) return splice;
+  // Only here, not in retroDocSplice: a person who approves a file proposal may change this section.
+  if (name === "project.md" && threatModelText(text) !== threatModelText(splice.next))
+    return reply("retro edits never change a project threat model", 403);
   const since = Date.now() - DAY_MS;
   const recent = (await listVersions(env, `project-history/${slug}/${name}/`, key)).filter(
     (v) => v.saved_by === "retro" && Date.parse(v.saved_at) > since,

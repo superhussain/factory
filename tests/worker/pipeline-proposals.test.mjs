@@ -717,6 +717,23 @@ test("approve saves the file's next version as the person, then drops the propos
   assert.deepEqual([retry.status, retry.text], [404, `no open proposal ${FILE_ID}`]);
 });
 
+test("a person can approve a file proposal that changes a project's threat model", async () => {
+  const s = await setup();
+  const text =
+    "---\nrepo: example/sample\nbase: main\ntitle: Sample\n---\n\n### Threat model\n\nTrusted: the owner.\n";
+  for (const key of ["projects/sample.md", "project-history/sample/project.md/000001.md"])
+    await s.bucket.put(key, text);
+  const edit = { find: "the owner", replace: "the owner and the team" };
+  const added = await s.proposeFile({ file: "sample/project.md", ...edit });
+  assert.deepEqual(JSON.parse(added.text), { id: FILE_ID, added: true });
+  const r = await s.decide("approve", { id: FILE_ID });
+  assert.equal(r.status, 200);
+  assert.equal(
+    s.bucket.objects.get("projects/sample.md").bytes.toString(),
+    text.replace(edit.find, edit.replace),
+  );
+});
+
 test("approve refuses 409 when find moved, keeps the proposal, and deny leaves the file", async () => {
   const s = await setup();
   await s.proposeFile();

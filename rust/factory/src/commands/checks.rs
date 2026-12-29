@@ -3799,15 +3799,11 @@ mod tests {
                 let home = bk_home(name, env);
                 let origin = if replies.is_empty() {
                     // Other tests bind only 127.0.0.1, so none can take this freed port on Linux.
-                    let host = if cfg!(target_os = "linux") {
+                    crate::shared::http::tests::refused_origin(if cfg!(target_os = "linux") {
                         "127.0.0.2"
                     } else {
                         "127.0.0.1"
-                    };
-                    let listener = std::net::TcpListener::bind((host, 0)).unwrap();
-                    let origin = format!("http://{host}:{}", listener.local_addr().unwrap().port());
-                    drop(listener);
-                    origin
+                    })
                 } else {
                     crate::shared::http::tests::serve(replies).0
                 };

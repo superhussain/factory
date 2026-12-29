@@ -234,7 +234,9 @@ A project file's Security section may have a `### Threat model` heading. It says
 or what the project defends against, what is trusted and what is out of scope. The
 security reviewer, and the code reviewer for security and bypass findings, drop a
 finding it puts out of scope. That finding is not CHANGES, a Fix now nit or a
-Follow-up. Without the heading, reviewers judge as before.
+Follow-up. The security and code review files each say how many they dropped, as
+`Dropped by threat model: <count>`. Without the heading, reviewers judge as before and
+write no count.
 
 A threat model can never rule out:
 
@@ -255,9 +257,12 @@ security floor or a project's Escalate trigger.
 These rules live in the reviewers' role text in the installed bundle, so a project
 file cannot change them (F9). Reviewers follow them, and no code enforces them. The
 threat model comes only from the project file, so a job's branch cannot widen it.
-Anyone who can save the project file can, including a service-token holder and
-`retro admit` for a project on the autonomy allowlist. So can anything on the host that
-can edit the cached copy in `projects/`.
+Anyone who can save the project file can, including a service-token holder. So can
+anything on the host that can edit the cached copy in `projects/`. A direct retro edit
+cannot. The Worker refuses one that adds, removes or changes text under a heading that
+says "threat model". It reads `#` headings only, so an underlined heading, a bold
+line, an HTML heading, or a tag or entity between the two words is not caught. A person
+can still approve a retro proposal that changes it.
 
 ## The operator-preferences envelope
 

@@ -74,6 +74,8 @@ Node versions, and nothing else. For 7 days the same files on the same host run 
 failed step keeps its exit code and records nothing. `node tools/rust-check.mjs seed` copies the
 dependencies this host already compiled into a worktree that has no `rust/target`. Both live in
 `~/.cache/factory-rust-check`, which keeps the newest 2 sets of dependencies at about 580 MB each.
+A passing run, also one that runs only the `host` build, replaces a set when the worktree has all of it
+and more, such as what `cargo clippy` compiled.
 Delete that folder to start from cold. CI does not use it.
 
 CI runs the same leaves once each in one Ubuntu pull-request workflow with

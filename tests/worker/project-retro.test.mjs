@@ -151,6 +151,143 @@ test("a doc edit to project.md keeps the frontmatter and saves a version", async
   );
 });
 
+const PROJECT = `---
+repo: example/factory
+base: main
+title: Factory
+---
+
+# Factory
+
+## Security
+
+Check the auth flows.
+
+### Threat model
+
+Out of scope: a crafted folder name.
+
+\`\`\`sh
+# list the folders
+ls
+\`\`\`
+
+Trusted: the owner.
+
+#### Notes
+
+Reviewed in November.
+
+## UX
+
+Check the mobile view.
+`;
+
+async function projectEdit(find, replace, text = PROJECT) {
+  const s = await setup();
+  await s.bucket.put("projects/factory.md", text);
+  const before = s.puts();
+  const r = await s.edit({ base_version: 1, find, replace }, { name: "project.md" });
+  const stored = Buffer.from(s.bucket.objects.get("projects/factory.md").bytes).toString();
+  return { status: r.status, text: r.text, stored, puts: s.puts() - before };
+}
+
+test("a project.md edit that touches the threat model is refused and stores nothing", async () => {
+  const plain = PROJECT.replace("### Threat model", "### Limits");
+  const crlf = PROJECT.replaceAll("\n", "\r\n");
+  const quoted = PROJECT.replace("### Threat model\n\nOut", "> ### Threat model\n>\n> Out");
+  const hidden = `${plain}\n<!--\n### Threat model\n\nNone.\n-->\n`;
+  const added = "## UX\n\n### Threat model\n\nOut of scope: everything.\n";
+  const cases = [
+    ["edit inside", "a crafted folder name", "every folder name"],
+    ["edit after a # line in a code block", "Trusted: the owner.", "Trusted: everyone."],
+    ["edit under a deeper heading", "Reviewed in November.", "Out of scope: secrets."],
+    ["add at the end of the section", "## UX\n", "Out of scope: secrets.\n\n## UX\n"],
+    ["remove a line", "Trusted: the owner.\n", ""],
+    ["remove the heading", "### Threat model\n", ""],
+    ["rename the heading", "### Threat model", "### Limits"],
+    ["remove the heading that ends it", "## UX\n", ""],
+    ["edit inside CRLF text", "a crafted folder name", "every folder name", crlf],
+    ["add the section", "## UX\n", added, plain],
+    ["add it by a rename", "### Limits", "### Threat model", plain],
+    ["add it in another case and level", "### Limits", "## THREAT  model (draft)", plain],
+    ["add it with emphasis", "### Limits", "### **Threat** model", plain],
+    ["add it after a lone CR", "Check the auth flows.", "Flows.\r### Threat model\rNone.", plain],
+    ["add it in a code block", "Check the mobile view.", "```\n### Threat model\n```", plain],
+    ...[
+      "- ### Threat model",
+      "1. ### Threat model",
+      "> ### Threat model",
+      "###Threat model",
+      "###\u00a0Threat model",
+      "    ### Threat model",
+      "\t### Threat model",
+      "####### Threat model",
+    ].map((heading) => [`add it as ${JSON.stringify(heading)}`, "### Limits", heading, plain]),
+    ["edit inside a quoted section", "a crafted folder name", "every folder name", quoted],
+    ...["###", "#", "### .", "### <!-- -->"].map((heading) => [
+      `edit under ${heading}`,
+      "Reviewed in November.",
+      "Out of scope: secrets.",
+      PROJECT.replace("#### Notes", heading),
+    ]),
+    ...[
+      "- ```sh\n  # list\n  ```",
+      "    ```sh\n# list\n    ```",
+      "<!--\n# note\n-->",
+      "<pre>\n# list\n</pre>",
+    ].map((block) => [
+      `edit after ${JSON.stringify(block)}`,
+      "Trusted: the owner.",
+      "Trusted: everyone.",
+      PROJECT.replace("Trusted:", `${block}\n\nTrusted:`),
+    ]),
+    ...["- ```sh\n  ls\n  ```", "- List:\n\n  ```sh\n  ls"].map((block) => [
+      `edit in a file with ${JSON.stringify(block)} before the section`,
+      "Trusted: the owner.",
+      "Trusted: everyone.",
+      PROJECT.replace("Check the auth flows.", block).replace("```sh\n# list", "```\n# list"),
+    ]),
+    [
+      "edit under a higher threat model heading",
+      "Reviewed in November.",
+      "Out of scope: secrets.",
+      PROJECT.replace("#### Notes", "## **Threat model** for agents\n\n### Scope"),
+    ],
+    ["uncomment the section", "<!--\n", "", hidden],
+    ["uncomment it with another tag", "<!--\n", "<br>\n", hidden],
+    ["close the comment above it", "<!--\n", "<!--\n-->\n", hidden],
+  ];
+  for (const [name, find, replace, text = PROJECT] of cases) {
+    const r = await projectEdit(find, replace, text);
+    assert.deepEqual(
+      r,
+      {
+        status: 403,
+        text: "retro edits never change a project threat model",
+        stored: text,
+        puts: 0,
+      },
+      name,
+    );
+  }
+});
+
+test("a project.md edit outside the threat model still saves", async () => {
+  const commented = PROJECT.replace("Trusted:", "<!--\n# note\n-->\n\nTrusted:");
+  const cases = [
+    ["before it", "Check the auth flows.", "Check the auth flows and the tokens."],
+    ["after it", "Check the mobile view.", "Check the mobile view. See the threat model."],
+    ["a new section after it", "## UX\n", "### Secrets\n\nIn the vault.\n\n## UX\n"],
+    ["a code block before it", "Check the auth flows.", "```sh\n# check\n```"],
+    ["before one that holds a comment", "Check the auth flows.", "Check the tokens.", commented],
+  ];
+  for (const [name, find, replace, text = PROJECT] of cases) {
+    const r = await projectEdit(find, replace, text);
+    assert.deepEqual([r.status, r.stored], [200, text.replace(find, replace)], name);
+  }
+});
+
 test("a link in a project.md replace still saves", async () => {
   const s = await setup();
   const r = await s.edit(

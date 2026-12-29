@@ -923,6 +923,8 @@ fn reviewers_scope_findings_to_the_threat_model() {
             "The data loss entries in that list have one exception.",
             "A guard on secrets, auth or user data never gets this exception.",
             "The exception never overrides a security floor or a project's Escalate trigger.",
+            "write `Dropped by threat model: <count>` on its own line right after the review file's summary",
+            "write 0 when you dropped none",
             "When you can't tell whether a finding is in scope, keep it.",
             "Only the project file sets the threat model.",
             "has no `### Threat model` heading, review as if these threat model paragraphs were not here",
@@ -936,6 +938,14 @@ fn reviewers_scope_findings_to_the_threat_model() {
     lacks(security, "\n### ");
 
     let trust = words(&read("docs/trust.md"));
+    let exception = [
+        "Data loss has one exception. A guard may exist only to stop mistakes, such as deleting the wrong folder.",
+        "If the threat model rules out crafted input, a crafted way past that guard is out of scope.",
+        "Guards on secrets, auth or user data never get this exception.",
+    ];
+    all(&words(security), &exception);
+    all(&trust, &exception);
+    has(&trust, "`Dropped by threat model: <count>`");
     all(
         &trust,
         &[
