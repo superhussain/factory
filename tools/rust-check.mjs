@@ -130,12 +130,40 @@ function seed({ root, cache, toolchain }) {
   console.log("rust-check: rust/target seeded from this host's cache");
 }
 
+// The compiled units of every dependency, as <profile>/build/<package>/<hash>.
+const units = (dir) =>
+  PROFILES.flatMap((profile) =>
+    readdirSync(join(dir, profile, "build"))
+      .filter((name) => name !== "factory")
+      .flatMap((name) =>
+        readdirSync(join(dir, profile, "build", name)).map((hash) => join(profile, name, hash)),
+      ),
+  );
+
+// A target replaces a seed only when it has every unit of that seed and more, such as the ones clippy
+// compiles. So a target without them never replaces a seed that has them.
+function extendsSeed(target, saved) {
+  const have = new Set(units(target));
+  const kept = units(saved);
+  return have.size > kept.length && kept.every((unit) => have.has(unit));
+}
+
 function saveDeps({ root, cache, toolchain }) {
+  const target = join(root, "rust", "target");
+  if (!PROFILES.every((profile) => existsSync(join(target, profile, "build")))) return;
   const deps = join(cache, "deps");
   const to = join(deps, depsKey(root, toolchain));
-  if (existsSync(to)) return;
+  if (existsSync(to) && !extendsSeed(target, to)) return;
   mkdirSync(deps, { recursive: true, mode: 0o700 });
-  copyWhole(join(root, "rust", "target"), to, join(deps, `tmp-${process.pid}`));
+  const temp = join(deps, `tmp-${process.pid}`);
+  const [next, old] = [`${temp}-next`, `${temp}-old`];
+  try {
+    copyWhole(target, next, temp);
+    if (existsSync(to)) renameSync(to, old);
+    renameSync(next, to);
+  } finally {
+    for (const dir of [next, old]) rmSync(dir, { recursive: true, force: true });
+  }
   const age = (name) => statSync(join(deps, name)).mtimeMs;
   const names = readdirSync(deps);
   const seeds = names.filter((n) => !n.startsWith("tmp-")).sort((a, b) => age(b) - age(a));
@@ -190,8 +218,9 @@ export function main(argv, { root = ROOT, cache = CACHE, run = spawn, toolchain 
       return code;
     }
   }
-  if (passed || !key) return 0;
+  if (!key) return 0;
   optional(() => {
+    if (passed) return;
     if (passKey(root, toolchain) !== key) {
       console.log("rust-check: passed, not recorded because files changed during the run");
       return;

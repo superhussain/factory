@@ -181,6 +181,46 @@ test("the cache keeps two seeds", (t) => {
   assert.equal(readdirSync(join(at.cache, "deps")).length, 2);
 });
 
+test("a pass replaces a seed that lacks the clippy output, also when it runs only the host build", (t) => {
+  const at = repo(t);
+  const deps = join(at.cache, "deps");
+  const clippy = (hash) =>
+    write(at.root, `rust/target/debug/build/sample-dep/${hash}/out`, "clippy");
+  const saved = () => {
+    const [seed, ...rest] = readdirSync(deps);
+    assert.deepEqual(rest, []);
+    return readdirSync(join(deps, seed, "debug", "build", "sample-dep"));
+  };
+  build(at.root);
+  check(t, at);
+  assert.deepEqual(saved(), ["1"]);
+  clippy("2");
+  assert.deepEqual(check(t, at).ran, HIT);
+  assert.deepEqual(saved(), ["1", "2"]);
+  clippy("3");
+  write(at.root, "rust/factory/src/main.rs", "two\n");
+  assert.deepEqual(check(t, at, { fail: "parity" }).code, 101);
+  assert.deepEqual(saved(), ["1", "2"]);
+  assert.deepEqual(check(t, at).ran, ALL);
+  assert.deepEqual(saved(), ["1", "2", "3"]);
+});
+
+test("a target without the clippy output never replaces a seed that has it", (t) => {
+  const at = repo(t);
+  const unit = (hash) => join(at.root, "rust/target/debug/build/sample-dep", hash);
+  build(at.root);
+  write(unit("2"), "out", "clippy");
+  check(t, at);
+  rmSync(unit("2"), { recursive: true });
+  for (const hash of ["3", "4"]) write(unit(hash), "out", "other");
+  check(t, at);
+  const [seed] = readdirSync(join(at.cache, "deps"));
+  assert.deepEqual(readdirSync(join(at.cache, "deps", seed, "debug", "build", "sample-dep")), [
+    "1",
+    "2",
+  ]);
+});
+
 test("a stopped copy never counts as a seed and is deleted after a day", (t) => {
   const at = repo(t);
   const deps = join(at.cache, "deps");
