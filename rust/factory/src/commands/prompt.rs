@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::cli::Call;
 use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::dev_port::{claim_port, port_range};
+use crate::commands::diff_parts::reading_lines;
 use crate::shared::board::{job_base, job_branch, lead_of, on_job_branch, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
@@ -750,6 +751,15 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
     {
         lines.push(format!(
             "Branch diff: git diff origin/{base}...{tree_branch} (where your role file says factory/<id>, use {tree_branch})"
+        ));
+    }
+    if review || role == "approve" {
+        lines.extend(reading_lines(
+            &home,
+            &slug,
+            &job_id,
+            &worktrees.join(&tree_id),
+            &base,
         ));
     }
     if let Some((_, text)) = pipeline.iter().find(|(s, _)| *s == stage) {
