@@ -1808,7 +1808,8 @@ function threatModelText(text) {
     const [, start, title] = /^[^\p{L}#]*(#+)(.*)/su.exec(line) ?? [];
     if (start && (!level || start.length < level) && /threat[\W_]*model/i.test(title)) {
       level = start.length;
-      kept.push(unparsed.join("\n"), fence);
+      // Stored text never holds \0, so a section start cannot match blank lines.
+      kept.push("\0", unparsed.join("\n"), fence);
     }
     if (level) kept.push(line);
     const [, mark = "", rest] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];

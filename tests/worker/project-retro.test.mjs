@@ -263,6 +263,12 @@ test("a project.md edit that touches the threat model is refused and stores noth
         "- Trusted: the owner.\n",
       ),
     ],
+    [
+      "replace the blank lines before a second indented section",
+      "A\n\n\n",
+      "A\n## Extra\nnew text\n",
+      `${plain}\n### Threat model\nA\n\n\n ### Threat model\nB\n`,
+    ],
     ["uncomment the section", "<!--\n", "", hidden],
     ["uncomment it with another tag", "<!--\n", "<br>\n", hidden],
     ["close the comment above it", "<!--\n", "<!--\n-->\n", hidden],
