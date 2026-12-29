@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::commands::claims::REVIEWERS;
 use crate::commands::sync::job_lock;
 use crate::shared::exit::Res;
-use crate::shared::fs::{io_fail, read_text};
+use crate::shared::fs::io_fail;
 use crate::shared::py::{splitlines, strip};
 
 /// N in `<prefix>N`, written the way format! writes it, so `round-01` is not round 1.
@@ -50,20 +50,37 @@ pub fn archived_decisions(folder: &Path) -> io::Result<Vec<(u32, u32, PathBuf)>>
     Ok(found)
 }
 
-/// Whether the newest archived decision says ESCALATE.
-pub fn archived_escalation(folder: &Path) -> io::Result<bool> {
-    let Some((_, _, path)) = archived_decisions(folder)?.pop() else {
-        return Ok(false);
+/// The decision that counts now: decision.md, or the newest archived one when decision.md is missing
+/// or is an archived copy that a pull restored. An unreadable decision.md is returned as it is.
+pub fn decision_in_force(folder: &Path) -> io::Result<Option<PathBuf>> {
+    let decision = folder.join("decision.md");
+    let bytes = match fs::read(&decision) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Ok(Some(decision)),
     };
-    Ok(splitlines(&read_text(&path)?, false)
+    let archived = archived_decisions(folder)?;
+    let mut superseded = bytes.is_none();
+    for (_, _, path) in &archived {
+        superseded = superseded || Some(fs::read(path)?) == bytes;
+    }
+    if superseded {
+        return Ok(archived.into_iter().next_back().map(|(_, _, path)| path));
+    }
+    Ok(Some(decision))
+}
+
+/// Whether a decision's first non-empty line says ESCALATE.
+pub fn says_escalate(text: &str) -> bool {
+    splitlines(text, false)
         .into_iter()
         .map(strip)
         .find(|l| !l.is_empty())
-        .is_some_and(|l| l.starts_with("ESCALATE")))
+        .is_some_and(|l| l.starts_with("ESCALATE"))
 }
 
 /// The round a job's current decision.md judged: the newest passing round before the current one,
-/// or the current round when that one already has an archived decision.
+/// or the current round when that one already has an archived decision or when no earlier round passed.
 fn judged_round(rounds: &[Value], archived: &[(u32, u32, PathBuf)]) -> u32 {
     let passed = |round: &Value| {
         REVIEWERS
@@ -242,7 +259,9 @@ mod tests {
             .map(|(round, copy, _)| (round, copy))
             .collect();
         assert_eq!(found, [(9, 1), (9, 2), (9, 10), (10, 1)]);
-        assert!(archived_escalation(&folder).unwrap());
+        let newest = decision_in_force(&folder).unwrap().unwrap();
+        assert_eq!(newest, folder.join("round-10/decision.md"));
+        assert!(says_escalate(&fs::read_to_string(&newest).unwrap()));
         assert!(archived_decisions(&folder.join("missing"))
             .unwrap()
             .is_empty());

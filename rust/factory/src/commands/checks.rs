@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::claims::{blocking, mine, new_claim};
-use crate::commands::decision_archive::archived_escalation;
+use crate::commands::decision_archive::{decision_in_force, says_escalate};
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
 use crate::shared::board::{
@@ -25,7 +25,7 @@ use crate::shared::home::holder;
 use crate::shared::http::{api_url, cas, platform_agent, urlopen_detail};
 use crate::shared::proc::{capture, which};
 use crate::shared::project::{project_files, r2_target, safe_job_folder, sha};
-use crate::shared::py::{os_error, printable_line, splitlines, strip};
+use crate::shared::py::{os_error, printable_line, strip};
 use crate::shared::pyjson::{dumps, loads, DEFAULT};
 use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_str, truthy};
@@ -308,29 +308,28 @@ fn escalation_hold(home: &Path, slug: &str, job_id: &str) -> Res<Option<&'static
         Ok(false) => {}
         _ => return unreadable,
     }
-    let text = match read_text(&decision) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let Ok(folder) = safe_job_folder(home, slug, job_id) else {
-                return unreadable;
-            };
-            return match archived_escalation(&folder) {
-                Ok(escalated) => {
-                    Ok(escalated.then_some("has an earlier decision that says ESCALATE"))
-                }
-                Err(_) => unreadable,
-            };
-        }
-        Err(_) => return unreadable,
+    if read_text(&decision).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+        return unreadable;
+    }
+    let uncheckable = Ok(Some(
+        "has a job folder that cannot be checked for an earlier ESCALATE",
+    ));
+    let Ok(folder) = safe_job_folder(home, slug, job_id) else {
+        return uncheckable;
     };
-    let first = splitlines(&text, false)
-        .into_iter()
-        .map(strip)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    Ok(first
-        .starts_with("ESCALATE")
-        .then_some("has a decision.md that says ESCALATE"))
+    let path = match decision_in_force(&folder) {
+        Ok(Some(path)) => path,
+        Ok(None) => return Ok(None),
+        Err(_) => return uncheckable,
+    };
+    let Ok(text) = read_text(&path) else {
+        return uncheckable;
+    };
+    Ok(says_escalate(&text).then_some(if path == decision {
+        "has a decision.md that says ESCALATE"
+    } else {
+        "has an earlier decision that says ESCALATE"
+    }))
 }
 
 fn stamp_of(v: Option<&Value>) -> Option<i64> {

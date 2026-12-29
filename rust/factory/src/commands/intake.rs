@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
-use crate::commands::decision_archive::archived_escalation;
+use crate::commands::decision_archive::{decision_in_force, says_escalate};
 use crate::commands::pipeline::decision_verdict;
 use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
@@ -5554,11 +5554,16 @@ fn approve_press_text(at: &str, earlier: &str) -> String {
 fn approve_target(home: &Path, slug: &str, job_id: &str) -> Res<(PathBuf, String)> {
     let folder = safe_job_folder(home, slug, job_id)?;
     let file = folder.join("decision.md");
-    let earlier = read_text(&file).unwrap_or_default();
-    let escalated = if file.exists() {
-        decision_verdict(&earlier).is_some_and(|v| v["verdict"] == "ESCALATE")
-    } else {
-        archived_escalation(&folder).map_err(|e| io_fail(e, &folder))?
+    let (earlier, escalated) = match decision_in_force(&folder).map_err(|e| io_fail(e, &folder))? {
+        Some(path) if path != file => {
+            let archived = read_text(&path).map_err(|e| io_fail(e, &path))?;
+            (String::new(), says_escalate(&archived))
+        }
+        _ => {
+            let earlier = read_text(&file).unwrap_or_default();
+            let escalated = says_escalate(&earlier);
+            (earlier, escalated)
+        }
     };
     if escalated {
         return Err(fail(
@@ -6986,6 +6991,21 @@ mod tests {
         std::fs::write(job.join("decision.md"), "CHANGES\n").unwrap();
         let (_, earlier) = approve_target(&home, "sample", "042-sample-export").unwrap();
         assert_eq!(earlier, "CHANGES\n");
+    }
+
+    #[test]
+    fn approve_target_reads_past_a_restored_decision() {
+        let approval = approve_decision_text("Ship it.", "");
+        for (newest, refused) in [("ESCALATE: needs a person\n", true), ("CHANGES\n", false)] {
+            let (home, job) = archived_home("approve-restored", &approval);
+            std::fs::write(job.join("decision.md"), &approval).unwrap();
+            std::fs::create_dir(job.join("round-2")).unwrap();
+            std::fs::write(job.join("round-2/decision.md"), newest).unwrap();
+            match approve_target(&home, "sample", "042-sample-export") {
+                Err(e) => assert!(refused && e.code == 2),
+                Ok((_, earlier)) => assert!(!refused && earlier.is_empty()),
+            }
+        }
     }
 
     #[test]
