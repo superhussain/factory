@@ -810,7 +810,7 @@ pub(crate) fn pull_job(home: &Path, slug: &str, job_id: &str) -> Res<(String, Ve
 /// leaves matching R2, since the session took R2's version; a file edited here keeps its base.
 /// Until R2's bytes are written beside a replaced file, ready to rename, its entry also holds
 /// `pre_pull_sha256`, the hash of the bytes being replaced, so a pull cut short before then is
-/// finished by the next one.
+/// finished by the next one. For a file missing here it is null and stays until the rename.
 pub(crate) fn pull_job_files(
     home: &Path,
     slug: &str,
@@ -843,6 +843,7 @@ fn pull_files(
         remote.retain(|rel, _| rel == name);
     }
     let (mut got, mut unpushed, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut archived = false;
     for (rel, tag) in &remote {
         let path = folder.join(rel);
         let data = local_bytes(&path);
@@ -871,6 +872,19 @@ fn pull_files(
             }
             conflicts.push(rel.clone());
         } else if data.is_none() || matches("sha256") || matches(PRE_PULL) {
+            // The approver's prompt moved it to round-N/. Bringing the same copy back would undo that.
+            if rel == "decision.md"
+                && only.is_none()
+                && data.is_none()
+                && stored("etag") == Some(&tag_value)
+                && stored(PRE_PULL).is_none()
+                && !archived_decisions(&folder)
+                    .map_err(|e| os_fail(e, &folder))?
+                    .is_empty()
+            {
+                archived = true;
+                continue;
+            }
             // The local bytes are the last sync's, or the ones a pull cut short before its write
             // meant to replace: either way they hold no edit, so R2's copy may replace them.
             if matches("sha256") && stored("etag") == Some(&tag_value) {
@@ -917,12 +931,16 @@ fn pull_files(
             // push or pull must not take them as unedited. The base stays, so a kill on either
             // side of the rename leaves an edit to meet a 412. A kill between this save and the
             // rename only costs the heal: the old bytes then push as an edit and meet a 412.
-            if let Some(Value::Object(e)) = manifest.get_mut(rel) {
-                e.shift_remove(PRE_PULL);
+            // A file missing here has no bytes to mistake, so its null stays until the rename: a
+            // decision.md without it would read as archived, and R2's newer one would never land.
+            if data.is_some() {
+                if let Some(Value::Object(e)) = manifest.get_mut(rel) {
+                    e.shift_remove(PRE_PULL);
+                }
+                save_manifest(&folder, &manifest).inspect_err(|_| {
+                    let _ = fs::remove_file(&tmp);
+                })?;
             }
-            save_manifest(&folder, &manifest).inspect_err(|_| {
-                let _ = fs::remove_file(&tmp);
-            })?;
             let target = if edited {
                 dot_remote(&path)
             } else {
@@ -943,9 +961,12 @@ fn pull_files(
                 continue;
             }
             // A deliberate pull took R2's version, so once the bytes are here the base goes.
-            if !auto {
+            if data.is_none() || !auto {
                 if let Some(Value::Object(e)) = manifest.get_mut(rel) {
-                    e.shift_remove("base");
+                    e.shift_remove(PRE_PULL);
+                    if !auto {
+                        e.shift_remove("base");
+                    }
                 }
                 save_manifest(&folder, &manifest)?;
             }
@@ -971,6 +992,15 @@ fn pull_files(
     }
     if !conflicts.is_empty() {
         line += &format!(", conflict: {}", conflicts.join(", "));
+    }
+    // The daemon logs what follows the first comma, and would repeat these on every row change.
+    if let Some(name) = only.filter(|_| remote.is_empty() && !auto) {
+        line += &format!(", not in R2: {name}");
+    }
+    if archived && !auto {
+        line += &format!(
+            ", skipped: decision.md (the decision in round-N/ counts; factory pull {slug}/{job_id} decision.md would replace it with R2's older copy)"
+        );
     }
     Ok((line, conflicts, got))
 }
@@ -1040,7 +1070,11 @@ pub fn keep_remote(call: &Call) -> Res<()> {
 }
 
 pub fn pull(call: &Call) -> Res<()> {
-    let (home, slug, job_id) = r2_target(&call.args[0], false)?;
+    let only = call.args.get(1).map(String::as_str);
+    let (home, slug, job_id) = r2_target(&call.args[0], only.is_some())?;
+    if let Some(rel) = only.filter(|rel| !JOB_REL.is_full(rel)) {
+        return Err(fail(format!("{} is not a job file", repr(rel)), 2));
+    }
     if job_id.is_empty() {
         let dirty = pull_project(&home, &slug)?;
         if dirty {
@@ -1050,7 +1084,7 @@ pub fn pull(call: &Call) -> Res<()> {
         }
         return Ok(());
     }
-    let (line, conflicts) = pull_job(&home, &slug, &job_id)?;
+    let (line, conflicts, _) = pull_files(&home, &slug, &job_id, false, only)?;
     println!("{line}");
     if !conflicts.is_empty() {
         return Err(conflict_exit(&conflicts));
@@ -1104,6 +1138,7 @@ pub fn sync(call: &Call) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::decision_archive::decision_in_force;
     use crate::shared::fs::temp_dir;
     use crate::shared::http::tests::home_for;
 
@@ -1127,6 +1162,130 @@ mod tests {
             None => std::env::remove_var("FACTORY_HOME"),
         }
         result
+    }
+
+    /// A job whose pushed APPROVE was rewritten as ESCALATE, then archived in round-1/. R2 lists
+    /// decision.md with this ETag and serves `body`. `extra` joins its manifest entry.
+    fn archived_home(name: &str, etag: &'static str, body: &'static str, extra: Value) -> PathBuf {
+        let list = json!([{"name": "decision.md", "etag": etag}]).to_string();
+        let list: &'static str = Box::leak(list.into_boxed_str());
+        let (origin, _) = crate::shared::http::tests::serve(vec![
+            (200, list, vec![]),
+            (200, body, vec![("ETag", etag)]),
+            (200, list, vec![]),
+            (200, body, vec![("ETag", etag)]),
+        ]);
+        let home = job_home(name, &origin, &[("decision.md", b"APPROVE\n")]);
+        let folder = home.join("jobs/alpha/042-sample-export");
+        let mut entry = json!({"etag": "\"d1\"", "sha256": sha(b"APPROVE\n")});
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let manifest = json!({"decision.md": entry}).to_string();
+        fs::write(folder.join(".sync.json"), manifest).unwrap();
+        fs::write(folder.join("decision.md"), "ESCALATE\n").unwrap();
+        fs::create_dir(folder.join("round-1")).unwrap();
+        fs::rename(
+            folder.join("decision.md"),
+            folder.join("round-1/decision.md"),
+        )
+        .unwrap();
+        home
+    }
+
+    #[test]
+    fn pull_leaves_an_archived_decision() {
+        let home = archived_home("sync-pull-archived", "\"d1\"", "APPROVE\n", json!({}));
+        let folder = home.join("jobs/alpha/042-sample-export");
+        let (line, _) = pull_job(&home, "alpha", "042-sample-export").unwrap();
+        assert!(!folder.join("decision.md").exists(), "{line}");
+        let in_force = decision_in_force(&folder).unwrap().unwrap();
+        assert_eq!(in_force, folder.join("round-1/decision.md"));
+        assert_eq!(read_text(&in_force).unwrap(), "ESCALATE\n");
+        assert_eq!(line, "pulled 0 files, skipped: decision.md (the decision in round-N/ counts; factory pull alpha/042-sample-export decision.md would replace it with R2's older copy)");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Pulls an archived_home job and returns the summary line and the decision.md that came back.
+    fn pulled_decision(home: &Path, only: Option<&str>) -> (String, String) {
+        let (line, _, _) = pull_files(home, "alpha", "042-sample-export", false, only).unwrap();
+        let text = read_text(&home.join("jobs/alpha/042-sample-export/decision.md")).unwrap();
+        fs::remove_dir_all(home).unwrap();
+        (line, text)
+    }
+
+    #[test]
+    fn pull_restores_a_named_decision() {
+        let home = archived_home("sync-pull-named", "\"d1\"", "APPROVE\n", json!({}));
+        assert_eq!(
+            pulled_decision(&home, Some("decision.md")),
+            ("pulled 1 files".to_string(), "APPROVE\n".to_string())
+        );
+    }
+
+    #[test]
+    fn pull_names_a_file_r2_does_not_have() {
+        let home = archived_home("sync-pull-not-in-r2", "\"d1\"", "APPROVE\n", json!({}));
+        let pulled =
+            pull_files(&home, "alpha", "042-sample-export", false, Some("ship.md")).unwrap();
+        assert_eq!(pulled.0, "pulled 0 files, not in R2: ship.md");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn pull_takes_a_newer_decision() {
+        let home = archived_home(
+            "sync-pull-newer-decision",
+            "\"d2\"",
+            "APPROVE again\n",
+            json!({}),
+        );
+        assert_eq!(
+            pulled_decision(&home, None),
+            ("pulled 1 files".to_string(), "APPROVE again\n".to_string())
+        );
+    }
+
+    #[test]
+    fn pull_finishes_a_cut_short_decision() {
+        let cut = json!({"pre_pull_sha256": sha(b"CHANGES\n")});
+        let home = archived_home("sync-pull-cut-short", "\"d1\"", "APPROVE\n", cut);
+        assert_eq!(
+            pulled_decision(&home, None),
+            ("pulled 1 files".to_string(), "APPROVE\n".to_string())
+        );
+    }
+
+    #[test]
+    fn pull_finishes_a_decision_whose_rename_failed() {
+        for auto in [true, false] {
+            let name = format!("sync-pull-rename-failed-{auto}");
+            let home = archived_home(&name, "\"d2\"", "ESCALATE again\n", json!({}));
+            let folder = home.join("jobs/alpha/042-sample-export");
+            let decision = folder.join("decision.md");
+            // A folder in the way makes the rename fail.
+            BEFORE_REPLACE.set(Some(|path: &Path| fs::create_dir(path).unwrap()));
+            let failed = pull_job_files(&home, "alpha", "042-sample-export", auto);
+            BEFORE_REPLACE.set(None);
+            assert!(failed.is_err());
+            fs::remove_dir(&decision).unwrap();
+            let (line, _, _) = pull_job_files(&home, "alpha", "042-sample-export", auto).unwrap();
+            assert_eq!(line, "pulled 1 files", "auto {auto}");
+            assert_eq!(read_text(&decision).unwrap(), "ESCALATE again\n");
+            // The marker is gone, so archiving this decision later keeps it archived.
+            let manifest = read_text(&folder.join(".sync.json")).unwrap();
+            assert!(!manifest.contains(PRE_PULL), "{manifest}");
+            fs::remove_dir_all(home).unwrap();
+        }
+    }
+
+    #[test]
+    fn auto_pull_leaves_the_archive_quietly() {
+        let home = archived_home("sync-pull-auto", "\"d1\"", "APPROVE\n", json!({}));
+        let pulled = pull_job_files(&home, "alpha", "042-sample-export", true).unwrap();
+        assert_eq!(pulled, ("pulled 0 files".to_string(), vec![], vec![]));
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

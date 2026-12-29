@@ -22,8 +22,8 @@ fn skill_uses_checks() {
          the note `merge stalled: exit 3 twice` and `needs` `merge or close PR #<n>: checks or \
          mergeability stayed pending`. Nothing merges. \
          Exit 1 names failing checks. Exit 4: no open PR. Exit 5: no usable gh reply. \
-         Exit 6: `gh pr update-branch` failed, or the PR conflicts with `$BASE` and GitHub ran no checks; treat it as a merge conflict. Exit 7 means the approver escalated the job: the board marks it escalated or its decision.md \
-         says ESCALATE. Nothing merges. Patch {\"automerge\": false, \"escalated\": true, \"needs\": \"review \
+         Exit 6: `gh pr update-branch` failed, or the PR conflicts with `$BASE` and GitHub ran no checks; treat it as a merge conflict. Exit 7 means the approver escalated the job: the board marks it escalated, or its decision.md \
+         says ESCALATE, or the newest archived decision does while no new one is written. Nothing merges. Patch {\"automerge\": false, \"escalated\": true, \"needs\": \"review \
          and merge PR #<n>: the approver escalated it\", \"note\": \"escalated: checks held the merge\"} \
          and stop. Exit 8: earned autonomy holds the class after a revert; checks already set \
          automerge false and needs. Stop. Exit 9: no checks ran and the project file does not set \
