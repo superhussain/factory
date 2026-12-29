@@ -880,6 +880,7 @@ fn archive_workspace_parked_check() {
     };
     let mut board = build_board(&[]);
     let f = setup_board("open-check", &board.to_string());
+    fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
     let out = check(&f);
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
