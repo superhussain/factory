@@ -701,7 +701,7 @@ pub(crate) fn move_refusal(
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 if archived_decisions(&folder).is_ok_and(|found| !found.is_empty()) {
                     return Some(format!(
-                        "{job_id} cannot set automerge true: its earlier decision.md was archived and the approver has not written a new one. Nothing was written."
+                        "{job_id} cannot set automerge true: its earlier decision.md was archived and no newer one is on this host. Run factory pull {slug}/{job_id} to fetch one, or run the approver if there is none, then retry. Nothing was written."
                     ));
                 }
                 return Some(format!(
@@ -2238,7 +2238,7 @@ mod tests {
         let set = json!({"automerge": true});
         assert_eq!(
             move_refusal(&home, job, Some(&found), set.as_object().unwrap()).unwrap(),
-            "042-sample-export cannot set automerge true: its earlier decision.md was archived and the approver has not written a new one. Nothing was written."
+            "042-sample-export cannot set automerge true: its earlier decision.md was archived and no newer one is on this host. Run factory pull sample/042-sample-export to fetch one, or run the approver if there is none, then retry. Nothing was written."
         );
         fs::remove_dir_all(home).unwrap();
     }
