@@ -868,6 +868,10 @@ pub fn cas_scoped<T>(
             Err(e) if wait_busy(&e) => pending.push((read.text, new, result)),
             Err(e) => return Err(e),
         }
+        // `landed` needs whole rows: a row this write finished would come back cut.
+        if !pending.is_empty() {
+            scope = Scope::Whole;
+        }
         direct = true;
     }
     Err(fail(
@@ -1675,6 +1679,56 @@ mod tests {
         assert_eq!(methods, ["GET", "GET", "PATCH"]);
         let expect = &loads(&sent).unwrap()["rows"][0]["expect"];
         assert_eq!(*expect, loads(&text).unwrap()["jobs"][7]);
+    }
+
+    /// A lead and its rider merge in one PATCH that lands with a 503. The re-read shows the write
+    /// although a slim view would now cut the rider, so the change runs once.
+    #[test]
+    fn slim_write_that_landed_runs_once() {
+        let row = |id: &str| json!({"id": id, "project": "sample", "stage": "pr-open", "idea": "made up"});
+        let stored = std::cell::RefCell::new(
+            json!({"updated": "2026-11-23T10:00:00Z", "jobs": [row("1-lead"), row("2-rider")]}),
+        );
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   body: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]| {
+            if method == "PATCH" {
+                let body = std::str::from_utf8(body.unwrap()).unwrap();
+                assert!(worker_patch(&mut stored.borrow_mut(), body));
+                return Err(Exit {
+                    code: 5,
+                    stderr: BUSY.into(),
+                    status: Some((503, BUSY.into())),
+                });
+            }
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("ETag".into(), "\"e1\"".into()),
+                    ("Accept-Patch".into(), "application/json".into()),
+                ],
+                body: dumps(&*stored.borrow(), COMPACT).into_bytes(),
+            })
+        };
+        let home = crate::shared::fs::temp_dir("slim-landed");
+        let mut runs = 0;
+        let merged = cas_scoped(&home, Scope::Slim, None, &api, |text| {
+            runs += 1;
+            let mut b = loads(text.unwrap()).unwrap();
+            if b["jobs"][0]["stage"] != "pr-open" {
+                return Ok((None, false));
+            }
+            b["jobs"][0]["stage"] = "merged".into();
+            b["jobs"][0]["github"] = json!({"merged": "2026-11-23T10:00:00Z"});
+            b["jobs"][1]["stage"] = "merged".into();
+            Ok((Some(dumps(&b, COMPACT)), true))
+        })
+        .unwrap();
+        assert!(merged, "the landed write must be reported as done");
+        assert_eq!(runs, 1);
     }
 
     #[test]
