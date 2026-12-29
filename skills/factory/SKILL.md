@@ -381,7 +381,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   job stays in its own stage (`pr-open` with `automerge` true, `build`, `idea`
   and so on) with a plain one-line `note`. A session or coordinator that must wait
   for a time sets `not_before` and ends. One that must wait for an offline host sets
-  `needs_host` to that host's id and ends. Any other wait keeps its claim. Each writes
+  `needs_host` to that host's id and ends. Any other wait keeps its claim until exit 12. Each writes
   a `note`, not `needs`. Clear `needs` with `{"needs": null}`
   when you pick the job back up because he acted, and when the job moves to
   `merged` or `closed`.
