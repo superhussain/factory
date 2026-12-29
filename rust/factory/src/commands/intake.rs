@@ -1262,11 +1262,15 @@ fn fold_rollout(
         }) else {
             return Ok((None, None));
         };
+        let idea = get_str(job, "idea").unwrap_or("");
+        let idea = format!("{idea}\n\nAlso finish the rollout of {merged} on {host}. Run each rollout step on {host} once for every job named here. Then set the {host} row under Rollout in the decision.md of {merged} to done and push that job.");
+        if utf16_len(&idea) > IDEA_LIMIT {
+            return Ok((None, None));
+        }
         let id = py_opt(job.get("id"));
         let mut refs = refs(job);
         refs.push(new_ref);
-        let idea = get_str(job, "idea").unwrap_or("");
-        let mut patch = json!({"refs": refs, "idea": format!("{idea}\n\nAlso finish the rollout of {merged} on {host}. Run each rollout step on {host} once for every job named here. Then set the {host} row under Rollout in the decision.md of {merged} to done and push that job.")});
+        let mut patch = json!({"refs": refs, "idea": idea});
         if let Some(new) = host_id.filter(|_| needs_host(job).is_none()) {
             patch["needs_host"] = Value::from(new);
         }
@@ -9367,6 +9371,16 @@ mod rollout_fold_test {
         ] {
             does_not_fold(name, &[merged_job(), with(open_job(), field, value)], None);
         }
+    }
+
+    #[test]
+    fn rollout_fold_needs_room_in_the_idea() {
+        let added = "\n\nAlso finish the rollout of 201-sample-filter on Host B. Run each rollout step on Host B once for every job named here. Then set the Host B row under Rollout in the decision.md of 201-sample-filter to done and push that job.";
+        // Two bytes and one UTF-16 unit per character, so a byte count would refuse the first one.
+        let idea = |len: usize| with(open_job(), "idea", json!("\u{e9}".repeat(len)));
+        let room = IDEA_LIMIT - utf16_len(added);
+        folds("at-limit", &[merged_job(), idea(room)], None);
+        does_not_fold("over-limit", &[merged_job(), idea(room + 1)], None);
     }
 
     #[test]
