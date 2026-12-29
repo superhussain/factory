@@ -21,16 +21,16 @@ use crate::commands::{checks, claims, ghpoll};
 use crate::shared::board::{job_base, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::PASEO_ID;
-use crate::shared::exit::{exit, fail, Exit, Res, WATCHED};
+use crate::shared::exit::{exit, fail, Exit, Res, REPEATED, WATCHED};
 use crate::shared::fs::{is_link, make_job_temp};
 use crate::shared::home::factory_home;
 use crate::shared::paseo::{agent_rows, paseo_ls, paseo_server, routed};
-use crate::shared::project::{project_files, r2_target};
+use crate::shared::project::{project_files, r2_target, sha};
 use crate::shared::py::{os_error, printable_line, repr, splitlines, strip, universal_newlines};
 use crate::shared::pyjson::{dumps, DEFAULT};
 use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_eq, truthy};
-use crate::shared::time::unix_now;
+use crate::shared::time::{format_stamp, unix_now};
 
 static WAIT_ARTIFACT: Pattern = Pattern::new(
     r"spec\.md|spec-evidence\.md|build\.md|decision\.md|pre-review\.md|walkthrough\.html|build\.walkthrough\.html|(spec|build|decision)\.html|round-[1-9][0-9]*/review-(security|ux|ui|code)\.(md|html)",
@@ -49,6 +49,8 @@ const UNTIL_WAIT_USAGE: &str =
 const UNTIL_SECONDS: u64 = 30;
 const UNTIL_LINES: usize = 10;
 const UNTIL_TAIL_BYTES: u64 = 65536;
+/// How long after a repeated timeout the printed `not_before` lets the job resume.
+const PARK_SECONDS: i64 = 4 * 3600;
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
 /// The seconds a shorter wait lasts while a watch covers its files.
@@ -756,10 +758,47 @@ fn log_tail(log: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// The file that says command timed out for this job. The name holds a hash, never the command.
+fn until_marker(temp: &Path, command: &str) -> PathBuf {
+    temp.join(format!(
+        "wait-until-{}.timeout",
+        &sha(command.as_bytes())[..12]
+    ))
+}
+
+/// What a session reads when a condition times out again: the board writes that park the job.
+fn park_text(job_id: &str, now: i64) -> String {
+    let resume = format_stamp(now + PARK_SECONDS);
+    format!(
+        r#"factory: this condition timed out again for {job_id}. Do not run this wait again.
+Save your resume notes, park the job with one board write, then end your turn.
+If it waits for an offline host:
+  echo '{{"needs_host":"<host-id>","note":"waits for <host-id>"}}' | "$RUNTIME" board "$FACTORY" {job_id}
+For any other condition, resume after this time:
+  echo '{{"not_before":"{resume}","note":"waits for <condition>"}}' | "$RUNTIME" board "$FACTORY" {job_id}"#
+    )
+}
+
+/// The exit of an `--until` wait that ended with code: a pass clears the marker, a first timeout
+/// writes it, and a timeout that finds it exits REPEATED. A marker that cannot be written or
+/// removed never changes the result.
+fn until_exit(marker: &Path, job_id: &str, now: i64, code: i32) -> Res<()> {
+    if code == 0 {
+        let _ = fs::remove_file(marker);
+        return Ok(());
+    }
+    if marker.exists() {
+        return Err(fail(park_text(job_id, now), REPEATED));
+    }
+    let _ = fs::write(marker, "");
+    Err(exit(code))
+}
+
 fn until_wait_cmd(call: &Call) -> Res<()> {
     let (command, timeout) = until_args(&call.args[1..])?;
     let (_, slug, job_id) = r2_target(&call.args[0], true)?;
-    let log = make_job_temp(&slug, &job_id)?.join(format!("wait-until-{}.log", std::process::id()));
+    let temp = make_job_temp(&slug, &job_id)?;
+    let log = temp.join(format!("wait-until-{}.log", std::process::id()));
     let origin = Instant::now();
     let io = Io {
         hold: &real_hold,
@@ -770,11 +809,7 @@ fn until_wait_cmd(call: &Call) -> Res<()> {
         until_check(&command, &log, UNTIL_SECONDS)
     })?;
     print!("{text}");
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(exit(code))
-    }
+    until_exit(&until_marker(&temp, &command), &job_id, unix_now(), code)
 }
 
 pub fn wait_cmd(call: &Call) -> Res<()> {
@@ -3304,6 +3339,26 @@ mod tests {
         let (out, _, runs) = until(7080, f64::MAX, 600.0);
         assert_eq!(out.unwrap_err().code, 6);
         assert_eq!(runs.len(), 21);
+    }
+
+    #[test]
+    fn until_exit_parks_on_a_repeat() {
+        let dir = crate::shared::fs::temp_dir("wait-until-exit");
+        let marker = until_marker(&dir, "test -f ready");
+        assert_eq!(marker, dir.join("wait-until-19826dbd3a7e.timeout"));
+        let end = |marker: &Path, code| until_exit(marker, "042-sample-export", 0, code);
+        let first = end(&marker, 3).unwrap_err();
+        assert_eq!((first.code, first.stderr.as_str()), (3, ""));
+        let again = end(&marker, 3).unwrap_err();
+        assert_eq!(again.code, 12);
+        for part in ["1970-01-01T04:00:00Z", "needs_host", "042-sample-export"] {
+            assert!(again.stderr.contains(part), "{part}: {}", again.stderr);
+        }
+        let other = until_marker(&dir, "test -f other");
+        assert_eq!(end(&other, 3).unwrap_err().code, 3);
+        assert!(end(&marker, 0).is_ok());
+        assert!(!marker.exists());
+        assert_eq!(end(&marker, 3).unwrap_err().code, 3);
     }
 
     #[cfg(unix)]
