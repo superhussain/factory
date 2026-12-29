@@ -27,7 +27,8 @@ use crate::shared::fs::{is_link, read_text, write_atomic};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{api, api_url, cas};
 use crate::shared::needs_host::{
-    check_needs_host, context_host, needs_host, rollout_host, rollout_item, HostWatch,
+    check_needs_host, context_host, needs_host, rollout_host, rollout_item, rollout_without_host,
+    HostWatch,
 };
 use crate::shared::paseo::paseo_server;
 use crate::shared::proc::{git, paseo_bin, paseo_capture};
@@ -2978,6 +2979,7 @@ fn claim_ideas(
                 || id.contains("..")
                 || claims::blocking(Some(j), device, session, minutes)?.is_some()
                 || hosts.holds(j)?.is_some()
+                || rollout_without_host(j)
             {
                 continue;
             }

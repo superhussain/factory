@@ -28,7 +28,7 @@ use crate::shared::fs::{
 };
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{access_message, api, cas, quote};
-use crate::shared::needs_host::{context_host, needs_host};
+use crate::shared::needs_host::{context_host, needs_host, rollout_without_host};
 use crate::shared::paseo::{paseo_server, paseo_session};
 use crate::shared::proc::capture;
 use crate::shared::project::{project_files, r2_target, safe_job_folder};
@@ -4881,6 +4881,9 @@ fn batch_problem(
     }
     if let Some(host) = needs_host(j) {
         return Ok(Some(format!("needs host {host}")));
+    }
+    if rollout_without_host(j) {
+        return Ok(Some("rollout job names no host".into()));
     }
     if truthy(j.get("idea_images")) {
         return Ok(Some("has pasted images".into()));
@@ -10009,6 +10012,13 @@ mod tests {
                     "has attached files",
                 ),
                 (idea("1-a", json!({"tracer": {}})), "follows Tracer"),
+                (
+                    idea(
+                        "1-a",
+                        json!({"backlog": {"line": "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)"}}),
+                    ),
+                    "rollout job names no host",
+                ),
                 (
                     idea("1-a", json!({"backlog": {"decision": "rework"}})),
                     "marked for rework",
