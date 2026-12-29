@@ -18,7 +18,7 @@ pub const HUMAN: i32 = 7;
 pub const LIMIT: i32 = 8;
 /// Too little free disk space to start work.
 pub const NO_SPACE: i32 = 10;
-/// A running watch covers the files of a wait under an outer timeout, so the session ends its turn.
+/// This session's own watch already covers the files of a wait, so the wait ends at once.
 pub const WATCHED: i32 = 11;
 /// A wait's condition timed out again, so the session parks the job.
 pub const REPEATED: i32 = 12;
