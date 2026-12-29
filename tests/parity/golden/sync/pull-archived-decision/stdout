@@ -1,1 +1,1 @@
-pulled 0 files, left archived: decision.md (run factory pull sample/001-test decision.md to restore it)
+pulled 0 files, skipped: decision.md (the decision in round-N/ counts; factory pull sample/001-test decision.md would replace it with R2's older copy)

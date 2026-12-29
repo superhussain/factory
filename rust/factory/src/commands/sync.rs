@@ -993,10 +993,13 @@ fn pull_files(
     if !conflicts.is_empty() {
         line += &format!(", conflict: {}", conflicts.join(", "));
     }
-    // The daemon logs what follows the first comma, and would repeat this on every row change.
+    // The daemon logs what follows the first comma, and would repeat these on every row change.
+    if let Some(name) = only.filter(|_| remote.is_empty() && !auto) {
+        line += &format!(", not in R2: {name}");
+    }
     if archived && !auto {
         line += &format!(
-            ", left archived: decision.md (run factory pull {slug}/{job_id} decision.md to restore it)"
+            ", skipped: decision.md (the decision in round-N/ counts; factory pull {slug}/{job_id} decision.md would replace it with R2's older copy)"
         );
     }
     Ok((line, conflicts, got))
@@ -1200,7 +1203,7 @@ mod tests {
         let in_force = decision_in_force(&folder).unwrap().unwrap();
         assert_eq!(in_force, folder.join("round-1/decision.md"));
         assert_eq!(read_text(&in_force).unwrap(), "ESCALATE\n");
-        assert_eq!(line, "pulled 0 files, left archived: decision.md (run factory pull alpha/042-sample-export decision.md to restore it)");
+        assert_eq!(line, "pulled 0 files, skipped: decision.md (the decision in round-N/ counts; factory pull alpha/042-sample-export decision.md would replace it with R2's older copy)");
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -1219,6 +1222,15 @@ mod tests {
             pulled_decision(&home, Some("decision.md")),
             ("pulled 1 files".to_string(), "APPROVE\n".to_string())
         );
+    }
+
+    #[test]
+    fn pull_names_a_file_r2_does_not_have() {
+        let home = archived_home("sync-pull-not-in-r2", "\"d1\"", "APPROVE\n", json!({}));
+        let pulled =
+            pull_files(&home, "alpha", "042-sample-export", false, Some("ship.md")).unwrap();
+        assert_eq!(pulled.0, "pulled 0 files, not in R2: ship.md");
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

@@ -205,7 +205,7 @@ usage:
   factory push <project-slug>[/<job-id>] upload a project file, or a job's changed markdown and images, to R2
   factory pull <project-slug>[/<job-id> [<file>]]
                                             download a project, or a job's changed markdown and images from R2;
-                                            a named file comes back even when it was archived
+                                            a named file is downloaded even when an archived copy exists
   factory move <from-slug>/<job-id> <to-slug>
                                             copy a job's files to another registered project, then point its board row there; the old copies stay
   factory idea-images <project-slug>/<job-id>
