@@ -1794,17 +1794,26 @@ function retroDocSplice(name, text, find, replace) {
 }
 
 // The lines of every section whose heading says "threat model", any case and any level, or "".
-// A heading inside a code block can start a section but never ends one, so a doubtful case is refused.
+// Any run of # can start a section, also in a list, a quote or a code block. Only a plain heading ends one.
+// From the first line of markup this does not parse, no section ends, and the lines before a section count
+// too, since they decide whether it is commented out. So a doubtful case is refused.
 function threatModelText(text) {
   const kept = [];
+  const unparsed = []; // Every line from the first indented or nested code block, comment or HTML tag.
   let level = 0; // The open section's heading level, or 0 outside one.
   let fence = ""; // The open code block's marker, or "".
   for (const line of text.split(/\r\n?|\n/)) {
-    const [, marks, title = ""] = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/.exec(line) ?? [];
-    if (marks && !fence && marks.length <= level) level = 0;
-    if (!level && /threat[\W_]*model/i.test(title)) level = marks.length;
+    const [, end] = /^ {0,3}(#{1,6})[ \t]+[\p{L}\p{N}]/u.exec(line) ?? [];
+    if (end && !fence && !unparsed.length && end.length <= level) level = 0;
+    const [, start, title] = /^[^\p{L}#]*(#+)(.*)/su.exec(line) ?? [];
+    if (!level && start && /threat[\W_]*model/i.test(title)) {
+      level = start.length;
+      kept.push(unparsed.join("\n"), fence);
+    }
     if (level) kept.push(line);
-    const [, mark = "", rest] = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+    const [, mark = "", rest] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+    if (unparsed.length || (!mark && /`{3}|~{3}|<!--|^[\s>*+\-\d.)]*<[a-z!?/]/i.test(line)))
+      unparsed.push(line);
     if (!fence) fence = mark;
     else if (mark.startsWith(fence) && !rest.trim()) fence = "";
   }
