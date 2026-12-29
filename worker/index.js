@@ -1794,7 +1794,7 @@ function retroDocSplice(name, text, find, replace) {
 }
 
 // The lines of every section whose heading says "threat model", any case and any level, or "".
-// Any run of # can start a section, also in a list, a quote or a code block. Only a plain heading ends one.
+// Any run of # can start a section, also in a list, a quote or a code block. Only a plain heading at the start of a line ends one.
 // From the first line of markup this does not parse, no section ends, and the lines before a section count
 // too, since they decide whether it is commented out. So a doubtful case is refused.
 function threatModelText(text) {
@@ -1803,7 +1803,7 @@ function threatModelText(text) {
   let level = 0; // The open section's heading level, or 0 outside one.
   let fence = ""; // The open code block's marker, or "".
   for (const line of text.split(/\r\n?|\n/)) {
-    const [, end] = /^ {0,3}(#{1,6})[ \t]+[\p{L}\p{N}]/u.exec(line) ?? [];
+    const [, end] = /^(#{1,6})[ \t]+[\p{L}\p{N}]/u.exec(line) ?? [];
     if (end && !fence && !unparsed.length && end.length <= level) level = 0;
     const [, start, title] = /^[^\p{L}#]*(#+)(.*)/su.exec(line) ?? [];
     if (start && (!level || start.length < level) && /threat[\W_]*model/i.test(title)) {
