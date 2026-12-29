@@ -27,7 +27,10 @@ use crate::shared::exit::{exit, fail, Exit, Res};
 use crate::shared::fs::{io_fail, is_link, read_text, write_atomic};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{api, api_url, cas};
-use crate::shared::needs_host::{check_needs_host, context_host, needs_host, HostWatch};
+use crate::shared::needs_host::{
+    check_needs_host, context_host, needs_host, rollout_host, rollout_item, rollout_without_host,
+    HostWatch,
+};
 use crate::shared::paseo::paseo_server;
 use crate::shared::proc::{git, paseo_bin, paseo_capture};
 use crate::shared::project::{local_bytes, r2_target, read_paths, safe_job_folder, sha};
@@ -64,10 +67,6 @@ const BACKLOG_CONTEXT_EXAMPLE: &str = "a context file looks like this:\nRecommen
 const BACKLOG_DECIDE_USAGE: &str = "usage: backlog decide <key> <approve|deny|rework> [--answers <file>] [--notes-file <file>] --chat-file <file>";
 pub(crate) static BACKLOG_SUFFIX: Pattern = Pattern::new(
     r" \((rework-of|follow-up-of|sub-job-of|depends-on) (\w[\w.-]*)\)$",
-    Flags::ASCII,
-);
-static ROLLOUT_ITEM: Pattern = Pattern::new(
-    r"Finish the rollout of (\w[\w.-]*) on (\S.*?) \(follow-up-of (\w[\w.-]*)\)",
     Flags::ASCII,
 );
 const BACKLOG_UNANSWERED: &str =
@@ -1185,24 +1184,12 @@ fn already_added(text: &str, item: &str) -> Option<String> {
         .map(String::from)
 }
 
-/// The merged job's id and the host words in a feature that finishes a rollout.
-fn rollout_item(feature: &str) -> Option<(String, String)> {
-    let m = ROLLOUT_ITEM.fullmatch(rstrip(feature))?;
-    (m[1] == m[3]).then(|| (m[1].to_string(), m[2].to_string()))
-}
-
 fn known_projects(projects: &BTreeSet<String>) -> String {
     if projects.is_empty() {
         "none".into()
     } else {
         projects.iter().cloned().collect::<Vec<_>>().join(", ")
     }
-}
-
-/// The host words in the backlog line of a job that finishes a rollout.
-fn rollout_host(j: &Value) -> Option<String> {
-    let item = j["backlog"]["line"].as_str()?.strip_prefix("- [ ] ")?;
-    Some(rollout_item(&ITEM.fullmatch(item)?[2])?.1)
 }
 
 /// Add a merged job's rollout line to the open rollout job for the same project and host. True when
@@ -2993,6 +2980,7 @@ fn claim_ideas(
                 || id.contains("..")
                 || claims::blocking(Some(j), device, session, minutes)?.is_some()
                 || hosts.holds(j)?.is_some()
+                || rollout_without_host(j)
             {
                 continue;
             }

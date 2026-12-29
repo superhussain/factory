@@ -805,3 +805,32 @@ test("a file approve whose save throws after another writer lands puts the propo
   );
   assert.equal(s.bucket.objects.get(NOTES).customMetadata.version, "9");
 });
+
+test("the list flags only a file proposal that changes the project's threat model", async () => {
+  const text =
+    "---\nrepo: example/sample\nbase: main\ntitle: Sample\n---\n\n## Security\n\n### Threat model\n\n- Defends against a stranger on the network.\n- Defends against a lost laptop.\n- Defends against a crafted pull request.\n- Out of scope: a crafted folder name.\n\n## UX\n\nCheck the mobile view.\n";
+  const file = "sample/project.md";
+  const inside = { file, find: "a crafted folder name", replace: "every folder name" };
+  const outside = { file, find: "the mobile view", replace: "the mobile and desktop views" };
+  const notes = { file: "sample/notes.md", find: inside.find, replace: inside.replace };
+  for (const [fields, flag] of [
+    [inside, true],
+    [outside, undefined],
+    [notes, undefined],
+  ]) {
+    const s = await setup();
+    await s.bucket.put("projects/sample.md", text);
+    await s.bucket.put(NOTES, text);
+    const added = await s.proposeFile(fields);
+    assert.deepEqual(JSON.parse(added.text), { id: FILE_ID, added: true });
+    const [p] = (await s.list()).proposals;
+    assert.equal(p.threat_model, flag, fields.replace);
+    assert.equal(p.context.before.includes("Threat model"), false);
+    const stored = JSON.parse(s.bucket.objects.get("pipeline-proposals.json").bytes);
+    assert.equal("threat_model" in stored.proposals[0], false);
+    if (!flag) continue;
+    await s.bucket.put("projects/sample.md", text.replace(inside.find, "a folder name"));
+    const [stale] = (await s.list()).proposals;
+    assert.deepEqual([stale.context, stale.threat_model], [null, undefined]);
+  }
+});

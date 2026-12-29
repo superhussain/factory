@@ -53,6 +53,8 @@ const FILE_PROPOSAL = {
     after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
   },
 };
+const THREAT_MODEL_LINE =
+  "This edit can change the threat model, which tells reviewers which security findings to drop.";
 const BACKLOG = "# Backlog\n\n- [ ] sample: Cache the sample report\n";
 
 async function seedBacklog(origin, text) {
@@ -548,6 +550,30 @@ test("inbox pipeline proposals", { timeout: 240000 }, async (t) => {
       await status(empty.page, "Denied. The file did not change.");
       assert.deepEqual(empty.errors, []);
       await empty.page.browserContext().close();
+    });
+
+    await t.test("a proposal that changes the threat model says so before Approve", async () => {
+      const file = "sample/project.md";
+      const flagged = { ...FILE_PROPOSAL, file, threat_model: true };
+      const plain = { ...FILE_PROPOSAL, file, id: `${FILE_RUN}-1`, summary: "Project file: UX" };
+      const { page, errors } = await openPage({ list: [flagged, plain] });
+      const row = await proposalRow(page, flagged.summary);
+      assert.equal(await row.$eval("details", (d) => d.open), false);
+      const line = await row.$(".inbox-threat-model");
+      assert.equal(await line.evaluate((el) => el.textContent), THREAT_MODEL_LINE);
+      assert.equal(await line.isVisible(), true);
+      assert.equal(
+        await row.$eval(
+          "[data-inbox-proposal=approve]",
+          (b) => document.getElementById(b.getAttribute("aria-describedby")).textContent,
+        ),
+        THREAT_MODEL_LINE,
+      );
+      const other = await proposalRow(page, plain.summary);
+      assert.equal(await other.$(".inbox-threat-model"), null);
+      assert.equal(await other.$("[aria-describedby]"), null);
+      assert.deepEqual(errors, []);
+      await page.browserContext().close();
     });
 
     await t.test("Right and Left arrows skip proposal rows", async () => {

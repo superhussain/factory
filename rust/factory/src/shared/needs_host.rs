@@ -14,6 +14,11 @@ use crate::shared::pyre::{Flags, Pattern};
 
 static NEEDS_HOST: Pattern = Pattern::new(r"^Needs host: (\S.*)$", Flags::M);
 
+static ROLLOUT_ITEM: Pattern = Pattern::new(
+    r"Finish the rollout of (\w[\w.-]*) on (\S.*?) \(follow-up-of (\w[\w.-]*)\)",
+    Flags::ASCII,
+);
+
 /// `shared::http::api`'s signature, so pickup can pass its own wrapper.
 pub type Api = fn(&Path, &str, &str, Option<&[u8]>, &[u16], &[(&str, &str)]) -> Res<Response>;
 
@@ -27,6 +32,23 @@ pub fn context_host(context: &str) -> Option<String> {
     NEEDS_HOST
         .search(context)
         .map(|m| rstrip(&m[1]).to_string())
+}
+
+/// The merged job's id and the host words in a feature that finishes a rollout.
+pub fn rollout_item(feature: &str) -> Option<(String, String)> {
+    let m = ROLLOUT_ITEM.fullmatch(rstrip(feature))?;
+    (m[1] == m[3]).then(|| (m[1].to_string(), m[2].to_string()))
+}
+
+/// The host words in the backlog line of a job that finishes a rollout.
+pub fn rollout_host(j: &Value) -> Option<String> {
+    let item = j["backlog"]["line"].as_str()?.strip_prefix("- [ ] ")?;
+    Some(rollout_item(item.split_once(": ")?.1)?.1)
+}
+
+/// True for an idea that finishes a rollout and has no needs_host, so no session may start it.
+pub fn rollout_without_host(j: &Value) -> bool {
+    j["stage"] == "idea" && needs_host(j).is_none() && rollout_host(j).is_some()
 }
 
 /// True for an active host whose pickup reports in, so its offline flag means something.
@@ -185,6 +207,22 @@ mod needs_host_test {
             assert!(!watch.waits(host).unwrap(), "{host}");
         }
         assert_eq!(READS.get(), 1);
+    }
+
+    #[test]
+    fn only_an_idea_with_a_rollout_line_and_no_host_is_refused() {
+        let line = "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)";
+        let job = |stage: &str, line: &str, host: Value| json!({"stage": stage, "backlog": {"line": line}, "needs_host": host});
+        assert!(rollout_without_host(&job("idea", line, Value::Null)));
+        assert!(rollout_without_host(&job("idea", line, json!(""))));
+        for other in [
+            job("idea", line, json!("host-b")),
+            job("build", line, Value::Null),
+            job("idea", "- [ ] sample: Finish the rollout of the export page (follow-up-of 198-sample-export)", Value::Null),
+            json!({"stage": "idea"}),
+        ] {
+            assert!(!rollout_without_host(&other), "{other}");
+        }
     }
 
     #[test]

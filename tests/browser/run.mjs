@@ -653,6 +653,24 @@ const CAPTURE_PROPOSALS = [
       after: "\n- Keep the dev server on port 8221.\n- Name each capture by its view.\n",
     },
   },
+  {
+    id: "20261203T090000Z-d4e5f6-1",
+    kind: "file",
+    file: "sample/project.md",
+    find: "a crafted folder name",
+    replace: "every folder name",
+    summary: "Project file: widen the folder name rule",
+    finding: "Reviews repeat a finding about folder names",
+    run: "20261203T090000Z-d4e5f6",
+    host: "host-a",
+    proposed_at: "2026-12-03T09:04:00Z",
+    context: {
+      before:
+        "- Defends against a stranger on the network.\n- Defends against a lost laptop.\n- Defends against a crafted pull request.\n- Out of scope: ",
+      after: ".\n\n## UX\n",
+    },
+    threat_model: true,
+  },
 ];
 const CAPTURE_RECOVERY = {
   version: 1,
@@ -3613,12 +3631,16 @@ async function capture(outdir, referencePath) {
     // Main renders file rows too, so both sides center the same file row.
     const openInboxFileProposal = (page) =>
       centerInboxRow(page, ".inbox-title", "Notes: name the Worker test command");
+    const openInboxThreatModel = (page) =>
+      centerInboxRow(page, ".inbox-title", "Project file: widen the folder name rule");
     proposalsInbox = true;
     try {
       await view("inbox-proposal-1280", 1280, 900, "light", openInboxProposal);
       await view("inbox-proposal-390", 390, 844, "dark", openInboxProposal);
       await view("inbox-file-proposal-1280", 1280, 900, "light", openInboxFileProposal);
       await view("inbox-file-proposal-390", 390, 844, "dark", openInboxFileProposal);
+      await view("inbox-threat-model-1280", 1280, 900, "light", openInboxThreatModel);
+      await view("inbox-threat-model-390", 390, 844, "dark", openInboxThreatModel);
     } finally {
       proposalsInbox = false;
     }

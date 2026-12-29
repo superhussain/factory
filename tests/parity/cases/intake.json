@@ -19017,6 +19017,93 @@
         ]
       },
       "exit": 0
+    },
+    {
+      "id": "intake/rollout-without-host-ideas-skips",
+      "argv": ["--home", "{home}", "ideas", "--limit", "5"],
+      "home": "intake",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "backlog": {
+                  "line": "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)",
+                  "decision": "approved"
+                }
+              },
+              {
+                "id": "206-sample-next",
+                "project": "sample",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""]
+      },
+      "exit": 0
     }
   ]
 }

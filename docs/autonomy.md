@@ -349,7 +349,7 @@ shows each as a Pipeline proposal row with Approve and Deny.
 | Route | Who | Effect |
 | --- | --- | --- |
 | `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal; a stage note keeps `base_note`, the stored note now; the same id, the same scope, stage and note, or the same file, find and replace answers `added: false`; at most 20 open from each host |
-| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once; an edit to `project.md` carries `threat_model: true` when approving it can change the threat model |
 | `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note, or the file with `find` spliced to `replace`, as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
 
 - **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
@@ -359,7 +359,8 @@ shows each as a Pipeline proposal row with Approve and Deny.
 - **File checks.** A file proposal passes the same splice and text checks as
   `PUT /api/project-retro/<slug>/<name>`, on the stored text when posted and again on
   approve. It needs no allowlist and no daily cap; a person's save never counts toward it.
-  It may change a project's threat model, because a person decides it.
+  It may change a project's threat model, because a person decides it. The Inbox
+  row then says so.
 - **Cap.** Each bound host may hold 20 open proposals. The next answers 429
   `retro proposal cap: 20 open from host <host>; a person decides some first`.
 - **Approve.** A note changed since the proposal answers 409; deny it and let the next retro
@@ -528,7 +529,7 @@ Each later stage is its own gated job.
 | --- | --- | --- |
 | `depends-on` ref | approving a backlog line, `next`, `batch`, or a board patch | pickup, `ideas` and `batch` skip the idea until the named job is merged, closed or off the board. The card shows "depends on <id>". |
 | `not_before` | a board patch such as `{"not_before": "2026-11-17T09:00:00Z"}`, cleared with `null` | pickup, `ideas` and `stuck` skip the job until that UTC time. It does not count toward `max_inflight`. The card shows "Not before <time>". When the job's own Paseo session sets it, `board` archives that session's workspace. |
-| `needs_host` | a `Needs host: <host-id>` line under a backlog item, copied on approval, or a board patch such as `{"needs_host": "host-b"}`, cleared with `null` | pickup, `ideas` and `stuck` skip the job while that host is offline. It does not count toward `max_inflight` while unclaimed and never joins a batch. The card shows "Waits for <host>". When the job's own Paseo session sets it, `board` archives that session's workspace. |
+| `needs_host` | a `Needs host: <host-id>` line under a backlog item, copied on approval, or a board patch such as `{"needs_host": "host-b"}`, cleared with `null` | pickup, `ideas` and `stuck` skip the job while that host is offline. It does not count toward `max_inflight` while unclaimed and never joins a batch. The card shows "Waits for <host>". When the job's own Paseo session sets it, `board` archives that session's workspace. Pickup and `ideas` also skip an idea that finishes a rollout and has no `needs_host`, and pickup prints `rollout job names no host` with the field to set. |
 | `launch_failure` | `factory pickup`, after a launch fails for a reason other than a usage limit | pickup sets `not_before` 5 minutes out, doubling with each failure in a row up to 4 hours, and records `count`, `reason` and `at`. The next successful launch removes the record. The fifth failure in a row moves the job to `needs-human` with a `needs` ask instead and keeps the record. `board` refuses the field. |
 | `Depends on: <slug>: <feature>` backlog line | context under a backlog line | Approve is refused while that prerequisite line is unchecked. The dashboard shows "Waits on" and Open the prerequisite. Approve turns the line into a `depends-on` ref. |
 | Spec sub-jobs | a spec's Sub-jobs list with `Depends on: <n>` bullets | after merge, each sub-job is queued as a backlog line ending `(sub-job-of <id>)`, with `Depends on:` lines for its prerequisites, so approval follows list order. |

@@ -85,10 +85,15 @@ Each run, in order:
 - Skips ideas that are gated, held by a live claim, waiting on a human, or whose
   `not_before` is still in the future (`skip <id> <project>: not before <time>`), or whose `needs_host` is offline
   (`skip <id> <project>: needs host <host>, which is offline`), or
+  that finish a rollout and have no `needs_host`
+  (`skip <id> <project>: rollout job names no host, set {"needs_host": "<host-id>"} on the board`), or
   that depend on a job still open on the board (`skip <id> <project>: waits on <dep-id>`),
   except a `pr-open` job with `draft` true, and
   projects whose effective pipeline has pickup off, does not list this host, or
   cannot be read. Each skip reason is printed once and the run goes on.
+- Prints the `rollout job names no host` skip on every full pass, not only with `--dry-run`. Set the field with
+  `echo '{"needs_host":"<host-id>"}' | "$RUNTIME" board "$FACTORY" <id>`, and the next run can launch the job.
+  `board` refuses an unknown id and lists the ids it accepts.
 - Holds back batchable ideas: an idea with a `follow-up-of` ref, or one backlog
   triage queued (`backlog.by` is `triage`). An idea a person added or approved
   from the dashboard (it has `capture_id`) or prioritized is never held. A
@@ -742,7 +747,7 @@ changes nothing. Then install one timer per host.
 ## Prioritizing a job
 
 - The dashboard's Prioritize item sets `priority = {at}` on a job at `idea`, `spec`, `build`, `review` or `approve`. Remove priority deletes it.
-- Run batch now on a held idea sets `priority.batch`. Pickup starts it next, and while it is at `idea` and not paused, closing or waiting on a human, the project's other held ideas print `batches behind <id>`. Start alone sets `priority.alone`, and `batch` then lists no candidates and refuses riders.
+- Run batch now on a held idea sets `priority.batch`. Pickup starts it next, and while it is at `idea` and not paused, closing or waiting on a human, has no `needs_host`, and is not a rollout job that names no host, the project's other held ideas print `batches behind <id>`. Start alone sets `priority.alone`, and `batch` then lists no candidates and refuses riders.
 - `pickup` claims prioritized ideas before older ones, across projects too. Gates, caps and routes still apply.
 - The dashboard shows a prioritized job at the top of its column in idea, spec, build, review and approve.
 - When the job's session on this host was claimed before `priority.at` and its Paseo agent is not closed, `pickup` sends the agent one fixed nudge with `paseo send --no-wait`, then sets `priority.nudged`. A failed send is printed on stderr and retried next run. An agent on this host's server without the marker `paseo-claims/<id>/<agent>` gets no nudge, and `--dry-run` prints `skip nudge <id> <project>: agent <agent> is unclaimed`. An agent that is closed, or that Paseo no longer lists, gets no nudge either, and `--dry-run` prints `skip nudge <id> <project>: agent <agent> is closed` or `... is missing`.

@@ -344,6 +344,8 @@ Never write a loop of `sleep` and `hold`.
   so the wait lasts until its timeout.
 - Give it a command that only reads and ends within 30 seconds. A longer run is stopped and
   counts as a failure.
+- A `--timeout` of 1 to 539 runs as 540, because short waits only add turns. `0` runs the
+  command once.
 - Never use it to run a command that was denied.
 - Read the whole output, not `tail -n 3`. It has the last 10 lines of the last run, then
   `status: check <target> exit=0` or `status: timeout <target> exit=<code>`. Exit 3 means a

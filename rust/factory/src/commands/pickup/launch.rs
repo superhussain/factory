@@ -240,6 +240,7 @@ pub(super) fn claim_ideas(
                 || pick.skip_ids.contains(&id)
                 || claims::blocking(Some(j), device, session, minutes)?.is_some()
                 || pick.hosts.holds(j)?.is_some()
+                || rollout_without_host(j)
             {
                 continue;
             }
@@ -550,6 +551,7 @@ pub(super) fn batch_holds(
                 || closing(j)
                 || waiting_until(j).is_some()
                 || needs_host(j).is_some()
+                || rollout_without_host(j)
                 || tracer_building(j))
         {
             starters
