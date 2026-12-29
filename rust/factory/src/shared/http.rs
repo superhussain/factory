@@ -638,8 +638,14 @@ pub(crate) mod tests {
     /// starting holds a copy of every open listener until its exec, so a freed port can still accept a
     /// connection and then reset it. This takes new ports until one refuses.
     pub(crate) fn refused_origin(host: &str) -> String {
-        let freed = TcpListener::bind((host, 0)).unwrap().local_addr().unwrap();
-        format!("http://{freed}")
+        loop {
+            let freed = TcpListener::bind((host, 0)).unwrap().local_addr().unwrap();
+            if std::net::TcpStream::connect(freed)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused)
+            {
+                return format!("http://{freed}");
+            }
+        }
     }
 
     pub(crate) fn home_for(name: &str, origin: &str) -> std::path::PathBuf {
