@@ -125,6 +125,7 @@ const INPUTS = {
     "{workspaceRoot}/tests/tools/verify.test.mjs",
     "{workspaceRoot}/tests/tools/secret-scan.test.mjs",
     "{workspaceRoot}/tests/tools/stage-notes-check.test.mjs",
+    "{workspaceRoot}/tests/tools/rust-check.test.mjs",
     "{workspaceRoot}/docs/repo-security.md",
     "{workspaceRoot}/.gitleaks.toml",
     { runtime: "node --version" },
