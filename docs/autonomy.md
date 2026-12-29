@@ -496,7 +496,8 @@ creates a missing file and never touches `global`.
 - **Threat model.** A refused edit is skipped, not sent to the Inbox. A person makes it
   by hand in Settings, Projects. In a file with a threat model, an HTML tag or comment, or
   an indented or nested fenced code block, can make the Worker refuse edits below it too.
-  A heading that starts with a symbol, such as a backtick or `**`, does not end the section.
+  A heading that is indented, or that starts with a symbol such as a backtick or `**`, does
+  not end the section.
 - **Output.** A saved edit prints `edited <slug>/<name> to version N: <summary>`, and
   `findings.md` lists it under Pipeline edits. Edits never change the exit code. An
   older Worker answers 404.
