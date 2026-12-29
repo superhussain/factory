@@ -12,7 +12,8 @@ use ureq::Agent;
 
 use crate::cli::Call;
 use crate::commands::intake::spec_approval_record;
-use crate::shared::board::{dump_board, load_board, read_board};
+use crate::shared::board::{dump_board, load_board, read_board, read_slim_board};
+use crate::shared::board_client::{cas_scoped, Scope};
 use crate::shared::consts::{IDEA, IN_FLIGHT, JOB_ID, NOTE_INVISIBLE, SLUG};
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{read_text, regular_metadata};
@@ -1352,7 +1353,7 @@ fn follow_pass_to(home: &Path, err: &mut dyn Write) -> Res<()> {
     if !lexists(&home.join("tracer.json")) || !tracer_enabled(home)? {
         return Ok(());
     }
-    let board = read_board(home)?;
+    let board = read_slim_board(home)?;
     for job in board["jobs"].as_array().into_iter().flatten() {
         let Some(tracer) = job.get("tracer").filter(|t| t.is_object()) else {
             continue;
@@ -1422,7 +1423,7 @@ fn build_pass_to(home: &Path, jobs: Option<&[Value]>, err: &mut dyn Write) -> Re
     if found.is_empty() {
         return Ok(false);
     }
-    cas(home, "/api/board", |text| {
+    cas_scoped(home, Scope::Slim, None, &api, |text| {
         let mut data = load_board(text)?;
         for j in data["jobs"].as_array_mut().into_iter().flatten() {
             let id = j.get("id").and_then(Value::as_str);
@@ -1468,7 +1469,7 @@ fn build_check(
     let jobs = match jobs {
         Some(jobs) => jobs,
         None => {
-            board = read_board(home)?;
+            board = read_slim_board(home)?;
             board["jobs"].as_array().map_or(&[][..], Vec::as_slice)
         }
     };

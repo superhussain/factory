@@ -30,6 +30,11 @@ pub fn read_board(home: &Path) -> Res<Value> {
     load_board(board_client::read(home)?.text.as_deref())
 }
 
+/// `read_board` with each finished row cut to what `slim_row` keeps.
+pub fn read_slim_board(home: &Path) -> Res<Value> {
+    load_board(board_client::read_slim(home)?.as_deref())
+}
+
 /// RFC 7386 merge patch: null removes a key.
 pub fn merge_patch(target: Value, patch: &Value) -> Value {
     let Value::Object(patch) = patch else {

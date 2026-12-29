@@ -203,13 +203,26 @@ fn api(
 }
 
 #[cfg(not(test))]
-use crate::shared::board::read_board as shared_read_board;
+use crate::shared::board::read_slim_board as shared_read_board;
+use crate::shared::board_client::{cas_scoped, Scope};
 #[cfg(not(test))]
-use crate::shared::http::cas;
+use crate::shared::http::cas as cas_file;
+
+/// `cas_file`, with the board read and written through `Scope::Slim`.
+fn cas<T>(
+    home: &Path,
+    path: &str,
+    change: impl FnMut(Option<&str>) -> Res<(Option<String>, T)>,
+) -> Res<T> {
+    if path == "/api/board" {
+        return cas_scoped(home, Scope::Slim, None, &api, change);
+    }
+    cas_file(home, path, change)
+}
 
 /// The shared `cas` on this file's `api`, so a faked `api` reaches it, as it reaches Python's.
 #[cfg(test)]
-fn cas<T>(
+fn cas_file<T>(
     home: &Path,
     path: &str,
     mut change: impl FnMut(Option<&str>) -> Res<(Option<String>, T)>,
@@ -272,14 +285,15 @@ fn claim_cas<T>(
                     .is_none_or(|p| get_str(j, "project") == Some(p)),
             }
     };
-    crate::shared::board_client::cas_via(home, Some(&scope), &api, change)
+    cas_scoped(home, Scope::Slim, Some(&scope), &api, change)
 }
 
 #[cfg(test)]
 fn shared_read_board(home: &Path) -> Res<Value> {
     let r = api(home, "GET", "/api/board", None, &[200, 404], &[])?;
     let text = (r.status == 200).then(|| r.text()).transpose()?;
-    crate::shared::board::load_board(text.as_deref())
+    let slim = text.map(|text| crate::shared::board_rows::slim_text(&text).unwrap_or(text));
+    crate::shared::board::load_board(slim.as_deref())
 }
 
 fn read_board(home: &Path) -> Res<Value> {

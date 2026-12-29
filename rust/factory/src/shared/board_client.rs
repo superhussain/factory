@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::board::{load_board, read_board};
-use super::board_rows::view_text;
+use super::board_rows::{slim_text, view_text};
 use super::exit::{fail, Exit, Res};
 use super::http::{api, jitter, Response};
 use super::pyjson::{dumps, loads, COMPACT};
@@ -241,6 +241,12 @@ pub fn read_view(home: &Path, filter: Map<String, Value>) -> Res<Option<String>>
         .map_err(|e| fail(format!("the board is not valid JSON: {e}"), 1))
 }
 
+/// The whole board's text with each finished row cut as `Scope::Slim` cuts it.
+pub fn read_slim(home: &Path) -> Res<Option<String>> {
+    let text = read(home)?.text;
+    Ok(text.map(|text| slim_text(&text).unwrap_or(text)))
+}
+
 /// The board with one job's row, or the whole board when it has no such job.
 pub fn read_job_board(home: &Path, job_id: &str) -> Res<Value> {
     let scope = Scope::Job(job_id);
@@ -259,6 +265,9 @@ pub fn read_job_board(home: &Path, job_id: &str) -> Res<Value> {
 
 /// The view of a whole board that `scope` asks for, or none when it finds no such job or no JSON.
 fn scoped_view(scope: Scope, text: &str) -> Option<String> {
+    if matches!(scope, Scope::Slim) {
+        return slim_text(text);
+    }
     let view = view_text(text, &scope.filter()).ok()?;
     (!lacks_job(scope, &view)).then_some(view)
 }
@@ -277,17 +286,56 @@ pub enum Scope<'a> {
     Job(&'a str),
     /// The rows that are neither merged nor closed.
     Open,
+    /// Every row, each finished one cut to what `slim_row` keeps.
+    Slim,
 }
 
 impl Scope<'_> {
     fn filter(self) -> Map<String, Value> {
         let filter = match self {
-            Scope::Whole => None,
+            Scope::Whole | Scope::Slim => None,
             Scope::Job(id) => Some(("job".to_string(), id.into())),
             Scope::Open => Some(("open".to_string(), true.into())),
         };
         filter.into_iter().collect()
     }
+}
+
+/// The members a cut row keeps. A pickup or tracer pass that reads another member of a finished row
+/// must add it here or to `slim_whole`, or it sees that member as missing.
+const SLIM_KEYS: [&str; 12] = [
+    "id", "project", "stage", "branch", "base", "claim", "paseo", "refs", "paused", "done",
+    "outcome", "rounds",
+];
+
+/// Whether `slim_row` leaves this row whole.
+fn slim_whole(row: &Value) -> bool {
+    open_row(row)
+        || ["close", "github", "move", "tracer"]
+            .iter()
+            .any(|key| row.get(key).is_some())
+        || row.get("backlog").and_then(|b| b.get("notes")).is_some()
+}
+
+/// The row as pickup reads it.
+pub fn slim_row(mut row: Value) -> Value {
+    if !slim_whole(&row) {
+        if let Some(row) = row.as_object_mut() {
+            row.retain(|key, _| SLIM_KEYS.contains(&key.as_str()));
+        }
+    }
+    row
+}
+
+/// Whether a PATCH body writes a row that `slim_row` cut.
+fn writes_cut_row(body: &str) -> bool {
+    loads(body).is_ok_and(|body| {
+        body["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|r| !r["expect"].is_null() && !slim_whole(&r["expect"]))
+    })
 }
 
 /// Whether filter keeps a row with this id and project, and `open_row(row)`.
@@ -731,7 +779,15 @@ pub fn cas_scoped<T>(
             mirror_read(home, scope.filter())
         };
         let read = match mirrored {
-            Some(read) => read,
+            Some(mut read) => {
+                if matches!(scope, Scope::Slim) {
+                    match read.text.as_deref().and_then(slim_text) {
+                        Some(slim) => read.text = Some(slim),
+                        None => scope = Scope::Whole,
+                    }
+                }
+                read
+            }
             None => match http_read_via(home, api) {
                 Ok(mut read) => {
                     // The Worker sent the whole board. It stays whole when only a PUT can write it,
@@ -769,7 +825,8 @@ pub fn cas_scoped<T>(
         let (new, result) = change(read.text.as_deref())?;
         let Some(new) = new else { return Ok(result) };
         let body = match (&read.text, read.patch) {
-            (Some(text), true) => row_patch(text, &new, reads),
+            (Some(text), true) => row_patch(text, &new, reads)
+                .filter(|body| !matches!(scope, Scope::Slim) || !writes_cut_row(body)),
             _ => None,
         };
         if partial && body.is_none() {
@@ -811,6 +868,10 @@ pub fn cas_scoped<T>(
             }
             Err(e) if wait_busy(&e) => pending.push((read.text, new, result)),
             Err(e) => return Err(e),
+        }
+        // `landed` needs whole rows: a row this write finished would come back cut.
+        if !pending.is_empty() {
+            scope = Scope::Whole;
         }
         direct = true;
     }
@@ -1519,7 +1580,7 @@ mod tests {
     /// no PATCH, and not for a change a PATCH can't say.
     #[test]
     fn scoped_write_never_puts_a_view() {
-        for scope in [Scope::Job("1-a"), Scope::Open] {
+        for scope in [Scope::Job("1-a"), Scope::Open, Scope::Slim] {
             for (patch, key, calls) in [
                 (false, None, vec!["GET", "PUT"]),
                 (true, Some("autonomy"), vec!["GET", "GET", "PUT"]),
@@ -1545,6 +1606,211 @@ mod tests {
                 assert_eq!(put.get("autonomy").is_some(), key.is_some());
             }
         }
+    }
+
+    /// 600 finished rows of about 2,500 bytes, one with a queued close-out, and one idea.
+    fn finished_board() -> String {
+        let text = "x".repeat(2200);
+        let mut rows: Vec<Value> = (0..600)
+            .map(|n| {
+                json!({"id": format!("{n}-synthetic-job"), "project": "sample", "stage": "merged",
+                       "idea": text, "outcome": {"result": "kept"}, "agents": [{"role": "build"}]})
+            })
+            .collect();
+        rows[599]["github"] = json!({"close_out": {"due": "2026-11-23T10:00:00Z"}});
+        rows.push(json!({"id": "600-synthetic-job", "project": "sample", "stage": "idea",
+                         "idea": "made up", "refs": [{"id": "5-synthetic-job", "kind": "depends-on"}]}));
+        dumps(
+            &json!({"updated": "2026-11-23T10:00:00Z", "jobs": rows,
+                    "autonomy": {"restored": {"sample/visible": "2026-11-23T10:00:00Z"}}}),
+            COMPACT,
+        )
+    }
+
+    /// Claims the row at `at` on the board `text` and returns the methods and the last body sent.
+    fn slim_cas(name: &str, text: &str, scope: Scope, at: usize) -> (Vec<String>, String) {
+        let sent = std::cell::RefCell::new((Vec::new(), String::new()));
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   body: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]| {
+            let mut sent = sent.borrow_mut();
+            sent.0.push(method.to_string());
+            if let Some(body) = body {
+                sent.1 = String::from_utf8(body.to_vec()).unwrap();
+            }
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("ETag".into(), "\"e1\"".into()),
+                    ("Accept-Patch".into(), "application/json".into()),
+                ],
+                body: text.as_bytes().to_vec(),
+            })
+        };
+        let home = crate::shared::fs::temp_dir(name);
+        let every = |_: &Value| true;
+        cas_scoped(&home, scope, Some(&every), &api, |text| {
+            let mut b = loads(text.unwrap()).unwrap();
+            b["jobs"][at]["claim"] = json!({"device": "sample-host"});
+            Ok((Some(dumps(&b, COMPACT)), ()))
+        })
+        .unwrap();
+        sent.into_inner()
+    }
+
+    /// A claim through `Scope::Slim` sends the bytes a whole read sends, reads included.
+    #[test]
+    fn slim_write_sends_the_same_patch() {
+        let text = finished_board();
+        for at in [599, 600] {
+            let slim = slim_cas("slim-same", &text, Scope::Slim, at);
+            assert_eq!(slim.0, ["GET", "PATCH"]);
+            assert_eq!(slim, slim_cas("slim-same", &text, Scope::Whole, at));
+        }
+    }
+
+    /// A write to a cut row reads the whole board again, so its `expect` is the whole row.
+    #[test]
+    fn slim_write_to_a_cut_row_reads_whole() {
+        let text = finished_board();
+        let (methods, sent) = slim_cas("slim-cut", &text, Scope::Slim, 7);
+        assert_eq!(methods, ["GET", "GET", "PATCH"]);
+        let expect = &loads(&sent).unwrap()["rows"][0]["expect"];
+        assert_eq!(*expect, loads(&text).unwrap()["jobs"][7]);
+    }
+
+    /// The daemon's mirror is cut as the Worker's board is, and a write to a cut row reads it again
+    /// whole.
+    #[cfg(unix)]
+    #[test]
+    fn slim_write_through_the_daemon_sends_the_whole_row() {
+        let text = finished_board();
+        let home = crate::shared::fs::temp_dir("slim-daemon");
+        let listener = std::os::unix::net::UnixListener::bind(socket_path(&home)).unwrap();
+        let (send, asked) = std::sync::mpsc::channel();
+        let board = text.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request = loads(&line).unwrap();
+                let reply = if request["op"] == "board" {
+                    let head = json!({"v": PROTOCOL, "ok": true, "etag": "\"e1\"", "patch": true});
+                    format!("{head}\n{board}\n")
+                } else {
+                    format!("{}\n", json!({"v": PROTOCOL, "ok": true, "status": 200}))
+                };
+                send.send(request).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   _: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]|
+         -> Res<Response> { panic!("{method} went to the Worker") };
+        let whole = loads(&text).unwrap()["jobs"][7].clone();
+        let mut seen = Vec::new();
+        cas_scoped(&home, Scope::Slim, None, &api, |text| {
+            let mut b = loads(text.unwrap()).unwrap();
+            seen.push(b["jobs"][7] == whole);
+            b["jobs"][7]["paused"] = true.into();
+            Ok((Some(dumps(&b, COMPACT)), ()))
+        })
+        .unwrap();
+        assert_eq!(seen, [false, true], "a cut row first, then the whole one");
+        let asked: Vec<Value> = asked.try_iter().collect();
+        let ops: Vec<&Value> = asked.iter().map(|r| &r["op"]).collect();
+        assert_eq!(ops, ["board", "board", "patch"]);
+        let body = loads(asked[2]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body["rows"][0]["expect"], whole);
+    }
+
+    /// A lead and its rider merge in one PATCH that lands with a 503. The re-read shows the write
+    /// although a slim view would now cut the rider, so the change runs once.
+    #[test]
+    fn slim_write_that_landed_runs_once() {
+        let row = |id: &str| json!({"id": id, "project": "sample", "stage": "pr-open", "idea": "made up"});
+        let stored = std::cell::RefCell::new(
+            json!({"updated": "2026-11-23T10:00:00Z", "jobs": [row("1-lead"), row("2-rider")]}),
+        );
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   body: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]| {
+            if method == "PATCH" {
+                let body = std::str::from_utf8(body.unwrap()).unwrap();
+                assert!(worker_patch(&mut stored.borrow_mut(), body));
+                return Err(Exit {
+                    code: 5,
+                    stderr: BUSY.into(),
+                    status: Some((503, BUSY.into())),
+                });
+            }
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("ETag".into(), "\"e1\"".into()),
+                    ("Accept-Patch".into(), "application/json".into()),
+                ],
+                body: dumps(&stored.borrow(), COMPACT).into_bytes(),
+            })
+        };
+        let home = crate::shared::fs::temp_dir("slim-landed");
+        let mut runs = 0;
+        let merged = cas_scoped(&home, Scope::Slim, None, &api, |text| {
+            runs += 1;
+            let mut b = loads(text.unwrap()).unwrap();
+            if b["jobs"][0]["stage"] != "pr-open" {
+                return Ok((None, false));
+            }
+            b["jobs"][0]["stage"] = "merged".into();
+            b["jobs"][0]["github"] = json!({"merged": "2026-11-23T10:00:00Z"});
+            b["jobs"][1]["stage"] = "merged".into();
+            Ok((Some(dumps(&b, COMPACT)), true))
+        })
+        .unwrap();
+        assert!(merged, "the landed write must be reported as done");
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn slim_text_cuts_only_finished_rows() {
+        let whole = loads(&finished_board()).unwrap();
+        let slim = loads(&slim_text(&finished_board()).unwrap()).unwrap();
+        assert_eq!(slim["autonomy"], whole["autonomy"]);
+        assert_eq!(slim["updated"], whole["updated"]);
+        assert_eq!(slim["jobs"][599], whole["jobs"][599]);
+        assert_eq!(slim["jobs"][600], whole["jobs"][600]);
+        assert_eq!(
+            slim["jobs"][7],
+            json!({"id": "7-synthetic-job", "project": "sample", "stage": "merged",
+                   "outcome": {"result": "kept"}})
+        );
+        assert_eq!(slim_text("[]"), None);
+    }
+
+    /// A claim holds the board's text and a cut copy, never a tree of the whole board.
+    #[test]
+    fn slim_write_memory_stays_near_the_text() {
+        let board = finished_board();
+        let text = board.len() as isize;
+        let peak = |scope| {
+            crate::shared::heap::peak_of(|| {
+                slim_cas("slim-memory", &board, scope, 600);
+            })
+        };
+        let (slim, whole) = (peak(Scope::Slim), peak(Scope::Whole));
+        eprintln!("text {text} slim {slim} whole {whole}");
+        assert!(slim < 3 * text + (1 << 20), "slim {slim}, text {text}");
+        assert!(slim < whole / 2, "slim {slim}, whole {whole}");
     }
 
     /// A scoped write whose change a PATCH can say reads once and sends that row.

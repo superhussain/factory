@@ -337,18 +337,15 @@ mod tests {
     /// read again without it, and later reads leave it off.
     #[test]
     fn a_paseo_without_background_is_asked_without_it() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::shared::fs::temp_dir("paseo-no-background");
         let (fake, log) = (dir.join("paseo"), dir.join("calls"));
-        std::fs::write(
+        crate::shared::build::tests::script(
             &fake,
-            format!(
-                "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *--background*) echo \"error: unknown option '--background'\" >&2; exit 1;; esac\necho '[{{\"id\":\"a1\"}}]'\n",
+            &format!(
+                "echo \"$*\" >> '{}'\ncase \"$*\" in *--background*) echo \"error: unknown option '--background'\" >&2; exit 1;; esac\necho '[{{\"id\":\"a1\"}}]'\n",
                 log.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let fake = fake.to_string_lossy().into_owned();
         assert_eq!(paseo_ls_with(&fake, &[]), Some(json!([{"id": "a1"}])));
         assert_eq!(paseo_ls_with(&fake, &[]), Some(json!([{"id": "a1"}])));
