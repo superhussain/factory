@@ -211,7 +211,7 @@ fn jobs_of(data: &Value) -> Res<&Vec<Value>> {
 }
 
 pub(crate) const CLAIM_REFRESH_MINUTES: f64 = 10.0;
-const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
+pub(crate) const REVIEWERS: [&str; 4] = ["security", "ux", "ui", "code"];
 const TRACER_GATE_NOTE: &str = "gate: tracer-scope";
 const TRACER_APPROVED_NOTE: &str = "spec approved in Tracer";
 const RECEIPT_REFUSAL: &str = "without a Tracer-signed scope receipt";
