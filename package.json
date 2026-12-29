@@ -22,7 +22,7 @@
     "lint": "oxlint --ignore-pattern=tests/parity/homes worker tools tests",
     "format": "oxfmt worker tools tests paseo-plugin",
     "format:check": "oxfmt --check worker tools tests paseo-plugin",
-    "prepare": "husky"
+    "prepare": "husky && node tools/rust-check.mjs seed"
   },
   "dependencies": {
     "jose": "6.2.13"
