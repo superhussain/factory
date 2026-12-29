@@ -1253,20 +1253,18 @@ fn fold_rollout(
         }) {
             return Ok((None, Some((py_opt(j.get("id")), None))));
         }
-        let Some((job, host)) = rollouts.into_iter().find(|(j, _)| {
-            has_str(&["idea", "spec", "needs-human"], j.get("stage"))
+        let Some((job, host, idea)) = rollouts.into_iter().find_map(|(j, host)| {
+            let open = has_str(&["idea", "spec", "needs-human"], j.get("stage"))
                 && !truthy(j.get("claim"))
                 && !closing(j)
                 && lead_of(j).is_none()
-                && j["backlog"]["decision"] == "approved"
+                && j["backlog"]["decision"] == "approved";
+            let idea = get_str(j, "idea").unwrap_or("");
+            let idea = format!("{idea}\n\nAlso finish the rollout of {merged} on {host}. Run each rollout step on {host} once for every job named here. Then set the {host} row under Rollout in the decision.md of {merged} to done and push that job.");
+            (open && utf16_len(&idea) <= IDEA_LIMIT).then_some((j, host, idea))
         }) else {
             return Ok((None, None));
         };
-        let idea = get_str(job, "idea").unwrap_or("");
-        let idea = format!("{idea}\n\nAlso finish the rollout of {merged} on {host}. Run each rollout step on {host} once for every job named here. Then set the {host} row under Rollout in the decision.md of {merged} to done and push that job.");
-        if utf16_len(&idea) > IDEA_LIMIT {
-            return Ok((None, None));
-        }
         let id = py_opt(job.get("id"));
         let mut refs = refs(job);
         refs.push(new_ref);
