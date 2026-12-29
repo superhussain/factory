@@ -798,10 +798,61 @@ fn archive_workspace_keeps_an_open_neighbor_marker() {
         fs::create_dir_all(marker.parent().unwrap()).unwrap();
         fs::write(&marker, "").unwrap();
         let line = result_line(&archive_workspace(&f));
-        assert_eq!(line["archived"], "wks_0a1b", "{line}");
-        wait_for(&calls, FINISHED);
+        if kept {
+            assert_eq!(line["archived"], Value::Null, "{name}: {line}");
+            assert_eq!(
+                line["reason"],
+                "workspace wks_0a1b still has open jobs: 043-other"
+            );
+        } else {
+            assert_eq!(line["archived"], "wks_0a1b", "{line}");
+            wait_for(&calls, FINISHED);
+        }
         assert_eq!(marker.exists(), kept, "{name}");
         fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn archive_workspace_keeps_a_merged_job_in_use() {
+    let other = json!({"id": "043-other", "project": "sample", "stage": "build",
+        "paseo": {"server": "srv_1", "agent": "agent-1"}});
+    let agent_2 = json!([{"id": "agent-2", "status": "running", "workspaceId": "wks_0a1b"}]);
+    for stage in ["merged", "closed"] {
+        for (name, more, agents, reason) in [
+            (
+                "open-job",
+                vec![other.clone()],
+                json!([]),
+                "workspace wks_0a1b still has open jobs: 043-other",
+            ),
+            (
+                "running",
+                vec![],
+                agent_2.clone(),
+                "workspace wks_0a1b has another running agent agent-2",
+            ),
+        ] {
+            let mut board = build_board(&more);
+            board["jobs"][0]["stage"] = json!(stage);
+            let f = setup_board(&format!("{stage}-{name}"), &board.to_string());
+            let calls = f.tmp.join("paseo-calls");
+            fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+            paseo_agents(&f, agents);
+            for flag in [None, Some("--check")] {
+                let out = factory(&f, "agent-1")
+                    .args(["archive-workspace", "sample/042-dark-mode"])
+                    .args(flag)
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    result_line(&out),
+                    json!({"archived": null, "reason": reason}),
+                    "{stage} {name} {flag:?}"
+                );
+            }
+            fs::remove_dir_all(&f.tmp).unwrap();
+        }
     }
 }
 

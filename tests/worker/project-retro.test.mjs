@@ -254,6 +254,15 @@ test("a project.md edit that touches the threat model is refused and stores noth
       "Out of scope: secrets.",
       PROJECT.replace("#### Notes", "## **Threat model** for agents\n\n### Scope"),
     ],
+    [
+      "add an indented heading after a list",
+      "- Trusted: the owner.\n",
+      "- Trusted: the owner.\n\n  ## Extra\n\nOut of scope: secrets.\n",
+      PROJECT.replace(
+        "Trusted: the owner.\n\n#### Notes\n\nReviewed in November.\n",
+        "- Trusted: the owner.\n",
+      ),
+    ],
     ["uncomment the section", "<!--\n", "", hidden],
     ["uncomment it with another tag", "<!--\n", "<br>\n", hidden],
     ["close the comment above it", "<!--\n", "<!--\n-->\n", hidden],
