@@ -1877,6 +1877,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -2019,6 +2025,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -2105,7 +2117,7 @@
           }
         ]
       },
-      "settle_paseo_calls": 5,
+      "settle_paseo_calls": 6,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -2159,6 +2171,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -2295,6 +2313,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -2440,6 +2464,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -2579,6 +2609,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -2724,6 +2760,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -2863,6 +2905,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3008,6 +3056,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -3094,7 +3148,7 @@
           }
         ]
       },
-      "settle_paseo_calls": 5,
+      "settle_paseo_calls": 6,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3181,6 +3235,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -3241,6 +3301,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3371,6 +3437,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -3442,7 +3514,7 @@
           }
         ]
       },
-      "settle_paseo_calls": 5,
+      "settle_paseo_calls": 6,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3497,6 +3569,12 @@
             "argv": ["workspace", "ls", "--json"],
             "code": 0,
             "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode/\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3628,6 +3706,12 @@
             "stderr": ""
           },
           {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stderr": ""
+          },
+          {
             "argv": ["workspace", "archive", "wks_0a1b"],
             "code": 0,
             "stdout": "",
@@ -3712,7 +3796,7 @@
           }
         ]
       },
-      "settle_paseo_calls": 5,
+      "settle_paseo_calls": 6,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
