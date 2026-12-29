@@ -64,10 +64,12 @@ A job whose backlog line reads `Finish the rollout of <id> on <host>` can cover 
   not count for that ref, so run it again.
 - In each merged job's `decision.md`, set that host's `queued` row under `## Rollout` to `done` once its
   step's check passed. Then run `push "$SLUG/<merged-id>"`. Leave the row `queued` when the step failed.
+- When a permission check denies a step, set the row to `for a person` and never retry the step another
+  way. Hand it to the person as [Commands](#commands) says.
 - When a row stays `queued`, keep this job open and do not run `backlog add` for that row, because this
   job already covers it. Report the failed step and its first error line, with any token, key or
   credential removed.
-- When every row is `done`, close the rollout job as usual.
+- When every row is `done` or `for a person`, close the rollout job as usual.
 
 ## Held items
 
