@@ -359,6 +359,7 @@ shows each as a Pipeline proposal row with Approve and Deny.
 - **File checks.** A file proposal passes the same splice and text checks as
   `PUT /api/project-retro/<slug>/<name>`, on the stored text when posted and again on
   approve. It needs no allowlist and no daily cap; a person's save never counts toward it.
+  It may change a project's threat model, because a person decides it.
 - **Cap.** Each bound host may hold 20 open proposals. The next answers 429
   `retro proposal cap: 20 open from host <host>; a person decides some first`.
 - **Approve.** A note changed since the proposal answers 409; deny it and let the next retro
@@ -485,6 +486,7 @@ creates a missing file and never touches `global`.
 | `find` occurs exactly once in the stored text | 409 `find: must match the stored text exactly once` |
 | at most 600 characters changed, counted after trimming the shared prefix and suffix | 413 `retro edit changes more than 600 characters` |
 | `project.md` frontmatter is unchanged | 403 `retro edits never change project frontmatter` |
+| `project.md` text under any heading that says "threat model" is unchanged, heading included | 403 `retro edits never change a project threat model` |
 | at most 2 retro versions per file in 24 hours | 429 `retro edit cap: 2 per file per day` |
 | the saved text and summary pass the project document checks | 400 `<field>: <reason>` |
 | the touched lines of the saved `notes.md` text, with CRLF and tab read as spaces, pass the note checks, and the nearest non-blank line on each side passes the shell pattern | 400 `replace: <reason>`, plus `; the match includes stored text around replace` when `replace` alone passes |
