@@ -1760,7 +1760,7 @@ mod tests {
                     ("ETag".into(), "\"e1\"".into()),
                     ("Accept-Patch".into(), "application/json".into()),
                 ],
-                body: dumps(&*stored.borrow(), COMPACT).into_bytes(),
+                body: dumps(&stored.borrow(), COMPACT).into_bytes(),
             })
         };
         let home = crate::shared::fs::temp_dir("slim-landed");
