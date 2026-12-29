@@ -13,7 +13,7 @@
     "test:browser": "node tests/browser/run.mjs",
     "test:assets": "node tools/deploy.mjs dry-run --profile tests/fixtures/deployment-valid.json && node tools/assets.mjs --verify",
     "test:deploy": "node --test tests/tools/deploy.test.mjs && node tools/deploy.mjs check --profile tests/fixtures/deployment-valid.json && node tools/deploy.mjs render --profile tests/fixtures/deployment-valid.json",
-    "test:verify": "node --test tests/tools/secret-scan.test.mjs tests/tools/stage-notes-check.test.mjs tests/tools/verify.test.mjs",
+    "test:verify": "node --test tests/tools/secret-scan.test.mjs tests/tools/stage-notes-check.test.mjs tests/tools/verify.test.mjs tests/tools/rust-check.test.mjs",
     "check:secrets": "node tools/secret-scan.mjs",
     "check:types": "tsc -p tsconfig.json",
     "test:paseo-plugin": "node --test tests/paseo-plugin/embed.test.mjs tests/paseo-plugin/lockfile.test.mjs tests/paseo-plugin/badge.test.mjs tests/paseo-plugin/arrivals.test.mjs tests/paseo-plugin/first-login.test.mjs tests/paseo-plugin/runtime.test.mjs tests/paseo-plugin/location.test.mjs tests/paseo-plugin/ballot.test.mjs tests/paseo-plugin/warm-frame.test.mjs tests/paseo-plugin/open-limit.test.mjs tests/paseo-plugin/deep-link.test.mjs tests/paseo-plugin/settings.test.mjs tests/paseo-plugin/election.test.mjs tests/paseo-plugin/card-capture.test.mjs tests/paseo-plugin/desktop.test.mjs tests/paseo-plugin/sessions.test.mjs",
@@ -22,7 +22,7 @@
     "lint": "oxlint --ignore-pattern=tests/parity/homes worker tools tests",
     "format": "oxfmt worker tools tests paseo-plugin",
     "format:check": "oxfmt --check worker tools tests paseo-plugin",
-    "prepare": "husky"
+    "prepare": "husky && node tools/rust-check.mjs seed"
   },
   "dependencies": {
     "jose": "6.2.13"

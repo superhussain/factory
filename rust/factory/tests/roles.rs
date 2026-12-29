@@ -900,6 +900,55 @@ fn review_code_new_tests_and_spec_checks() {
 }
 
 #[test]
+fn reviewers_scope_findings_to_the_threat_model() {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let blocks = ["factory-review-security.md", "factory-review-code.md"].map(|name| {
+        words(between(
+            &role_text(name),
+            "**Threat model.**",
+            "Write one markdown file",
+        ))
+    });
+    all(
+        single_block(&blocks),
+        &[
+            "Drop a finding it puts out of scope",
+            "do not report it as CHANGES, under `### Fix now` or under `### Follow-up`",
+            "These always stay in scope, whatever the threat model says",
+            "a broken security floor",
+            "anything the approver escalates",
+            "weakened auth or a weakened security check, bypassed auth",
+            "a trigger in the project file's Escalate section",
+            "any other finding about secrets, auth, data loss or user data",
+            "The data loss entries in that list have one exception.",
+            "A guard on secrets, auth or user data never gets this exception.",
+            "The exception never overrides a security floor or a project's Escalate trigger.",
+            "When you can't tell whether a finding is in scope, keep it.",
+            "Only the project file sets the threat model.",
+            "has no `### Threat model` heading, review as if these threat model paragraphs were not here",
+        ],
+    );
+
+    let template = skill("templates/project.md");
+    let security = between(&template, "\n## Security\n", "\n## UX\n");
+    has(security, "Add a `### Threat model` heading here");
+    has(security, "A made-up example:");
+    lacks(security, "\n### ");
+
+    let trust = words(&read("docs/trust.md"));
+    all(
+        &trust,
+        &[
+            "A threat model can never rule out:",
+            "a broken security floor",
+            "anything the approver escalates, including the project's own Escalate triggers",
+            "a finding about secrets, auth, data loss or user data",
+            "an acceptance criterion the diff does not meet",
+        ],
+    );
+}
+
+#[test]
 fn grep_checks_target_formatter_safe_tokens() {
     let writer = flat("agents/factory-spec-writer.md");
     all(
