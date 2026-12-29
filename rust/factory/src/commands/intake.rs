@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, held_by, mine};
+use crate::commands::decision_archive::archived_escalation;
 use crate::commands::pipeline::decision_verdict;
 use crate::commands::sync::{job_lock, push_target, sync_problems, sync_state};
 use crate::shared::board::{
@@ -23,7 +24,7 @@ use crate::shared::consts::{
     RELEASE, SLUG, TERMINAL,
 };
 use crate::shared::exit::{exit, fail, Exit, Res};
-use crate::shared::fs::{is_link, read_text, write_atomic};
+use crate::shared::fs::{io_fail, is_link, read_text, write_atomic};
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{api, api_url, cas};
 use crate::shared::needs_host::{check_needs_host, context_host, needs_host, HostWatch};
@@ -5554,7 +5555,12 @@ fn approve_target(home: &Path, slug: &str, job_id: &str) -> Res<(PathBuf, String
     let folder = safe_job_folder(home, slug, job_id)?;
     let file = folder.join("decision.md");
     let earlier = read_text(&file).unwrap_or_default();
-    if decision_verdict(&earlier).is_some_and(|v| v["verdict"] == "ESCALATE") {
+    let escalated = if file.exists() {
+        decision_verdict(&earlier).is_some_and(|v| v["verdict"] == "ESCALATE")
+    } else {
+        archived_escalation(&folder).map_err(|e| io_fail(e, &folder))?
+    };
+    if escalated {
         return Err(fail(
             format!("{job_id} escalated; /factory approve does not ship an ESCALATE job. Nothing was written."),
             2,
@@ -6957,6 +6963,38 @@ mod tests {
         assert_eq!(
             read_text(&job.join("decision.md")).unwrap(),
             "ESCALATE: needs a person\n"
+        );
+    }
+
+    /// A home whose sample job holds only round-1/decision.md, and that job's folder.
+    fn archived_home(name: &str, decision: &str) -> (PathBuf, PathBuf) {
+        let home = temp_dir(name);
+        let job = home.join("jobs/sample/042-sample-export");
+        std::fs::create_dir_all(job.join("round-1")).unwrap();
+        std::fs::write(job.join("round-1/decision.md"), decision).unwrap();
+        (home, job)
+    }
+
+    #[test]
+    fn approve_target_refuses_an_archived_escalation() {
+        let (home, job) = archived_home("approve-escalated", "ESCALATE: needs a person\n");
+        let e = approve_target(&home, "sample", "042-sample-export").unwrap_err();
+        assert_eq!(e.code, 2);
+        assert!(e.stderr.contains("042-sample-export escalated;"));
+        assert!(!job.join("decision.md").exists());
+
+        std::fs::write(job.join("decision.md"), "CHANGES\n").unwrap();
+        let (_, earlier) = approve_target(&home, "sample", "042-sample-export").unwrap();
+        assert_eq!(earlier, "CHANGES\n");
+    }
+
+    #[test]
+    fn approve_target_ignores_an_archived_approval() {
+        let approval = approve_decision_text("Ship it.", "");
+        let (home, job) = archived_home("approve-archived", &approval);
+        assert_eq!(
+            approve_target(&home, "sample", "042-sample-export").unwrap(),
+            (job.join("decision.md"), String::new())
         );
     }
 

@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::Call;
 use crate::commands::claims::{blocking, mine, new_claim};
+use crate::commands::decision_archive::archived_escalation;
 use crate::commands::ghpoll::Cached;
 use crate::commands::wait;
 use crate::shared::board::{
@@ -23,7 +24,7 @@ use crate::shared::guide::{execution_section, MERGING};
 use crate::shared::home::holder;
 use crate::shared::http::{api_url, cas, platform_agent, urlopen_detail};
 use crate::shared::proc::{capture, which};
-use crate::shared::project::{project_files, r2_target, sha};
+use crate::shared::project::{project_files, r2_target, safe_job_folder, sha};
 use crate::shared::py::{os_error, printable_line, splitlines, strip};
 use crate::shared::pyjson::{dumps, loads, DEFAULT};
 use crate::shared::pyre::{Flags, Pattern};
@@ -309,7 +310,17 @@ fn escalation_hold(home: &Path, slug: &str, job_id: &str) -> Res<Option<&'static
     }
     let text = match read_text(&decision) {
         Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let Ok(folder) = safe_job_folder(home, slug, job_id) else {
+                return unreadable;
+            };
+            return match archived_escalation(&folder) {
+                Ok(escalated) => {
+                    Ok(escalated.then_some("has an earlier decision that says ESCALATE"))
+                }
+                Err(_) => unreadable,
+            };
+        }
         Err(_) => return unreadable,
     };
     let first = splitlines(&text, false)
