@@ -90,7 +90,9 @@ usage:
                                             7080); one run may take 30 seconds; hold runs first and
                                             every 600 seconds; print the last run's last 10 lines,
                                             then "status: check" or "status: timeout" with exit=;
-                                            a timeout exits 3, a claim held elsewhere 6
+                                            a timeout exits 3, a claim held elsewhere 6; a second
+                                            timeout of the same <command> for this job exits 12 and
+                                            prints the board writes that park the job
   factory wait --pr <url> | --commit <url> [--check <name>] [--timeout S]
   factory wait --agent <id> [--server <server-id>] [--timeout S]
                                             without a job: block until no check on the GitHub PR's head

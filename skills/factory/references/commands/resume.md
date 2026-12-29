@@ -7,3 +7,4 @@ look in `<home>/backups/<slug>/<id>/` for a patch saved from a parked session's 
 inspect the worktree and board, and continue at the recorded stage using the
 [resume table](../execution.md#resume). Do not claim a new id, write a
 rework file, reset review caps, or approve it just because the runtime changed.
+A job that finishes a rollout follows [Rollout jobs](../close-out.md#rollout-jobs).

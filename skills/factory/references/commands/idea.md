@@ -32,6 +32,7 @@ hand from there. Exit 10 is different: follow
    `reworked into the backlog`. Report the new line and stop. If its output ends with `Backlog line: <line>`, the job
    was not closed because it changed after the line was written, and the output says how. Report that output instead.
    A rerun adds no second line.
+   A job that finishes a rollout follows [Rollout jobs](../close-out.md#rollout-jobs).
 3. If the job has `idea_images`, run
    `<this skill's dir>/runtime/factory idea-images <project>/<id>`. It
    fetches each pasted image by its SHA-256 name, writes `idea-image-<sha256>.png` and

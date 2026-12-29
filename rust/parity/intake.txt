@@ -19,3 +19,4 @@ intake/stuck-*
 intake/ideas-*
 intake/next-*
 intake/backlog-*
+intake/rollout-fold-*
