@@ -56,6 +56,15 @@ and how to capture and upload screenshots (skill, script, port, image host).
 What the security reviewer must check beyond the general list: auth flows, where
 secrets live, sensitive data and where it may go.
 
+Add a `### Threat model` heading here to say who or what this project defends
+against, what is trusted and what is out of scope. Reviewers drop the security
+findings it puts out of scope, so name exact actors and inputs. It never rules out
+findings about secrets, auth, data loss or user data. Without the heading,
+reviewers judge as usual. A made-up example: "Defends against: a teammate who
+passes the wrong folder to `make-report` by mistake. Trusted: teammates with push
+access and the commands they type. Out of scope: a folder name crafted to get past
+the `make-report` path check."
+
 ## UX
 
 Surfaces to judge and states that matter here (offline, permissions, sync), plus

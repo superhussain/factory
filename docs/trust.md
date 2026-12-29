@@ -228,6 +228,37 @@ identity work is still to be built. Stored files are not re-checked.
 
 `factory documents <slug>` reads `notes.md`, `decisions.md` and `runbook.md` and applies the `"document"` profile to each one. It wraps each document in an envelope whose source is `document:<slug>/<name>` and writes them to `projects/<slug>.documents.md`. A failing document stops the job at needs-human. The Worker applies the same profile when these documents are saved. Documents stored before that are not re-checked, so this read-time check stays.
 
+#### Threat model
+
+A project file's Security section may have a `### Threat model` heading. It says who
+or what the project defends against, what is trusted and what is out of scope. The
+security reviewer, and the code reviewer for security and bypass findings, drop a
+finding it puts out of scope. That finding is not CHANGES, a Fix now nit or a
+Follow-up. Without the heading, reviewers judge as before.
+
+A threat model can never rule out:
+
+- a broken security floor
+- anything the approver escalates, including the project's own Escalate triggers
+- a finding about secrets, auth, data loss or user data
+- an acceptance criterion the diff does not meet
+
+When a reviewer can't tell whether a finding is in scope, it stays.
+
+Data loss has one exception. A guard may exist only to stop mistakes, such as deleting the
+wrong folder. If the threat model rules out crafted input, a crafted way past that
+guard is out of scope. An ordinary command that gets past it, code in the diff that
+loses data, or a diff that lets through what the guard stopped before stays in scope.
+Guards on secrets, auth or user data never get this exception. It never overrides a
+security floor or a project's Escalate trigger.
+
+These rules live in the reviewers' role text in the installed bundle, so a project
+file cannot change them (F9). Reviewers follow them, and no code enforces them. The
+threat model comes only from the project file, so a job's branch cannot widen it.
+Anyone who can save the project file can, including a service-token holder and
+`retro admit` for a project on the autonomy allowlist. So can anything on the host that
+can edit the cached copy in `projects/`.
+
 ## The operator-preferences envelope
 
 Agents receive admitted text only inside this envelope, verbatim:
