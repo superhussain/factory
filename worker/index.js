@@ -1793,6 +1793,24 @@ function retroDocSplice(name, text, find, replace) {
   return { start, next };
 }
 
+// The lines of every section whose heading says "threat model", any case and any level, or "".
+// A heading inside a code block can start a section but never ends one, so a doubtful case is refused.
+function threatModelText(text) {
+  const kept = [];
+  let level = 0; // The open section's heading level, or 0 outside one.
+  let fence = ""; // The open code block's marker, or "".
+  for (const line of text.split(/\r\n?|\n/)) {
+    const [, marks, title = ""] = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/.exec(line) ?? [];
+    if (marks && !fence && marks.length <= level) level = 0;
+    if (!level && /threat[\W_]*model/i.test(title)) level = marks.length;
+    if (level) kept.push(line);
+    const [, mark = "", rest] = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+    if (!fence) fence = mark;
+    else if (mark.startsWith(fence) && !rest.trim()) fence = "";
+  }
+  return kept.join("\n");
+}
+
 // The text error in a spliced project file, or null.
 function retroDocTextError(name, next, start, replace) {
   const span = spliceLines(next, start, start + replace.length);
@@ -1820,8 +1838,12 @@ async function projectRetroPut(request, env, principal, slug, name) {
   const key = projectFileKey(slug, name);
   const current = await env.BUCKET.get(key);
   if (body.base_version !== storedVersion(current)) return reply("precondition failed", 412);
-  const splice = retroDocSplice(name, current ? await current.text() : "", body.find, body.replace);
+  const text = current ? await current.text() : "";
+  const splice = retroDocSplice(name, text, body.find, body.replace);
   if (splice instanceof Response) return splice;
+  // Only here, not in retroDocSplice: a person who approves a file proposal may change this section.
+  if (name === "project.md" && threatModelText(text) !== threatModelText(splice.next))
+    return reply("retro edits never change a project threat model", 403);
   const since = Date.now() - DAY_MS;
   const recent = (await listVersions(env, `project-history/${slug}/${name}/`, key)).filter(
     (v) => v.saved_by === "retro" && Date.parse(v.saved_at) > since,
