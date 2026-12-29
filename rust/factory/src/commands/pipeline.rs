@@ -2694,7 +2694,7 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
 }
 
 /// Run git in wt with replace refs and grafts off, so the worktree cannot swap the base's objects.
-fn base_read(wt: &Path, args: &[&str]) -> Option<crate::shared::proc::Out> {
+pub(crate) fn base_read(wt: &Path, args: &[&str]) -> Option<crate::shared::proc::Out> {
     let graft = if cfg!(windows) { "nul" } else { "/dev/null" };
     let argv: Vec<&str> = ["-c", "core.useReplaceRefs=false"]
         .into_iter()

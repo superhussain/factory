@@ -1,0 +1,294 @@
+//! A review round's diff as private files that each fit one tool result.
+
+use std::fs;
+use std::path::Path;
+
+use crate::commands::pipeline::base_read;
+use crate::shared::fs::{is_link, mkdir_private, write_atomic};
+use crate::shared::py::strip;
+
+/// The most bytes one part holds, its note line included.
+pub const DIFF_PART_MAX: usize = 24_000;
+/// The most bytes a note line holds, its newline included.
+const NOTE_MAX: usize = 500;
+
+struct RoundDiff {
+    folder: String,
+    head: String,
+    parts: Vec<String>,
+}
+
+/// The worktree's diff from where it left origin/<base> to HEAD, or None on any git failure.
+fn round_diff(wt: &Path, base: &str) -> Option<RoundDiff> {
+    let read = |args: &[&str]| {
+        base_read(wt, args)
+            .filter(|o| o.code == 0)
+            .map(|o| o.stdout)
+    };
+    let mb = read(&["merge-base", &format!("refs/remotes/origin/{base}"), "HEAD"])?;
+    let mb = strip(&mb);
+    let head = read(&["rev-parse", "HEAD"])?;
+    let head = strip(&head).get(..12)?;
+    let diff = read(&[
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        mb,
+        "HEAD",
+    ])?;
+    Some(RoundDiff {
+        folder: format!("diff-{}-{head}", mb.get(..12)?),
+        head: head.to_string(),
+        parts: split_diff(&diff),
+    })
+}
+
+/// The diff cut before each file header and each hunk header.
+fn blocks(diff: &str) -> Vec<&str> {
+    let mut starts = vec![0];
+    let mut at = 0;
+    for line in diff.split_inclusive('\n') {
+        if at > 0 && (line.starts_with("diff --git ") || line.starts_with("@@ ")) {
+            starts.push(at);
+        }
+        at += line.len();
+    }
+    starts.push(at);
+    starts.windows(2).map(|w| &diff[w[0]..w[1]]).collect()
+}
+
+/// The line that opens a part starting inside a file, and inside a hunk when one is given.
+fn note(file: &str, hunk: Option<&str>) -> String {
+    let mut text = format!("# continues {file}");
+    if let Some(hunk) = hunk {
+        text += &format!(" in {hunk}");
+    }
+    text.truncate(text.floor_char_boundary(NOTE_MAX - 1));
+    text + "\n"
+}
+
+/// The diff in parts of at most DIFF_PART_MAX bytes. A part breaks before a file or a hunk when it
+/// can, then between lines, then between characters. Without the note lines, the parts join to diff.
+pub fn split_diff(diff: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut part = String::new();
+    let mut file = "";
+    for block in blocks(diff).into_iter().filter(|b| !b.is_empty()) {
+        let first = block.lines().next().unwrap_or_default();
+        let hunk = first.starts_with("@@ ").then_some(first);
+        if hunk.is_none() {
+            file = first;
+        }
+        if !part.is_empty() && part.len() + block.len() > DIFF_PART_MAX {
+            parts.push(std::mem::take(&mut part));
+        }
+        if part.is_empty() && hunk.is_some() {
+            part = note(file, None);
+        }
+        if part.len() + block.len() <= DIFF_PART_MAX {
+            part += block;
+            continue;
+        }
+        let inside = note(file, hunk);
+        let mut opened = part.len();
+        for mut line in block.split_inclusive('\n') {
+            if part.len() > opened && part.len() + line.len() > DIFF_PART_MAX {
+                parts.push(std::mem::replace(&mut part, inside.clone()));
+                opened = inside.len();
+            }
+            while part.len() + line.len() > DIFF_PART_MAX {
+                let (cut, rest) =
+                    line.split_at(line.floor_char_boundary(DIFF_PART_MAX - part.len()));
+                part += cut;
+                parts.push(std::mem::replace(&mut part, inside.clone()));
+                opened = inside.len();
+                line = rest;
+            }
+            part += line;
+        }
+    }
+    if !part.is_empty() {
+        parts.push(part);
+    }
+    parts
+}
+
+fn part_name(n: usize, count: usize) -> String {
+    format!("part-{n:02}-of-{count:02}.diff")
+}
+
+/// Write the round's diff parts under the job's prompts folder. A diff that cannot be read, or an
+/// empty one, writes nothing.
+pub fn write_diff_parts(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+    base: &str,
+) -> Result<(), String> {
+    let Some(diff) = round_diff(wt, base).filter(|d| !d.parts.is_empty()) else {
+        return Ok(());
+    };
+    let mut folder = home.to_path_buf();
+    for name in ["prompts", slug, job_id, &diff.folder] {
+        folder.push(name);
+        let failed = |e| format!("{}: {e}", folder.display());
+        if is_link(&folder).map_err(failed)? {
+            return Err(format!("{} is a symlink or junction", folder.display()));
+        }
+        mkdir_private(&folder).map_err(failed)?;
+    }
+    for (i, part) in diff.parts.iter().enumerate() {
+        let path = folder.join(part_name(i + 1, diff.parts.len()));
+        write_atomic(&path, part.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// The prompt lines that list the spec, the build notes and the round's diff parts with their
+/// sizes. The parts are listed only when every file matches the worktree's diff now.
+pub fn reading_lines(home: &Path, slug: &str, job_id: &str, wt: &Path, base: &str) -> Vec<String> {
+    let folder = home.join("jobs").join(slug).join(job_id);
+    let mut lines = Vec::new();
+    for (label, name) in [("Spec", "spec.md"), ("Build notes", "build.md")] {
+        let path = folder.join(name);
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.is_file() {
+                lines.push(format!(
+                    "{label}: {} ({} bytes)",
+                    path.display(),
+                    meta.len()
+                ));
+            }
+        }
+    }
+    let prompts = home.join("prompts").join(slug).join(job_id);
+    let written = fs::read_dir(&prompts).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("diff-"))
+    });
+    let parts = written
+        .then(|| part_lines(&prompts, wt, base))
+        .flatten()
+        .unwrap_or_default();
+    let listed = !parts.is_empty();
+    lines.extend(parts);
+    if !lines.is_empty() {
+        lines.push(format!(
+            "Read each file above with its own command, and a file over {DIFF_PART_MAX} bytes in slices. A longer tool result can come back as a 2 KB preview."
+        ));
+    }
+    if listed {
+        lines.push(
+            "The diff parts replace the full git diff your role file names. Filtered git commands still work."
+                .into(),
+        );
+    }
+    lines
+}
+
+/// The heading and one line per diff part, or None unless every part on disk is current.
+fn part_lines(prompts: &Path, wt: &Path, base: &str) -> Option<Vec<String>> {
+    let diff = round_diff(wt, base).filter(|d| !d.parts.is_empty())?;
+    let folder = prompts.join(&diff.folder);
+    let count = diff.parts.len();
+    let files = if count == 1 {
+        "1 file:".to_string()
+    } else {
+        format!("{count} files in order:")
+    };
+    let mut lines = vec![format!(
+        "Diff parts: the whole diff from origin/{base} to {}, {files}",
+        diff.head
+    )];
+    for (i, part) in diff.parts.iter().enumerate() {
+        let path = folder.join(part_name(i + 1, count));
+        if fs::read(&path).ok()? != part.as_bytes() {
+            return None;
+        }
+        lines.push(format!("- {} ({} bytes)", path.display(), part.len()));
+    }
+    Some(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, body: &str) -> String {
+        format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n{body}")
+    }
+
+    /// The parts without their note lines.
+    fn joined(parts: &[String]) -> String {
+        parts
+            .iter()
+            .map(|p| match p.strip_prefix("# continues ") {
+                Some(rest) => rest.split_once('\n').unwrap().1,
+                None => p,
+            })
+            .collect()
+    }
+
+    fn long_hunk() -> String {
+        let lines: String = (0..4000)
+            .map(|n| format!("+let sample_{n} = {n};\n"))
+            .collect();
+        file("src/export.rs", &format!("@@ -1 +1,4000 @@\n{lines}"))
+    }
+
+    #[test]
+    fn diff_parts_join_to_the_diff() {
+        let small: String = (0..400)
+            .map(|n| {
+                file(
+                    &format!("docs/{n}.md"),
+                    "@@ -1 +1 @@\n-old\n+new\n@@ -9 +9 @@\n-old\n+new\n",
+                )
+            })
+            .collect();
+        let wide = file(
+            "data/wide.txt",
+            &format!("@@ -0,0 +1,2 @@\n+{}\n+tail\n", "é€😀".repeat(9000)),
+        );
+        let no_newline = file(
+            "a.txt",
+            "@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n",
+        );
+        let mixed = format!("{no_newline}{}{wide}{small}", long_hunk());
+        for diff in [&small, &long_hunk(), &wide, &mixed] {
+            let parts = split_diff(diff);
+            assert!(parts.len() > 1);
+            assert!(parts.iter().all(|p| p.len() <= DIFF_PART_MAX));
+            assert!(joined(&parts) == *diff, "the parts do not join to the diff");
+        }
+        assert_eq!(split_diff(&no_newline), [no_newline.as_str()]);
+        assert!(split_diff("").is_empty());
+    }
+
+    #[test]
+    fn diff_parts_name_what_they_continue() {
+        let header = "diff --git a/src/export.rs b/src/export.rs";
+        let parts = split_diff(&long_hunk());
+        assert!(parts[0].starts_with(header));
+        assert!(parts[1].starts_with(&format!("# continues {header}\n@@ -1 +1,4000 @@\n")));
+        for part in &parts[2..] {
+            assert!(part.starts_with(&format!("# continues {header} in @@ -1 +1,4000 @@\n+let ")));
+        }
+
+        let half = "+x\n".repeat(5000);
+        let two = file(
+            "src/export.rs",
+            &format!("@@ -1 +1,5000 @@\n{half}@@ -9 +5009,5000 @@\n{half}"),
+        );
+        let parts = split_diff(&(two + &file("b.txt", &format!("@@ -1 +1,5000 @@\n{half}"))));
+        assert_eq!(parts.len(), 3);
+        assert!(parts[1].starts_with(&format!("# continues {header}\n@@ -9 +5009,5000 @@\n")));
+        assert!(parts[2].starts_with("# continues diff --git a/b.txt b/b.txt\n@@ -1 +1,5000 @@\n"));
+
+        let long = note(&"é".repeat(400), None);
+        assert!(long.len() <= NOTE_MAX && long.ends_with("é\n"));
+    }
+}
