@@ -67,9 +67,13 @@ fn blocks(diff: &str) -> Vec<&str> {
     starts.windows(2).map(|w| &diff[w[0]..w[1]]).collect()
 }
 
-/// The line that opens a part starting inside a file, and inside a hunk when one is given.
-fn note(file: &str, hunk: Option<&str>) -> String {
-    let mut text = format!("# continues {file}");
+/// The line that opens a part starting inside a file, and inside a hunk when one is given. A part
+/// starting inside a line names that line's first character, since the rest has no marker of its own.
+fn note(cut: Option<char>, file: &str, hunk: Option<&str>) -> String {
+    let mut text = match cut {
+        Some(c) => format!("# continues a cut \"{c}\" line of {file}"),
+        None => format!("# continues {file}"),
+    };
     if let Some(hunk) = hunk {
         text += &format!(" in {hunk}");
     }
@@ -93,25 +97,26 @@ pub fn split_diff(diff: &str) -> Vec<String> {
             parts.push(std::mem::take(&mut part));
         }
         if part.is_empty() && hunk.is_some() {
-            part = note(file, None);
+            part = note(None, file, None);
         }
         if part.len() + block.len() <= DIFF_PART_MAX {
             part += block;
             continue;
         }
-        let inside = note(file, hunk);
+        let inside = note(None, file, hunk);
         let mut opened = part.len();
         for mut line in block.split_inclusive('\n') {
             if part.len() > opened && part.len() + line.len() > DIFF_PART_MAX {
                 parts.push(std::mem::replace(&mut part, inside.clone()));
                 opened = inside.len();
             }
+            let marker = line.chars().next();
             while part.len() + line.len() > DIFF_PART_MAX {
                 let (cut, rest) =
                     line.split_at(line.floor_char_boundary(DIFF_PART_MAX - part.len()));
                 part += cut;
-                parts.push(std::mem::replace(&mut part, inside.clone()));
-                opened = inside.len();
+                parts.push(std::mem::replace(&mut part, note(marker, file, hunk)));
+                opened = part.len();
                 line = rest;
             }
             part += line;
@@ -305,5 +310,55 @@ mod tests {
         let first = parts[1].split_inclusive('\n').next().unwrap();
         assert!(first.len() <= 500);
         assert!(first.starts_with("# continues diff --git a/é"));
+    }
+
+    #[test]
+    fn diff_parts_mark_a_cut_line() {
+        let hunk = "@@ -1,2 +1,3 @@";
+        for name in ["a.js".to_string(), "n".repeat(600)] {
+            let whole = format!("# continues diff --git a/{name} b/{name} in {hunk}\n");
+            let room = DIFF_PART_MAX - whole.len().min(500);
+            for marker in ["+", "-", " "] {
+                for tail in [
+                    " planted();",
+                    "-removed();",
+                    "@@ -9 +9 @@",
+                    "diff --git a/b b/b",
+                ] {
+                    let start = format!("{marker}/*{}*/", "x".repeat(room - 5));
+                    let more = "y".repeat(DIFF_PART_MAX);
+                    let diff = file(&name, &format!("{hunk}\n one\n{start}{tail}{more}\n two\n"));
+                    let parts = split_diff(&diff);
+                    assert!(joined(&parts) == diff);
+                    assert!(parts.iter().all(|p| p.len() <= DIFF_PART_MAX));
+                    assert_eq!(parts.len(), 5);
+                    let cut = format!("# continues a cut \"{marker}\" line of diff --git a/");
+                    for (part, rest) in [(&parts[3], tail), (&parts[4], "yyy")] {
+                        let (note, body) = part.split_once('\n').unwrap();
+                        assert!(note.len() < 500 && note.starts_with(&cut), "{note}");
+                        assert!(body.starts_with(rest));
+                    }
+                    assert!(!parts[2].contains(" cut "));
+                }
+            }
+        }
+    }
+
+    /// A part opens with a cut note exactly when the part before it stopped inside a line.
+    #[test]
+    fn diff_parts_note_every_cut() {
+        for width in (DIFF_PART_MAX - 600..DIFF_PART_MAX + 100).chain([60_000]) {
+            let long = "é".repeat(width / 2);
+            let diff = file(
+                "a.js",
+                &format!("@@ -1,2 +1,2 @@\n-{long}\n+{long}x\n end\n@@ -9 +9 @@\n-a\n+b\n"),
+            );
+            let parts = split_diff(&diff);
+            assert!(joined(&parts) == diff);
+            for pair in parts.windows(2) {
+                let cut = pair[1].starts_with("# continues a cut \"");
+                assert_eq!(cut, !pair[0].ends_with('\n'), "width {width}");
+            }
+        }
     }
 }

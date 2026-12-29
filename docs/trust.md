@@ -100,7 +100,8 @@ the base's objects.
 `HEAD`, to private `part-NN-of-NN.diff` files in the job's prompts folder. `prompt`
 computes the diff again and lists the files only when every one matches. It lists none
 when the diff holds a lone carriage return or invalid UTF-8, so reviewers read git
-directly. `cleanup` deletes them with the prompts.
+directly. A part that starts inside a cut line says so in its first line and gives the
+line's `+`, `-` or space. `cleanup` deletes them with the prompts.
 
 The refusal also fires on harmless keys. A linked worktree's local config is the
 main checkout's shared `.git/config`. So one `http.*` key there, such as
