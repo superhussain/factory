@@ -734,6 +734,47 @@ mod tests {
         assert!(!socket_path(&home).exists());
     }
 
+    /// An `open` view through the socket leaves out a merged row, and a job the board lacks
+    /// brings every row back.
+    #[cfg(unix)]
+    #[test]
+    fn unix_socket_serves_the_open_view_and_the_whole_board_for_a_missing_job() {
+        let (m, seen) = fetched("open", vec![]);
+        let merged = json!([{"id": "1998-synthetic-done", "stage": "merged"}]);
+        assert!(m.apply(&frame("\"e2\"", E1, merged, json!([]))));
+        listen(m.clone()).unwrap();
+        let ids = |board: &Value| -> Vec<String> {
+            let jobs = board["jobs"].as_array().unwrap();
+            let mut ids: Vec<String> = jobs
+                .iter()
+                .map(|j| j["id"].as_str().unwrap().into())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let open = Map::from_iter([("open".to_string(), json!(true))]);
+        let text = board_client::read_view(&m.home, open).unwrap().unwrap();
+        assert_eq!(
+            ids(&loads(&text).unwrap()),
+            ["1999-synthetic-build", "2000-synthetic-spec"]
+        );
+        let whole = board_client::read_job_board(&m.home, "1997-synthetic-missing").unwrap();
+        assert_eq!(
+            ids(&whole),
+            [
+                "1998-synthetic-done",
+                "1999-synthetic-build",
+                "2000-synthetic-spec"
+            ]
+        );
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "the socket served every read"
+        );
+        unlisten(&m.home);
+    }
+
     /// The Windows endpoint: loopback TCP with a token from a 0600 file. Each side proves it
     /// holds the token without sending it, so a wrong proof gets nothing, and a stale file that
     /// points at another process's port is not trusted.
