@@ -622,7 +622,11 @@ fn board_park_archives_workspace() {
         let line = park_line(&stderr);
         assert_eq!(line["archived"], "wks_0a1b", "{line}");
         assert!(!claim_marker(&f).exists());
-        wait_for(&calls, "workspace archive wks_0a1b");
+        // The inspect is archive-finish's last call, so nothing writes to f.tmp after it.
+        wait_for(
+            &calls,
+            "workspace archive wks_0a1b\ninspect agent-1 --json\n",
+        );
         assert!(kept.exists());
         fs::remove_dir_all(&f.tmp).unwrap();
     }
