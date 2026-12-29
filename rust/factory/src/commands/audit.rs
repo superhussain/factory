@@ -1367,7 +1367,7 @@ pub(crate) fn usage_record(
     device: &str,
     totals: &Value,
 ) -> Res<()> {
-    cas(home, "/api/board", |text| {
+    crate::shared::board_client::cas_job(home, job_id, |text| {
         let mut data = load_board(text)?;
         let Some(job) = board_jobs(&data)?
             .iter()
