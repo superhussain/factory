@@ -108,7 +108,10 @@ approve. `checked_head` is the PR head that `factory checks` last saw pass, or s
 scheduled resumes without progress, and only `factory stuck` writes it.
 `refs` links a job to the jobs it came from, and the dashboard shows them on the
 card and as links in the job panel. The drawer's Add follow-up idea item saves a
-new idea with a `follow-up-of` ref to the open job. `build` is set only on merged jobs that need a
+new idea with a `follow-up-of` ref to the open job.
+On a rollout job, the `follow-up-of` refs list every merged job its run must mark done, and
+`factory backlog add` adds to them.
+`build` is set only on merged jobs that need a
 device build. Jobs whose `runs` match rode the same build. Both are optional, and
 `factory` rejects a malformed one.
 `pipeline` holds the pipeline configuration versions the job last ran under, from
@@ -123,6 +126,7 @@ batch. `{"needs_host": null}` clears it. `factory board` refuses an id that is n
 with a pickup heartbeat. Setting it on an open job releases the writer's own claim. A host shows as
 offline up to 30 minutes after its last report. A session that launches and still cannot reach the
 host sets `needs_host` again with a `not_before` 30 minutes ahead, then ends.
+When the job's own Paseo session sets either field, `board` also archives that session's workspace, as [integrations.md](integrations.md) describes. Follow [Parking](#parking) before that write.
 `steer` holds up to 10 steering notes a person added on the dashboard while the job is at
 `spec`, `build` or `review`, oldest first. Only a signed-in person appends one, one per write, and the
 Worker refuses any edit, a device write, a write that drops stored notes,
@@ -156,3 +160,14 @@ session, and `{due, sent, session}` once pickup handed the job to one. Only pick
 `babysit` is `{at}`, set on a `pr-open` job by Babysit PR or `control` (plus `via`, `quote`,
 `by`). A `/factory babysit` session clears it with `null`; `board` refuses other values. Clearing it also drops a priority with the same at.
 `handled` maps babysit item signatures to `{count, at}`. Only `factory pr-handled` writes it, newest 32 kept.
+
+## Parking
+
+Do these in order when a session parks its own job with `not_before` or `needs_host`:
+
+1. Push the job files, and commit and push any work in this workspace that the job still needs.
+2. Claim any job this session will do next.
+3. Send the closing message.
+4. Make the parking write the session's last command.
+
+`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` or an error there means the workspace stays. For `job files not pushed` or an unpushed commit, push, then run `factory archive-workspace <slug>/<id>`. Any other reason or error needs no action.

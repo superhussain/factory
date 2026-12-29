@@ -18748,6 +18748,275 @@
         "PUT /api/board": [200, ""]
       },
       "exit": 0
+    },
+    {
+      "id": "intake/rollout-fold-joins-open-job",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "add",
+        "sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)",
+        "--context",
+        "{home}/context.md"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          [200, "# Backlog\n"],
+          [
+            200,
+            "# Backlog\n- [ ] sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)\n  Recommend: approve\n  Needs host: host-b\n"
+          ]
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "201-sample-filter",
+                "project": "sample",
+                "stage": "merged",
+                "updated": "2026-11-01T00:00:00Z"
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "title": "Finish the rollout of 198-sample-export on Host B",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "idea": "Finish the rollout of 198-sample-export on Host B",
+                "backlog": {
+                  "line": "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)",
+                  "decision": "approved",
+                  "at": "2026-11-01T00:00:00Z"
+                },
+                "refs": [
+                  {
+                    "id": "198-sample-export",
+                    "kind": "follow-up-of"
+                  }
+                ],
+                "needs_host": "host-b"
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "POST /api/backlog/triage": [
+          200,
+          {
+            "decision": "queue",
+            "confidence": 86,
+            "threshold": 80,
+            "reason": "Rated against the project rules.",
+            "model": "sample-model"
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "intake/rollout-fold-skips-claimed-job",
+      "argv": [
+        "--home",
+        "{home}",
+        "backlog",
+        "add",
+        "sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)",
+        "--context",
+        "{home}/context.md"
+      ],
+      "home": "intake-needs-host",
+      "stubs": {},
+      "env": {
+        "FACTORY_SESSION": "session"
+      },
+      "routes": {
+        "GET /projects.json": [
+          200,
+          [
+            {
+              "slug": "sample"
+            }
+          ]
+        ],
+        "GET /api/hosts": [
+          200,
+          [
+            {
+              "id": "parity",
+              "label": "Parity",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-a",
+              "label": "Host A",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": false
+            },
+            {
+              "id": "host-b",
+              "label": "Host B",
+              "state": "active",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-c",
+              "label": "Host C",
+              "state": "active",
+              "status": {
+                "scheduler": "none"
+              },
+              "offline": true
+            },
+            {
+              "id": "host-d",
+              "label": "Host D",
+              "state": "retired",
+              "status": {
+                "scheduler": "cron"
+              },
+              "offline": true
+            }
+          ]
+        ],
+        "GET /api/backlog": [
+          [200, "# Backlog\n"],
+          [200, "# Backlog\n"],
+          [
+            200,
+            "# Backlog\n- [ ] sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter)\n  Recommend: approve\n  Needs host: host-b\n"
+          ]
+        ],
+        "PUT /api/backlog": [200, ""],
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "201-sample-filter",
+                "project": "sample",
+                "stage": "merged",
+                "updated": "2026-11-01T00:00:00Z"
+              },
+              {
+                "id": "205-finish-the-rollout",
+                "project": "sample",
+                "title": "Finish the rollout of 198-sample-export on Host B",
+                "stage": "idea",
+                "updated": "2026-11-01T00:00:00Z",
+                "idea": "Finish the rollout of 198-sample-export on Host B",
+                "backlog": {
+                  "line": "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)",
+                  "decision": "approved",
+                  "at": "2026-11-01T00:00:00Z"
+                },
+                "refs": [
+                  {
+                    "id": "198-sample-export",
+                    "kind": "follow-up-of"
+                  }
+                ],
+                "needs_host": "host-b",
+                "claim": {
+                  "device": "host-b",
+                  "session": "sample-session",
+                  "since": "2026-11-01T00:00:00Z",
+                  "seen": "2026-11-01T00:00:00Z"
+                }
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "POST /api/backlog/triage": [
+          200,
+          {
+            "decision": "queue",
+            "confidence": 86,
+            "threshold": 80,
+            "reason": "Rated against the project rules.",
+            "model": "sample-model"
+          }
+        ]
+      },
+      "exit": 0
     }
   ]
 }
