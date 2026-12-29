@@ -774,9 +774,9 @@ fn linked(j: &Value, wks: &str, server: &str, agent: &str, agents: &[Value]) -> 
         })
 }
 
-/// Why an orchestrator workspace wks stays, or None once every other job its agents ran is merged,
-/// closed or parked. The caller has checked `job_id` itself.
-fn orchestrator_reason(
+/// Why workspace wks is still in use, or None once no other agent in it is running and every other
+/// job its agents ran is merged, closed or parked. The caller has checked `job_id` itself.
+fn in_use_reason(
     jobs: &[Value],
     job_id: &str,
     wks: &str,
@@ -785,16 +785,6 @@ fn orchestrator_reason(
     agents: &[Value],
     hosts: &HostWatch,
 ) -> Option<String> {
-    let linked: Vec<&Value> = jobs
-        .iter()
-        .filter(|j| linked(j, wks, server, agent, agents))
-        .collect();
-    if !linked
-        .iter()
-        .any(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
-    {
-        return Some(format!("{job_id} was not run from workspace {wks}"));
-    }
     let other = agents.iter().find(|a| {
         a.get("workspaceId").and_then(Value::as_str) == Some(wks)
             && a.get("id").and_then(Value::as_str) != Some(agent)
@@ -806,10 +796,11 @@ fn orchestrator_reason(
             py_str(&other["id"])
         ));
     }
-    let open: Vec<String> = linked
+    let open: Vec<String> = jobs
         .iter()
         .filter(|j| {
-            j.get("id").and_then(Value::as_str) != Some(job_id)
+            linked(j, wks, server, agent, agents)
+                && j.get("id").and_then(Value::as_str) != Some(job_id)
                 && !j
                     .get("stage")
                     .and_then(Value::as_str)
@@ -1007,21 +998,21 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         ));
         return Ok(());
     };
-    let mut agents = Vec::new();
-    if !ours || waiting {
-        let Some(Value::Array(listed)) = crate::shared::paseo::paseo_ls(&[]) else {
-            return Err(fail("paseo ls failed", 1));
-        };
-        agents = listed;
-        if let Some(reason) =
-            orchestrator_reason(jobs, job_id, wks, &server, &agent, &agents, &hosts)
-        {
-            say(&dumps(
-                &json!({"archived": null, "reason": reason}),
-                DEFAULT,
-            ));
-            return Ok(());
-        }
+    let Some(Value::Array(agents)) = crate::shared::paseo::paseo_ls(&[]) else {
+        return Err(fail("paseo ls failed", 1));
+    };
+    // The folder name already ties a merged or closed job to its own workspace.
+    let reason = if (!ours || waiting) && !linked(found, wks, &server, &agent, &agents) {
+        Some(format!("{job_id} was not run from workspace {wks}"))
+    } else {
+        in_use_reason(jobs, job_id, wks, &server, &agent, &agents, &hosts)
+    };
+    if let Some(reason) = reason {
+        say(&dumps(
+            &json!({"archived": null, "reason": reason}),
+            DEFAULT,
+        ));
+        return Ok(());
     }
     let reason = match paseo_workspace(wks).and_then(|w| protected_label(&w)) {
         Ok(None) => None,
@@ -1413,7 +1404,7 @@ mod tests {
     }
 
     #[test]
-    fn archive_orchestrator_reasons() {
+    fn archive_in_use_reasons() {
         let job = |id: &str, stage: &str, server: &str, agent: &str| json!({"id": id, "stage": stage, "paseo": {"server": server, "agent": agent}});
         let jobs = [
             job("042-dark-mode", "merged", "srv_1", "agent-1"),
@@ -1445,7 +1436,7 @@ mod tests {
                 .to_string()
         };
         let reason_with = |registry: &str, jobs: &[Value], agents: &[Value]| {
-            orchestrator_reason(
+            in_use_reason(
                 jobs,
                 "042-dark-mode",
                 "wks_0a1b",
@@ -1458,16 +1449,10 @@ mod tests {
         let offline = host_b(true);
         let reason = |jobs: &[Value], agents: &[Value]| reason_with(&offline, jobs, agents);
         assert_eq!(reason(&jobs, &agents), None);
-        let unlinked = [job("042-dark-mode", "merged", "srv_1", "agent-9")];
-        assert_eq!(
-            reason(&unlinked, &agents).as_deref(),
-            Some("042-dark-mode was not run from workspace wks_0a1b")
-        );
-        let elsewhere = [job("042-dark-mode", "merged", "srv_2", "agent-1")];
-        assert_eq!(
-            reason(&elsewhere, &agents).as_deref(),
-            Some("042-dark-mode was not run from workspace wks_0a1b")
-        );
+        let ran = |j: &Value| linked(j, "wks_0a1b", "srv_1", "agent-1", &agents);
+        assert!(ran(&jobs[0]));
+        assert!(!ran(&job("042-dark-mode", "merged", "srv_1", "agent-9")));
+        assert!(!ran(&job("042-dark-mode", "merged", "srv_2", "agent-1")));
         let mut running = agents.clone();
         running[1]["status"] = json!("running");
         assert_eq!(
