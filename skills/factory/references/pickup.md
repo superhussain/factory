@@ -91,8 +91,9 @@ Each run, in order:
   except a `pr-open` job with `draft` true, and
   projects whose effective pipeline has pickup off, does not list this host, or
   cannot be read. Each skip reason is printed once and the run goes on.
-- Prints the `rollout job names no host` skip on every run, not only with `--dry-run`. Set the field with
-  `echo '{"needs_host":"<host-id>"}' | "$RUNTIME" board <project> <id>`, and the next run can launch the job.
+- Prints the `rollout job names no host` skip on every full pass, not only with `--dry-run`. Set the field with
+  `echo '{"needs_host":"<host-id>"}' | "$RUNTIME" board "$FACTORY" <id>`, and the next run can launch the job.
+  `board` refuses an unknown id and lists the ids it accepts.
 - Holds back batchable ideas: an idea with a `follow-up-of` ref, or one backlog
   triage queued (`backlog.by` is `triage`). An idea a person added or approved
   from the dashboard (it has `capture_id`) or prioritized is never held. A
