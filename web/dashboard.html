@@ -384,10 +384,9 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-proposal-note dd { margin: 2px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .inbox-proposal-context { font-family: var(--font-mono); font-size: 12px; }
   .inbox-proposal-context mark { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 3px; }
-  .inbox-proposal-stale, .inbox-threat-model { font-weight: 600; color: var(--alert); }
-  .inbox-threat-model { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+  .inbox-proposal-stale { font-weight: 600; color: var(--alert); }
   @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
-  .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
+  .retro-stuck, .inbox-threat-model { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .retro-chip-ref { font-weight: 400; white-space: pre; }
