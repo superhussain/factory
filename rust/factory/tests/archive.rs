@@ -743,7 +743,7 @@ const HOST_B_UNHELD: [(&str, &str); 2] = [
 ];
 
 #[test]
-fn board_park_counts_a_neighbor_only_while_its_host_is_offline() {
+fn board_park_keeps_other_work_once_its_host_is_back() {
     let neighbor = |patch: Value| {
         let mut j = json!({"id": "043-other", "project": "sample", "stage": "build",
             "needs_host": "host-b", "paseo": {"server": "srv_1", "agent": "agent-1"}});
