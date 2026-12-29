@@ -696,18 +696,23 @@ pub(crate) fn move_refusal(
         if is_link(&decision).unwrap_or(true) {
             return Some(unreadable);
         }
-        let read = read_text(&decision).and_then(|_| {
-            let path = decision_in_force(&folder)?.unwrap_or(decision);
-            read_text(&path).map(|text| (path, text))
-        });
-        let (path, text) = match read {
-            Ok(read) => read,
+        match read_text(&decision) {
+            Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 return Some(format!(
                     "{job_id} cannot set automerge true: decision.md is not on this host. Run factory pull {slug}/{job_id}, then retry. Nothing was written."
                 ))
             }
             Err(_) => return Some(unreadable),
+        }
+        let in_force = decision_in_force(&folder).and_then(|path| {
+            let path = path.unwrap_or(decision);
+            read_text(&path).map(|text| (path, text))
+        });
+        let Ok((path, text)) = in_force else {
+            return Some(format!(
+                "{job_id} cannot set automerge true: its archived decisions cannot be read. Nothing was written."
+            ));
         };
         let first = splitlines(&text, false)
             .into_iter()
@@ -2293,6 +2298,19 @@ mod tests {
         assert_eq!(
             why(&found, &set),
             refused("round-2/decision.md starts with 'ESCALATE', not APPROVE.")
+        );
+        fs::write(folder.join("round-2/decision.md"), b"\xff\xfe").unwrap();
+        assert_eq!(
+            why(&found, &set),
+            refused("its archived decisions cannot be read.")
+        );
+        fs::write(folder.join("round-2/decision.md"), "APPROVE\n").unwrap();
+        for copy in ["decision.md", "round-1/decision.md"] {
+            fs::write(folder.join(copy), "ESCALATE\n").unwrap();
+        }
+        assert_eq!(
+            why(&found, &set),
+            refused("decision.md starts with 'ESCALATE', not APPROVE.")
         );
         fs::remove_file(folder.join("decision.md")).unwrap();
         for value in [json!(false), Value::Null] {

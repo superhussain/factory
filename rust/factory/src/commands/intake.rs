@@ -7009,6 +7009,17 @@ mod tests {
     }
 
     #[test]
+    fn approve_target_refuses_an_escalation_that_matches_an_archive() {
+        let escalation = "ESCALATE: needs a person\n";
+        let (home, job) = archived_home("approve-repeated", escalation);
+        std::fs::write(job.join("decision.md"), escalation).unwrap();
+        std::fs::create_dir(job.join("round-2")).unwrap();
+        std::fs::write(job.join("round-2/decision.md"), "APPROVE\n").unwrap();
+        let e = approve_target(&home, "sample", "042-sample-export").unwrap_err();
+        assert_eq!(e.code, 2);
+    }
+
+    #[test]
     fn approve_target_ignores_an_archived_approval() {
         let approval = approve_decision_text("Ship it.", "");
         let (home, job) = archived_home("approve-archived", &approval);

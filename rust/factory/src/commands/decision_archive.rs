@@ -51,10 +51,12 @@ pub fn archived_decisions(folder: &Path) -> io::Result<Vec<(u32, u32, PathBuf)>>
 }
 
 /// The decision that counts now: decision.md, or the newest archived one when decision.md is missing
-/// or is an archived copy that a pull restored. An unreadable decision.md is returned as it is.
+/// or is an archived copy that a pull restored. A decision.md that says ESCALATE or cannot be read
+/// always counts.
 pub fn decision_in_force(folder: &Path) -> io::Result<Option<PathBuf>> {
     let decision = folder.join("decision.md");
     let bytes = match fs::read(&decision) {
+        Ok(bytes) if says_escalate(&String::from_utf8_lossy(&bytes)) => return Ok(Some(decision)),
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return Ok(Some(decision)),
