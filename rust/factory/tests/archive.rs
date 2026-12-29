@@ -13,6 +13,8 @@ use tungstenite::{Message, WebSocket};
 const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark-mode","project":"sample","stage":"merged"}]}"#;
 const HOSTS: &str =
     r#"[{"id":"host-b","state":"active","status":{"scheduler":"cron"},"offline":true}]"#;
+/// The last calls of archive-finish. Nothing writes to the fixture folder after them.
+const FINISHED: &str = "workspace archive wks_0a1b\ninspect agent-1 --json\n";
 const NEEDS_HOST: &str = r#"{"needs_host":"host-b"}"#;
 
 fn git(dir: &Path, global: &Path, args: &[&str]) -> String {
@@ -275,6 +277,13 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
     fs::set_permissions(&paseo, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Makes the fake paseo list `agents`.
+fn paseo_agents(f: &Fixture, agents: Value) {
+    let paseo = f.bin.join("paseo");
+    let script = fs::read_to_string(&paseo).unwrap();
+    fs::write(&paseo, script.replace("'[]'", &format!("'{agents}'"))).unwrap();
+}
+
 fn wait_for(calls: &Path, needle: &str) {
     for _ in 0..150 {
         if fs::read_to_string(calls).is_ok_and(|t| t.contains(needle)) {
@@ -417,7 +426,7 @@ fn archive_workspace_saves_leftovers() {
     );
     assert!(!text.contains(".context/"), "{text}");
 
-    wait_for(&calls, "workspace archive wks_0a1b");
+    wait_for(&calls, FINISHED);
     assert!(f.home.join("logs/archive-workspace.log").exists());
 
     let fresh = tmp.join("fresh");
@@ -449,7 +458,7 @@ fn archive_workspace_archives_unlabelled_in_paseo() {
     fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
     let line = result_line(&archive_workspace(&f));
     assert_eq!(line["archived"], "wks_0a1b", "{line}");
-    wait_for(&calls, "workspace archive wks_0a1b");
+    wait_for(&calls, FINISHED);
     fs::remove_dir_all(&f.tmp).unwrap();
 }
 
@@ -622,14 +631,44 @@ fn board_park_archives_workspace() {
         let line = park_line(&stderr);
         assert_eq!(line["archived"], "wks_0a1b", "{line}");
         assert!(!claim_marker(&f).exists());
-        // The inspect is archive-finish's last call, so nothing writes to f.tmp after it.
-        wait_for(
-            &calls,
-            "workspace archive wks_0a1b\ninspect agent-1 --json\n",
-        );
+        wait_for(&calls, FINISHED);
         assert!(kept.exists());
         fs::remove_dir_all(&f.tmp).unwrap();
     }
+}
+
+#[test]
+fn board_park_clears_neighbor_marker() {
+    let parked = |id: &str, agent: &str| {
+        json!({"id": id, "project": "sample", "stage": "build", "needs_host": "host-b",
+            "paseo": {"server": "srv_1", "agent": agent}})
+    };
+    let f = setup_board(
+        "park-neighbor",
+        &claimed_board(&[
+            parked("043-other", "agent-2"),
+            parked("044-elsewhere", "agent-9"),
+        ]),
+    );
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    paseo_agents(
+        &f,
+        json!([{"id": "agent-2", "status": "idle", "workspaceId": "wks_0a1b"},
+            {"id": "agent-9", "status": "idle", "workspaceId": "wks_9z"}]),
+    );
+    let neighbor = f.home.join("paseo-claims/043-other/agent-2");
+    let elsewhere = f.home.join("paseo-claims/044-elsewhere/agent-9");
+    for marker in [&neighbor, &elsewhere] {
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(marker, "").unwrap();
+    }
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    assert_eq!(park_line(&stderr)["archived"], "wks_0a1b", "{stderr}");
+    wait_for(&calls, FINISHED);
+    assert!(elsewhere.exists(), "agent-9 runs in another workspace");
+    assert!(!neighbor.exists(), "agent-2 went with wks_0a1b");
+    fs::remove_dir_all(&f.tmp).unwrap();
 }
 
 #[test]
@@ -667,12 +706,24 @@ fn board_park_keeps_other_work() {
     );
     fs::remove_dir_all(&f.tmp).unwrap();
 
+    let returned = json!({"id": "043-other", "project": "sample", "stage": "build",
+        "needs_host": "test", "paseo": {"server": "srv_1", "agent": "agent-1"}});
+    let f = setup_board("park-host-returned", &claimed_board(&[returned]));
+    fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
+    let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
+    assert_eq!(
+        park_line(&stderr)["reason"],
+        "workspace wks_0a1b still has open jobs: 043-other",
+        "a wait for this host is over"
+    );
+    fs::remove_dir_all(&f.tmp).unwrap();
+
     let f = setup_board("park-running", &claimed_board(&[]));
     fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
-    let paseo = f.bin.join("paseo");
-    let script = fs::read_to_string(&paseo).unwrap();
-    let agents = json!([{"id": "agent-2", "status": "running", "workspaceId": "wks_0a1b"}]);
-    fs::write(&paseo, script.replace("'[]'", &format!("'{agents}'"))).unwrap();
+    paseo_agents(
+        &f,
+        json!([{"id": "agent-2", "status": "running", "workspaceId": "wks_0a1b"}]),
+    );
     let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
     let line = park_line(&stderr);
     assert_eq!(line["archived"], Value::Null, "{line}");
@@ -728,7 +779,10 @@ fn board_park_survives_archive_error() {
     fake_paseo(&f.bin, &f.wt, &f.tmp.join("paseo-calls"), ":", true, 0);
     fs::write(f.bin.join("paseo"), "#!/bin/sh\nexit 1\n").unwrap();
     let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
-    assert_eq!(stderr, "archive-workspace: paseo inspect failed: exit 1\n");
+    assert_eq!(
+        stderr,
+        "archive-workspace: job parked, archive failed: paseo inspect failed: exit 1\n"
+    );
     fs::remove_dir_all(&f.tmp).unwrap();
 
     let f = setup_board("park-listing-fails", &claimed_board(&[]));
@@ -736,7 +790,10 @@ fn board_park_survives_archive_error() {
     fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
     fs::write(f.tmp.join("jobs-reply"), "not json").unwrap();
     let (_, stderr) = board_park(&f, "agent-1", NEEDS_HOST);
-    assert!(stderr.starts_with("archive-workspace: "), "{stderr}");
+    assert!(
+        stderr.starts_with("archive-workspace: job parked, archive failed: "),
+        "{stderr}"
+    );
     assert!(!stderr.contains("\"archived\""), "{stderr}");
     assert!(!calls.exists());
     fs::remove_dir_all(&f.tmp).unwrap();

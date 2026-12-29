@@ -819,7 +819,7 @@ pub fn board(call: &Call) -> Res<()> {
         },
     )?;
     if parks {
-        ops::archive_parked(&job);
+        ops::archive_parked(Path::new(&call.args[0]), &job);
     }
     Ok(())
 }
