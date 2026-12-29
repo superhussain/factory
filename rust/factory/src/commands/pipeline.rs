@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, mine};
+use crate::commands::diff_parts::write_diff_parts;
 use crate::commands::{disk, intake, retro};
 use crate::shared::board::{
     dump_board, escalated, job_base, job_branch, lead_of, load_board, patch_job, read_board,
@@ -2693,19 +2694,32 @@ pub(crate) fn fetch_base(wt: &Path, base: &str, repo: &str) -> Option<String> {
     }
 }
 
+const BASE_READ_ARGS: [&str; 2] = ["-c", "core.useReplaceRefs=false"];
+const BASE_READ_ENV: [(&str, &str); 2] = [
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+    (
+        "GIT_GRAFT_FILE",
+        if cfg!(windows) { "nul" } else { "/dev/null" },
+    ),
+];
+
 /// Run git in wt with replace refs and grafts off, so the worktree cannot swap the base's objects.
-fn base_read(wt: &Path, args: &[&str]) -> Option<crate::shared::proc::Out> {
-    let graft = if cfg!(windows) { "nul" } else { "/dev/null" };
-    let argv: Vec<&str> = ["-c", "core.useReplaceRefs=false"]
-        .into_iter()
-        .chain(args.iter().copied())
-        .collect();
-    git_run(
-        wt,
-        &argv,
-        &[("GIT_NO_REPLACE_OBJECTS", "1"), ("GIT_GRAFT_FILE", graft)],
-        None,
-    )
+pub(crate) fn base_read(wt: &Path, args: &[&str]) -> Option<crate::shared::proc::Out> {
+    git_run(wt, &[&BASE_READ_ARGS, args].concat(), &BASE_READ_ENV, None)
+}
+
+/// `base_read`'s stdout with every byte as git printed it, or None when git fails.
+pub(crate) fn base_read_bytes(wt: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(wt)
+        .args(BASE_READ_ARGS)
+        .args(args)
+        .envs(BASE_READ_ENV)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
 }
 
 fn nul_paths(out: &str) -> Vec<String> {
@@ -2998,6 +3012,11 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         let plan = json!({"round": n, "head": head, "base": job_base, "protected": protected, "tier": tier, "routes": routes});
         write_file(&plan_file, &(dumps(&plan, DEFAULT) + "\n"))?;
         write_file(&floor_file, &(floor_record(&floor) + "\n"))?;
+        if branch.is_some() {
+            if let Err(why) = write_diff_parts(home, slug, job_id, &wt, &job_base) {
+                eprintln!("review-plan wrote no diff parts for {job_id}: {why}");
+            }
+        }
     }
     if !visible {
         for path in &targets {
@@ -6805,6 +6824,7 @@ mod tests {
 
     mod review_plan {
         use super::super::*;
+        use crate::commands::diff_parts::reading_lines;
         use crate::shared::fs::temp_dir;
         use crate::shared::http::tests::serve;
         use std::fs;
@@ -7002,6 +7022,144 @@ mod tests {
                 fs::write(self.review("1", "ux"), ux).unwrap();
                 fs::write(self.review("1", "ui"), "VERDICT: PASS\n").unwrap();
             }
+        }
+
+        impl Fix {
+            /// A worktree whose diff needs several parts.
+            fn long_diff(&self) {
+                self.worktree(&["docs/a.md"]);
+                fs::write(self.wt.join("docs/long.md"), "a sample line\n".repeat(5000)).unwrap();
+                self.git(&["add", "-A"]);
+                self.git(&["commit", "-q", "-m", "long"]);
+            }
+
+            fn prompts(&self) -> PathBuf {
+                self.home.join("prompts/sample").join(JOB)
+            }
+
+            fn part_folder(&self) -> PathBuf {
+                let base = self.git(&["rev-parse", "origin/main"]);
+                self.prompts()
+                    .join(format!("diff-{}-{}", &base[..12], &self.head()[..12]))
+            }
+
+            fn part_lines(&self) -> Vec<String> {
+                reading_lines(&self.home, "sample", JOB, &self.wt, "main")
+                    .into_iter()
+                    .filter(|l| l.starts_with("- ") || l.contains("iff parts"))
+                    .collect()
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn plan_writes_diff_parts() {
+            use std::os::unix::fs::PermissionsExt;
+            let f = Fix::new("plan-diff-parts");
+            f.long_diff();
+            f.skipped("1");
+            let folder = f.part_folder();
+            let count = fs::read_dir(&folder).unwrap().count();
+            assert!(count > 1);
+            let head = &f.head()[..12];
+            let mut want = vec![format!(
+                "Diff parts: the whole diff from origin/main to {head}, {count} files in order:"
+            )];
+            for n in 1..=count {
+                let path = folder.join(format!("part-{n:02}-of-{count:02}.diff"));
+                let meta = fs::metadata(&path).unwrap();
+                assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+                want.push(format!("- {} ({} bytes)", path.display(), meta.len()));
+            }
+            want.push("The diff parts replace the full git diff your role file names. Filtered git commands still work.".into());
+            assert_eq!(f.part_lines(), want);
+            let mode = fs::metadata(&folder).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+
+            let one = Fix::new("plan-one-diff-part");
+            one.worktree(&["docs/a.md"]);
+            one.skipped("1");
+            assert!(one.part_lines()[0].ends_with(", 1 file:"));
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_must_match_the_worktree() {
+            let f = Fix::new("plan-stale-diff-parts");
+            f.long_diff();
+            f.skipped("1");
+            assert!(!f.part_lines().is_empty());
+            let mut parts: Vec<PathBuf> = fs::read_dir(f.part_folder())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            parts.sort();
+            let last = parts.last().unwrap();
+            let text = fs::read_to_string(last).unwrap();
+            fs::write(last, text.replace("sample", "simple")).unwrap();
+            assert!(f.part_lines().is_empty());
+            fs::write(last, &text).unwrap();
+            assert!(!f.part_lines().is_empty());
+            fs::remove_file(last).unwrap();
+            assert!(f.part_lines().is_empty());
+            fs::write(last, &text).unwrap();
+            f.commit(&["docs/b.md"]);
+            assert!(f.part_lines().is_empty());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_skip_bytes_that_mislead() {
+            for (name, bytes) in [
+                ("plan-lone-cr", &b"// tidy up\r planted();\n"[..]),
+                ("plan-not-utf8", &b"caf\xe9\n"[..]),
+            ] {
+                let f = Fix::new(name);
+                f.worktree(&["docs/a.md"]);
+                fs::write(f.wt.join("docs/a.js"), bytes).unwrap();
+                f.git(&["add", "-A"]);
+                f.git(&["commit", "-q", "-m", "bytes"]);
+                f.skipped("1");
+                assert!(f.part_lines().is_empty(), "{name}");
+                assert!(!f.part_folder().exists(), "{name}");
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_keep_crlf() {
+            let f = Fix::new("plan-crlf-diff-parts");
+            f.worktree(&["docs/a.md"]);
+            fs::write(f.wt.join("docs/crlf.md"), "a sample line\r\n").unwrap();
+            f.git(&["add", "-A"]);
+            f.git(&["commit", "-q", "-m", "crlf"]);
+            f.skipped("1");
+            assert_eq!(f.part_lines().len(), 3);
+            let part = fs::read(f.part_folder().join("part-01-of-01.diff")).unwrap();
+            let raw = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&f.wt)
+                .args(["diff", "origin/main", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout;
+            assert!(raw.ends_with(b"+a sample line\r\n"));
+            assert!(part == raw, "the part is not git's own bytes");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn plan_survives_unwritable_diff_parts() {
+            let f = Fix::new("plan-linked-diff-parts");
+            f.long_diff();
+            let plan = f.skipped("1");
+            let real = f.home.join("real");
+            fs::create_dir(&real).unwrap();
+            fs::remove_dir_all(f.prompts()).unwrap();
+            fs::remove_dir_all(f.folder.join("round-1")).unwrap();
+            std::os::unix::fs::symlink(&real, f.prompts()).unwrap();
+            assert_eq!(f.skipped("1"), plan);
+            assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
         }
 
         #[cfg(unix)]

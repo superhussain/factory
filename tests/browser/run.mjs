@@ -2719,6 +2719,29 @@ async function capture(outdir, referencePath) {
       await waitForOfflineHost(page);
       return openHeldDrawer(page);
     });
+    const seedRolloutWithoutHost = (page) =>
+      page.evaluate(() => {
+        jobs.find((j) => j.id === "107-held-rider").backlog = {
+          line: "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)",
+          decision: "approved",
+        };
+        renderBoard();
+      });
+    const openNamesNoHost = async (page) => {
+      const wrap = '.card-wrap:has(.card[data-id="107-held-rider"])';
+      await seedRolloutWithoutHost(page);
+      await page.evaluate(
+        (s) => document.querySelector(s).scrollIntoView({ block: "center", inline: "center" }),
+        wrap,
+      );
+      return clipOf(page, wrap);
+    };
+    await view("names-no-host-1280", 1280, 900, "light", openNamesNoHost);
+    await view("names-no-host-390", 390, 844, "dark", openNamesNoHost, true);
+    await view("names-no-host-drawer-1280", 1280, 900, "light", async (page) => {
+      await seedRolloutWithoutHost(page);
+      return openHeldDrawer(page);
+    });
     const openIdeaChipsLoading = async (page) => {
       await page.evaluate(() => {
         clearHoldConfigs();

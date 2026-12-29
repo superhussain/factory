@@ -108,7 +108,8 @@ Each run, in order:
   its held ideas instead of the batch line. Set them in the dashboard under
   Settings, Pipeline, Batch follow-ups. The board shows the same state on each
   held idea's chip: "Waits for a batch (n of min, hh of maxh)", "Batches behind
-  <id>", or "Batch ready" on the one pickup launches next.
+  <id>", or "Batch ready" on the one pickup launches next. A rollout idea with no
+  `needs_host` shows "Names no host" and joins no batch.
 - Holds back plain ideas while review falls behind. Pickup counts, per project,
   the jobs that wait on you, as the dashboard's Needs you column does:
   `needs-human`, a set `needs`, or an escalated `pr-open` PR, except a `pr-open`
