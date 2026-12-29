@@ -260,8 +260,9 @@ threat model comes only from the project file, so a job's branch cannot widen it
 Anyone who can save the project file can, including a service-token holder. So can
 anything on the host that can edit the cached copy in `projects/`. A direct retro edit
 cannot. The Worker refuses one that adds, removes or changes text under a heading that
-says "threat model". It reads `#` headings only, so an underlined heading or a bold
-line is not caught. A person can still approve a retro proposal that changes it.
+says "threat model". It reads `#` headings only, so an underlined heading, a bold
+line, an HTML heading, or a tag or entity between the two words is not caught. A person
+can still approve a retro proposal that changes it.
 
 ## The operator-preferences envelope
 
