@@ -3,10 +3,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareAssets } from "../../tools/assets.mjs";
+import { openJobActions } from "../support/board-ready.cjs";
 import {
   withBrowserFixture,
   seedProject,
   seedBoard,
+  seedPipeline,
   blockLiveEvents,
   serveHostList,
 } from "../support/browser-server.mjs";
@@ -127,6 +129,104 @@ test("needs host chip", { timeout: 120000 }, async () => {
       return document.getElementById("d-needs-host").hidden;
     });
     assert.deepEqual(await chips(), {});
+    assert.deepEqual(errors, []);
+  });
+});
+
+// Pickup never starts an idea that finishes a rollout and names no host, so its card says so and
+// offers no batch or priority action. 214-sample-follow-up is an ordinary held idea beside it.
+test("rollout job names no host", { timeout: 120000 }, async () => {
+  await prepareAssets();
+  await withBrowserFixture(async ({ browser, origin }) => {
+    await seedProject(
+      origin,
+      "sample",
+      "---\nrepo: example/sample\nbase: main\ntitle: Synthetic sample\n---\n",
+    );
+    await seedPipeline(origin, { schema: 1, hold: { min_ideas: 2, max_wait_hours: 24 } });
+    const updated = new Date(Date.now() - 3.5 * 3600000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const refs = [{ id: "198-sample-export", kind: "follow-up-of" }];
+    const line =
+      "- [ ] sample: Finish the rollout of 198-sample-export on Host B (follow-up-of 198-sample-export)";
+    await seedBoard(origin, [
+      job("205-finish-the-rollout", undefined, { updated, refs, backlog: { line } }),
+      job("214-sample-follow-up", undefined, { updated, refs }),
+    ]);
+    const errors = [];
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await blockLiveEvents(page);
+    await serveHostList(page, [host("host-a", "Host A", false)]);
+    await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
+    // The held chip reads "Held for batching" until the project's hold config loads.
+    await page.waitForFunction(() => {
+      const held = document.querySelector('.card[data-id="214-sample-follow-up"] .chip.held');
+      return held && held.textContent !== "Held for batching";
+    });
+    const card = '.card[data-id="205-finish-the-rollout"]';
+    const chip = () =>
+      page.$eval(card, (c) => c.querySelector(".chip.needs-host")?.textContent ?? null);
+    const title =
+      "Pickup cannot start this rollout job because it names no host. Set needs_host to a host id with factory board.";
+    assert.equal(await chip(), "Names no host");
+    assert.equal(await page.$eval(card + " .chip.needs-host", (el) => el.title), title);
+    assert.equal(await page.$(card + " .chip.held"), null, "it joins no batch");
+    assert.equal(
+      await page.$eval('.card[data-id="214-sample-follow-up"] .chip.held', (el) => el.textContent),
+      "Waits for a batch (1 of 2, 3h of 24h)",
+    );
+
+    const stuck = ["d-run-batch", "d-start-alone", "d-prioritize"];
+    await page.click('.card-actions[data-actions="205-finish-the-rollout"]');
+    await page.waitForSelector("#card-actions-menu:not([hidden])");
+    const cardMenu = await page.$$eval("#card-actions-menu [data-action]", (items) =>
+      items.filter((b) => !b.hidden).map((b) => b.dataset.action),
+    );
+    assert.ok(cardMenu.includes("d-pause"));
+    assert.deepEqual(
+      cardMenu.filter((id) => stuck.includes(id)),
+      [],
+    );
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (location.hash = "#205-finish-the-rollout"));
+    await page.waitForSelector("#d-needs-host:not([hidden])");
+    assert.equal(await page.$eval("#d-needs-host", (el) => el.textContent), title);
+    await openJobActions(page);
+    const drawerMenu = await page.$$eval("#d-actions-menu button", (items) =>
+      items.filter((b) => !b.hidden).map((b) => b.id),
+    );
+    assert.ok(drawerMenu.includes("d-pause"));
+    assert.deepEqual(
+      drawerMenu.filter((id) => stuck.includes(id)),
+      [],
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(
+      await page.evaluate(() => prioritizeJob({ jobs }, "205-finish-the-rollout", isoNow())),
+      "This job names no host, so pickup cannot start it.",
+    );
+
+    // A claim or a named host clears the chip and the drawer line.
+    const patch = (fields) =>
+      page.evaluate((fields) => {
+        Object.assign(
+          jobs.find((j) => j.id === "205-finish-the-rollout"),
+          fields,
+        );
+        document.activeElement?.blur();
+        clockTick();
+      }, fields);
+    const drawerHidden = () => page.$eval("#d-needs-host", (el) => el.hidden);
+    await patch({ claim: JOBS[2].claim });
+    assert.equal(await chip(), null);
+    assert.equal(await drawerHidden(), true);
+    await patch({ claim: null });
+    assert.equal(await chip(), "Names no host");
+    assert.equal(await drawerHidden(), false);
+    await patch({ needs_host: "host-a" });
+    assert.equal(await chip(), null);
+    assert.equal(await drawerHidden(), true);
     assert.deepEqual(errors, []);
   });
 });
