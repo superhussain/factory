@@ -301,7 +301,8 @@ impl Scope<'_> {
     }
 }
 
-/// The members a cut row keeps.
+/// The members a cut row keeps. A pickup or tracer pass that reads another member of a finished row
+/// must add it here or to `slim_whole`, or it sees that member as missing.
 const SLIM_KEYS: [&str; 12] = [
     "id", "project", "stage", "branch", "base", "claim", "paseo", "refs", "paused", "done",
     "outcome", "rounds",
@@ -1679,6 +1680,55 @@ mod tests {
         assert_eq!(methods, ["GET", "GET", "PATCH"]);
         let expect = &loads(&sent).unwrap()["rows"][0]["expect"];
         assert_eq!(*expect, loads(&text).unwrap()["jobs"][7]);
+    }
+
+    /// The daemon's mirror is cut as the Worker's board is, and a write to a cut row reads it again
+    /// whole.
+    #[cfg(unix)]
+    #[test]
+    fn slim_write_through_the_daemon_sends_the_whole_row() {
+        let text = finished_board();
+        let home = crate::shared::fs::temp_dir("slim-daemon");
+        let listener = std::os::unix::net::UnixListener::bind(socket_path(&home)).unwrap();
+        let (send, asked) = std::sync::mpsc::channel();
+        let board = text.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request = loads(&line).unwrap();
+                let reply = if request["op"] == "board" {
+                    let head = json!({"v": PROTOCOL, "ok": true, "etag": "\"e1\"", "patch": true});
+                    format!("{head}\n{board}\n")
+                } else {
+                    format!("{}\n", json!({"v": PROTOCOL, "ok": true, "status": 200}))
+                };
+                send.send(request).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   _: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]|
+         -> Res<Response> { panic!("{method} went to the Worker") };
+        let whole = loads(&text).unwrap()["jobs"][7].clone();
+        let mut seen = Vec::new();
+        cas_scoped(&home, Scope::Slim, None, &api, |text| {
+            let mut b = loads(text.unwrap()).unwrap();
+            seen.push(b["jobs"][7] == whole);
+            b["jobs"][7]["paused"] = true.into();
+            Ok((Some(dumps(&b, COMPACT)), ()))
+        })
+        .unwrap();
+        assert_eq!(seen, [false, true], "a cut row first, then the whole one");
+        let asked: Vec<Value> = asked.try_iter().collect();
+        let ops: Vec<&Value> = asked.iter().map(|r| &r["op"]).collect();
+        assert_eq!(ops, ["board", "board", "patch"]);
+        let body = loads(asked[2]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body["rows"][0]["expect"], whole);
     }
 
     /// A lead and its rider merge in one PATCH that lands with a 503. The re-read shows the write
