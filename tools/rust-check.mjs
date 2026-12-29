@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The full Rust check: cargo test, the host build and the parity harness. A tree that already passed
-// on this host runs only the host build. `seed` fills a new worktree's rust/target from this host's cache.
+// The full Rust check: Clippy, cargo test, the host build and the parity harness. A tree that already
+// passed on this host runs only the host build. `seed` fills a new worktree's rust/target from this host's cache.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -31,6 +31,11 @@ const HOST_BUILD = {
   cwd: "rust",
 };
 export const STEPS = [
+  {
+    name: "cargo clippy",
+    argv: ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
+    cwd: "rust",
+  },
   { name: "cargo test", argv: ["cargo", "test", "--locked"], cwd: "rust" },
   HOST_BUILD,
   {
