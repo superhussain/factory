@@ -375,6 +375,7 @@ in the future. The board `needs` field is only for input from a human. A session
 that parks a job until a later time sets `not_before`, never `needs`, and does not
 keep a claim on it. A session that parks a job until a host is back sets `needs_host`
 and does not keep a claim on it.
+`board` archives the parked session's workspace and removes its `paseo-claims` marker, so pickup launches a new session when the wait ends.
 
 ## Configure
 

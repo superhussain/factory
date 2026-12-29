@@ -217,7 +217,7 @@ feature.
     As the session's last command, once Held items and Commands allow it, run `"$RUNTIME" archive-workspace "$SLUG/<id>"`.
     It archives this session's Paseo workspace when it is the job's own worktree workspace,
     or its orchestrator worktree workspace once
-    every job its workspace's agents ran is merged or closed, and can end the session.
+    every job its workspace's agents ran is merged, closed or parked, and can end the session.
     It first saves uncommitted leftovers as a patch under `save_to`. It never archives a
     workspace labeled `persistent` or `poc` in Paseo, one whose labels it cannot read,
     one with `keep` set, or one whose save failed, and prints the reason instead.
