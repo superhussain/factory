@@ -2156,7 +2156,8 @@
       ],
       "home": "wait-ledger",
       "stubs": {},
-      "exit": 5
+      "exit": 5,
+      "env": { "TMPDIR": "." }
     },
     {
       "id": "wait/ledger-reason",
