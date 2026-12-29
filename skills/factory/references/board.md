@@ -167,4 +167,4 @@ Do these in order when a session parks its own job with `not_before` or `needs_h
 3. Send the closing message.
 4. Make the parking write the session's last command.
 
-`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` or an error there means the workspace stays. For `job files not pushed`, push them, then run `factory archive-workspace <slug>/<id>`. Any other reason needs no action.
+`board` then archives this session's Paseo workspace and prints the result on stderr. A `reason` or an error there means the workspace stays. For `job files not pushed` or an unpushed commit, push, then run `factory archive-workspace <slug>/<id>`. Any other reason or error needs no action.

@@ -68,7 +68,7 @@ sessions stalled on a Claude usage limit; see references/pickup.md.
 
 `factory archive-workspace <slug>/<id>` runs as the last step of a merged or closed job, and `factory board` runs it when a session parks its own job.
 
-A parked job is an unclaimed open job that is not at `needs-human`, has no `needs`, and has a future `not_before` or a `needs_host` that names another host. Its workspace stays while a job file is not pushed, or while another open job or running agent uses it. `board` prints the JSON on stderr after `archive-workspace: ` and keeps its own exit code. The job's worktree under the factory home stays.
+A parked job is an unclaimed open job that is not at `needs-human`, has no `needs`, and has a future `not_before` or a `needs_host` that names another host. Another job in the workspace that waits for a host counts as parked only while that host is offline. A parked job's workspace stays while a job file is not pushed, or while another open job or running agent uses it. `board` prints the JSON on stderr after `archive-workspace: ` and keeps its own exit code. The job's worktree under the factory home stays.
 
 `archive-workspace` archives the session's Paseo workspace only when the job is merged, closed or parked, the
 workspace's `isolation` is `worktree`, and its folder is named `factory-<id>` or
