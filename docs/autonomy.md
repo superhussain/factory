@@ -493,6 +493,9 @@ creates a missing file and never touches `global`.
 
 - **Device first.** Before any PUT, `retro admit` repeats the text checks, the
   exactly-once match, the 600-character cap, the file rule, the daily cap and the pause.
+- **Threat model.** A refused edit is skipped, not sent to the Inbox. A person makes it
+  by hand in Settings, Projects. In a file with a threat model, an HTML tag or comment, or
+  an indented code block, can make the Worker refuse edits below it too.
 - **Output.** A saved edit prints `edited <slug>/<name> to version N: <summary>`, and
   `findings.md` lists it under Pipeline edits. Edits never change the exit code. An
   older Worker answers 404.
