@@ -1,0 +1,6 @@
+factory: this condition timed out again for 052-none. Do not run this wait again.
+Save your resume notes, park the job with one board write, then end your turn.
+If it waits for an offline host:
+  echo '{"needs_host":"<host-id>","note":"waits for <host-id>"}' | "$RUNTIME" board "$FACTORY" 052-none
+For any other condition, resume after this time:
+  echo '{"not_before":"{today}T16:00:00Z","note":"waits for <condition>"}' | "$RUNTIME" board "$FACTORY" 052-none

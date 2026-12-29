@@ -2028,7 +2028,7 @@
         "--timeout",
         "1"
       ],
-      "home": "wait-pr",
+      "home": "wait-until",
       "stubs": {},
       "routes": {
         "GET /api/board": [
@@ -2055,7 +2055,48 @@
         "GET /api/jobs/sample/052-none/?etags=1": [200, []]
       },
       "exit": 3,
-      "env": { "FACTORY_SESSION": "s1" }
+      "env": { "FACTORY_SESSION": "s1", "TMPDIR": "home/tmp" }
+    },
+    {
+      "id": "wait/until-repeat",
+      "argv": [
+        "--home",
+        "{home}",
+        "wait",
+        "sample/052-none",
+        "--until",
+        "test -f ready",
+        "--timeout",
+        "1"
+      ],
+      "home": "wait-until",
+      "stubs": {},
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "",
+            "jobs": [
+              {
+                "id": "052-none",
+                "project": "sample",
+                "title": "Sample",
+                "stage": "review",
+                "started": "2999-01-01T00:00:00Z",
+                "rounds": [
+                  { "security": "pending", "ux": "pending", "ui": "pending", "code": "pending" }
+                ]
+              }
+            ]
+          }
+        ],
+        "PUT /api/board": [200, ""],
+        "GET /api/jobs/sample/050-round/?etags=1": [200, []],
+        "GET /api/jobs/sample/051-partial/?etags=1": [200, []],
+        "GET /api/jobs/sample/052-none/?etags=1": [200, []]
+      },
+      "exit": 12,
+      "env": { "FACTORY_SESSION": "s1", "TMPDIR": "home/tmp" }
     },
     {
       "id": "wait/until-held-elsewhere",
@@ -2115,7 +2156,8 @@
       ],
       "home": "wait-ledger",
       "stubs": {},
-      "exit": 5
+      "exit": 5,
+      "env": { "TMPDIR": "." }
     },
     {
       "id": "wait/ledger-reason",

@@ -347,5 +347,8 @@ Never write a loop of `sleep` and `hold`.
 - Never use it to run a command that was denied.
 - Read the whole output, not `tail -n 3`. It has the last 10 lines of the last run, then
   `status: check <target> exit=0` or `status: timeout <target> exit=<code>`. Exit 3 means a
-  timeout, and 6 means another session holds the job. Any other exit has no `status:` line
-  and shows the error, such as a failed hold. Fix that, then run the wait again.
+  timeout, and 6 means another session holds the job. Any other exit except 12 has no
+  `status:` line and shows the error, such as a failed hold. Fix that, then run the wait again.
+- Exit 12 means the same command timed out before for this job. Do not run the wait again.
+  Save your resume notes, run the printed board write that fits (`needs_host` for an offline
+  host, `not_before` for anything else), then end your turn.
