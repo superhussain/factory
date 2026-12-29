@@ -464,6 +464,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_folder_goes_when_its_thread_ends() {
+        let made = std::thread::spawn(|| temp_dir("folder-ends")).join();
+        assert!(!made.unwrap().exists());
+    }
+
+    #[test]
+    fn test_folder_goes_when_its_thread_panics() {
+        let (send, made) = std::sync::mpsc::channel();
+        let ended = std::thread::spawn(move || {
+            send.send(temp_dir("folder-panics")).unwrap();
+            panic!("the panic this test needs");
+        });
+        assert!(ended.join().is_err());
+        assert!(!made.recv().unwrap().exists());
+    }
+
+    #[test]
     fn readable_covers_directories_and_files() {
         let dir = std::env::temp_dir().join(format!("factory-readable-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();

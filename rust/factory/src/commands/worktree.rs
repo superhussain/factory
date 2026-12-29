@@ -2763,6 +2763,7 @@ mod tests {
     impl Checkout {
         fn new(name: &str) -> Checkout {
             let home = temp_dir(name);
+            crate::shared::fs::TEMP_ROOT.with(|r| *r.borrow_mut() = Some(home.clone()));
             let repo = home.join("checkout");
             fs::create_dir(&repo).unwrap();
             sh_git(&repo, &["init", "-q"]);
@@ -2810,6 +2811,14 @@ mod tests {
                 drop_pushed,
                 merged_head,
             )
+        }
+
+        /// The job's temp folder, made with one file in it.
+        fn temp(&self) -> PathBuf {
+            let temp = self.home.join("factory-sample-001-test");
+            fs::create_dir(&temp).unwrap();
+            fs::write(temp.join("file.png"), "x\n").unwrap();
+            temp
         }
 
         fn branch_exists(&self) -> bool {
@@ -2930,6 +2939,74 @@ mod tests {
         let open = Checkout::new("wt-all-open");
         assert_eq!(all_of(&open, "build"), (vec![], vec![], vec![], vec![]));
         assert!(open.wt.exists() && open.branch_exists());
+    }
+
+    #[test]
+    fn cleanup_temp_goes_with_a_merged_job() {
+        let t = Checkout::new("wt-temp-merged");
+        t.merge();
+        let temp = t.temp();
+        let (removed, _, left, _) = all_of(&t, "merged");
+        let gone = format!("temp {}", temp.display());
+        assert_eq!(
+            (removed, left),
+            (vec![t.shown_wt(), format!("branch {BRANCH}"), gone], vec![])
+        );
+        assert!(!temp.exists());
+    }
+
+    /// The row alone is enough: no checkout, worktree or branch is here.
+    #[test]
+    fn cleanup_temp_goes_for_a_done_job_with_all() {
+        let home = temp_dir("wt-temp-done");
+        crate::shared::fs::TEMP_ROOT.with(|r| *r.borrow_mut() = Some(home.clone()));
+        let temp = home.join("factory-sample-002-test");
+        fs::create_dir(&temp).unwrap();
+        let jobs = [json!({"id": "002-test", "project": "sample", "stage": "done"})];
+        let (removed, _, left, skipped) = cleanup_all_jobs(&home, &jobs, &[]).unwrap();
+        assert_eq!(removed, [format!("temp {}", temp.display())]);
+        assert!(left.is_empty() && skipped.is_empty() && !temp.exists());
+    }
+
+    #[test]
+    fn cleanup_temp_stays_for_a_live_job() {
+        let t = Checkout::new("wt-temp-live");
+        let temp = t.temp();
+        assert_eq!(all_of(&t, "review"), (vec![], vec![], vec![], vec![]));
+        assert!(temp.join("file.png").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_temp_leaves_a_link() {
+        let t = Checkout::new("wt-temp-link");
+        t.merge();
+        let real = t.home.join("elsewhere");
+        fs::create_dir(&real).unwrap();
+        let link = t.home.join("factory-sample-001-test");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (_, _, left, _) = all_of(&t, "merged");
+        let kept = format!(
+            "temp {}: a symlink or junction, left in place",
+            link.display()
+        );
+        assert_eq!(left, [kept]);
+        assert!(real.exists() && is_link(&link).unwrap());
+    }
+
+    #[test]
+    fn cleanup_temp_stays_with_its_worktree() {
+        let t = Checkout::new("wt-temp-kept");
+        let temp = t.temp();
+        // A base branch as the job's branch makes cleanup keep the worktree.
+        let jobs =
+            [json!({"id": "001-test", "project": "sample", "stage": "merged", "branch": "main"})];
+        let paths = [("sample".to_string(), text(&t.repo))];
+        let (removed, _, left, _) = cleanup_all_jobs(&t.home, &jobs, &paths).unwrap();
+        assert!(removed.is_empty() && t.wt.exists());
+        let kept = format!("temp {}: kept because its worktree remains", temp.display());
+        assert_eq!(left.last(), Some(&kept));
+        assert!(temp.join("file.png").exists());
     }
 
     #[test]
