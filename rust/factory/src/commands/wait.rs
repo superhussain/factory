@@ -331,6 +331,15 @@ fn timeout_arg(v: Option<&String>, max: u64, min: u64) -> Option<u64> {
     v.parse::<u64>().ok().filter(|n| (min..=max).contains(n))
 }
 
+/// How long a wait runs for the --timeout asked: 1 to 539 runs as WAIT_TIMEOUT, anything else as given.
+fn raised(asked: u64) -> u64 {
+    if (1..WAIT_TIMEOUT).contains(&asked) {
+        WAIT_TIMEOUT
+    } else {
+        asked
+    }
+}
+
 /// The calls the Python tests patch: `hold`, `time.monotonic` and `time.sleep`.
 struct Io<'a> {
     hold: &'a dyn Fn(&str) -> Res<()>,
@@ -389,11 +398,7 @@ fn wait_run(
     }
     let folder = home.join("jobs").join(slug).join(job_id);
     let asked = timeout.unwrap_or(WAIT_TIMEOUT);
-    let timeout = if (1..WAIT_TIMEOUT).contains(&asked) {
-        WAIT_TIMEOUT
-    } else {
-        asked
-    };
+    let timeout = raised(asked);
     let deadline = (io.now)() + timeout as f64;
     let mut said = false;
     let head = worktree_head(home, slug, job_id);
@@ -659,12 +664,12 @@ fn until_args(args: &[String]) -> Res<(String, u64)> {
                 Some(v) if command.is_none() && !strip(v).is_empty() => command = Some(v.clone()),
                 _ => return Err(fail(UNTIL_WAIT_USAGE, 2)),
             },
-            "--timeout" => match (timeout, timeout_arg(value, WATCH_MAX_TIMEOUT, 1)) {
+            "--timeout" => match (timeout, timeout_arg(value, WATCH_MAX_TIMEOUT, 0)) {
                 (None, Some(t)) => timeout = Some(t),
                 _ => {
                     return Err(fail(
                         format!(
-                            "--timeout takes one value from 1 to 7080 seconds. {UNTIL_WAIT_USAGE}"
+                            "--timeout takes one value from 0 to 7080 seconds. {UNTIL_WAIT_USAGE}"
                         ),
                         2,
                     ))
@@ -692,14 +697,18 @@ fn until_args(args: &[String]) -> Res<(String, u64)> {
 }
 
 /// Run check every UNTIL_SECONDS until it exits 0 or timeout passes, holding the claim first and
-/// every WATCH_HOLD_SECONDS. The text to print and the exit code.
+/// every WATCH_HOLD_SECONDS. The text to print and the exit code. A --timeout from 1 to 539 runs as
+/// WAIT_TIMEOUT, and say gets one line about it.
 fn until_run(
     target: &str,
-    timeout: u64,
+    asked: u64,
     io: &Io,
     check: &dyn Fn() -> Res<(CheckExit, String)>,
+    say: &dyn Fn(&str),
 ) -> Res<(String, i32)> {
     (io.hold)(target)?;
+    let timeout = raised(asked);
+    let mut said = false;
     let start = (io.now)();
     let mut held = start;
     loop {
@@ -710,6 +719,12 @@ fn until_run(
             let (event, code) = if done { ("check", 0) } else { ("timeout", 3) };
             let line = status_line(event, target, &[("exit", &exit.text())]);
             return Ok((output + &line, code));
+        }
+        if timeout > asked && !said {
+            said = true;
+            say(&format!(
+                "factory: this wait runs up to {WAIT_TIMEOUT} s instead of {asked} s, because short waits only add turns. It ends as soon as the command exits 0. Give the Bash tool a timeout of 600000 ms."
+            ));
         }
         if now - held >= WATCH_HOLD_SECONDS {
             (io.hold)(target)?;
@@ -795,9 +810,13 @@ fn until_wait_cmd(call: &Call) -> Res<()> {
         now: &|| origin.elapsed().as_secs_f64(),
         sleep: &|s| thread::sleep(Duration::from_secs_f64(s)),
     };
-    let (text, code) = until_run(&call.args[0], timeout, &io, &|| {
-        until_check(&command, &log, UNTIL_SECONDS)
-    })?;
+    let (text, code) = until_run(
+        &call.args[0],
+        timeout,
+        &io,
+        &|| until_check(&command, &log, UNTIL_SECONDS),
+        &|line| eprintln!("{line}"),
+    )?;
     print!("{text}");
     until_exit(&until_marker(&temp, &command), &job_id, unix_now(), code)
 }
@@ -3210,11 +3229,18 @@ mod tests {
         assert_eq!(at, 120.0);
     }
 
-    /// (until_run's result, the times hold ran, the times the check ran), with a check that passes at
-    /// `pass` seconds and a hold that fails from `lost` seconds.
-    #[allow(clippy::type_complexity)]
-    fn until(timeout: u64, pass: f64, lost: f64) -> (Res<(String, i32)>, Vec<f64>, Vec<f64>) {
+    /// until_run's result, the times hold ran, the times the check ran, and the lines it said.
+    struct Until {
+        out: Res<(String, i32)>,
+        holds: Vec<f64>,
+        runs: Vec<f64>,
+        said: Vec<String>,
+    }
+
+    /// until_run with a check that passes at `pass` seconds and a hold that fails from `lost` seconds.
+    fn until(timeout: u64, pass: f64, lost: f64) -> Until {
         let clock = Cell::new(0.0);
+        let said = RefCell::new(Vec::new());
         let (holds, runs) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let io = Io {
             hold: &|_| {
@@ -3228,12 +3254,20 @@ mod tests {
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let out = until_run("sample/042-sample-export", timeout, &io, &|| {
+        let check = || {
             runs.borrow_mut().push(clock.get());
             let code = i32::from(clock.get() < pass);
             Ok((CheckExit::Code(code), "91% used\n".to_string()))
+        };
+        let out = until_run("sample/042-sample-export", timeout, &io, &check, &|line| {
+            said.borrow_mut().push(line.to_string())
         });
-        (out, holds.into_inner(), runs.into_inner())
+        Until {
+            out,
+            holds: holds.into_inner(),
+            runs: runs.into_inner(),
+            said: said.into_inner(),
+        }
     }
 
     #[test]
@@ -3247,13 +3281,13 @@ mod tests {
             args(&["--timeout", "5", "--until", "test -f ready"]).unwrap(),
             ("test -f ready".to_string(), 5)
         );
+        assert_eq!(args(&["--until", "true", "--timeout", "0"]).unwrap().1, 0);
         for bad in [
             &["--until"][..],
             &["--until", " "],
             &["--until", "true", "--until", "true"],
             &["--until", "true", "--hold"],
             &["spec.md", "--until", "true"],
-            &["--until", "true", "--timeout", "0"],
             &["--until", "true", "--timeout", "7081"],
         ] {
             assert_eq!(args(bad).unwrap_err(), 2, "{bad:?}");
@@ -3271,7 +3305,9 @@ mod tests {
 
     #[test]
     fn until_runs_every_30_seconds_and_holds_every_600() {
-        let (out, holds, runs) = until(7080, 1230.0, f64::MAX);
+        let Until {
+            out, holds, runs, ..
+        } = until(7080, 1230.0, f64::MAX);
         assert_eq!(
             out.unwrap(),
             (
@@ -3286,7 +3322,7 @@ mod tests {
 
     #[test]
     fn until_times_out_with_the_last_exit() {
-        let (out, _, runs) = until(45, f64::MAX, f64::MAX);
+        let Until { out, runs, .. } = until(555, f64::MAX, f64::MAX);
         assert_eq!(
             out.unwrap(),
             (
@@ -3294,15 +3330,45 @@ mod tests {
                 3
             )
         );
-        assert_eq!(runs, [0.0, 30.0, 45.0]);
+        assert_eq!(runs[17..], [510.0, 540.0, 555.0]);
+    }
+
+    #[test]
+    fn until_short_timeout_runs_540() {
+        for (timeout, end, raised) in [
+            (1, 540.0, true),
+            (60, 540.0, true),
+            (539, 540.0, true),
+            (540, 540.0, false),
+            (555, 555.0, false),
+            (0, 0.0, false),
+        ] {
+            let Until {
+                out, runs, said, ..
+            } = until(timeout, f64::MAX, f64::MAX);
+            assert_eq!(out.unwrap().1, 3, "{timeout}");
+            assert_eq!(runs.last(), Some(&end), "{timeout}");
+            let line = raised.then(|| {
+                format!("factory: this wait runs up to 540 s instead of {timeout} s, because short waits only add turns. It ends as soon as the command exits 0. Give the Bash tool a timeout of 600000 ms.")
+            });
+            assert_eq!(said, Vec::from_iter(line), "{timeout}");
+        }
+    }
+
+    #[test]
+    fn until_short_timeout_ends_when_the_command_passes() {
+        let late = until(60, 100.0, f64::MAX);
+        assert_eq!((late.out.unwrap().1, late.runs.last()), (0, Some(&120.0)));
+        let ready = until(60, 0.0, f64::MAX);
+        assert_eq!((ready.out.unwrap().1, ready.said.len()), (0, 0));
     }
 
     #[test]
     fn until_stops_when_the_claim_is_lost() {
-        let (out, _, runs) = until(7080, f64::MAX, 0.0);
+        let Until { out, runs, .. } = until(7080, f64::MAX, 0.0);
         assert_eq!(out.unwrap_err().code, 6);
         assert!(runs.is_empty());
-        let (out, _, runs) = until(7080, f64::MAX, 600.0);
+        let Until { out, runs, .. } = until(7080, f64::MAX, 600.0);
         assert_eq!(out.unwrap_err().code, 6);
         assert_eq!(runs.len(), 21);
     }

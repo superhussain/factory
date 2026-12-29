@@ -262,7 +262,8 @@ anything on the host that can edit the cached copy in `projects/`. A direct retr
 cannot. The Worker refuses one that adds, removes or changes text under a heading that
 says "threat model". It reads `#` headings only, so an underlined heading, a bold
 line, an HTML heading, or a tag or entity between the two words is not caught. A person
-can still approve a retro proposal that changes it.
+can still approve a retro proposal that changes it. The Inbox row warns them when this same
+check finds a change.
 
 ## The operator-preferences envelope
 
