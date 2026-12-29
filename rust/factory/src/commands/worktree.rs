@@ -12,12 +12,13 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
 use crate::commands::disk;
+use crate::commands::ops::clean_temp;
 use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board, NOT_REMOVED};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
 use crate::shared::exit::{exit, fail, Res};
-use crate::shared::fs::{contained, is_link, resolve};
+use crate::shared::fs::{contained, is_link, resolve, temp_root};
 use crate::shared::home::{device_name, factory_home};
 use crate::shared::proc::{
     capture, capture_input, git, git_guard, git_ok, origin_git, touches_files, which,
@@ -1570,6 +1571,37 @@ fn cleanup_port(home: &Path, job_id: &str, removed: &mut Vec<String>, left: &mut
     }
 }
 
+/// The stages whose jobs no longer need their temp folder.
+const FINISHED: [&str; 3] = ["merged", "closed", "done"];
+
+/// Remove the job's temp folder, `factory-<slug>-<job-id>` under `temp`, unless its worktree
+/// remains or it is a link.
+pub(crate) fn cleanup_temp(
+    temp: &Path,
+    slug: &str,
+    job_id: &str,
+    removed: &mut Vec<String>,
+    left: &mut Vec<String>,
+) {
+    let folder = temp.join(format!("factory-{slug}-{job_id}"));
+    if left.iter().any(|entry| entry.starts_with("worktree ")) {
+        if folder.exists() {
+            left.push(format!(
+                "temp {}: kept because its worktree remains",
+                folder.display()
+            ));
+        }
+        return;
+    }
+    match clean_temp(&folder) {
+        Ok((gone, kept)) => {
+            removed.extend(gone.iter().map(|entry| format!("temp {entry}")));
+            left.extend(kept.iter().map(|entry| format!("temp {entry}")));
+        }
+        Err(e) => left.push(format!("temp {}", e.stderr.trim_end())),
+    }
+}
+
 /// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
 pub(crate) fn save_patch(
     home: &Path,
@@ -1753,6 +1785,28 @@ fn cleanup_all_jobs(
         removed.extend(job_removed);
         left.extend(job_left);
     }
+    match temp_root() {
+        Ok(temp) => {
+            for job in jobs {
+                let (project, job_id) = (str_of(job, "project"), str_of(job, "id"));
+                if !FINISHED.contains(&str_of(job, "stage").as_str())
+                    || !valid_job_target(&project, &job_id)
+                {
+                    continue;
+                }
+                let wt = home.join("worktrees").join(&project).join(&job_id);
+                // The worktree's own entry is in `left` already.
+                let mut job_left = Vec::new();
+                if wt.exists() {
+                    job_left.push(format!("worktree {}", wt.display()));
+                }
+                let told = job_left.len();
+                cleanup_temp(&temp, &project, &job_id, &mut removed, &mut job_left);
+                left.extend(job_left.drain(told..));
+            }
+        }
+        Err(e) => left.push(format!("temp folders: {}", e.stderr.trim_end())),
+    }
     skipped.extend(no_checkout.into_iter().map(|(project, count)| {
         format!("{project}: paths.md has no checkout for {project} (jobs skipped: {count})")
     }));
@@ -1805,6 +1859,13 @@ pub fn cleanup(call: &Call) -> Res<()> {
     let (mut removed, mut left) = cleanup_job(&repo, &wt, &branch, false, merged_head.as_deref());
     cleanup_prompts(&home, &slug, &job_id, &mut removed, &mut left)?;
     cleanup_port(&home, &job_id, &mut removed, &mut left);
+    let stage = row.as_ref().and_then(|j| j["stage"].as_str());
+    if stage.is_some_and(|s| FINISHED.contains(&s)) {
+        match temp_root() {
+            Ok(temp) => cleanup_temp(&temp, &slug, &job_id, &mut removed, &mut left),
+            Err(e) => left.push(format!("temp folders: {}", e.stderr.trim_end())),
+        }
+    }
     println!(
         "{}",
         dumps(&json!({"removed": removed, "left": left}), INDENT2)

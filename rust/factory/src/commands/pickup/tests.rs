@@ -7735,6 +7735,18 @@ mod close_cleanup_test {
     }
 
     #[test]
+    fn cleanup_temp_goes_with_a_closed_job() {
+        let (fx, wt, _) = setup();
+        crate::shared::fs::TEMP_ROOT.with(|r| *r.borrow_mut() = Some(fx.home.to_path_buf()));
+        let temp = fx.home.join("factory-alpha-042-sample-export");
+        fs::create_dir(&temp).unwrap();
+        fx.jobs(json!([closed(json!({}))]));
+        assert_eq!(fx.pickup(&[]).0, 0);
+        assert!(!wt.exists() && !temp.exists());
+        assert_eq!(left(&fx), json!([unreachable()]));
+    }
+
+    #[test]
     fn test_cleanup_keeps_an_unmerged_branch() {
         let (fx, wt, _) = setup();
         fx.jobs(json!([closed(json!({}))]));
