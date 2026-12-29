@@ -1,0 +1,2 @@
+folded sample: Finish the rollout of 201-sample-filter on Host B (follow-up-of 201-sample-filter) into 205-finish-the-rollout: one run on Host B covers it (the --context file was not added)
+link: {api}/#205-finish-the-rollout
