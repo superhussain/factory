@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cli::Call;
 use crate::commands::claims::{self, mine};
+use crate::commands::decision_archive::decision_in_force;
 use crate::commands::diff_parts::write_diff_parts;
 use crate::commands::{disk, intake, retro};
 use crate::shared::board::{
@@ -25,7 +26,7 @@ use crate::shared::consts::{
 };
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{
-    contained, is_link, make_job_temp, mkdir_private, read_text, resolve, write_atomic,
+    contained, io_fail, is_link, make_job_temp, mkdir_private, read_text, resolve, write_atomic,
 };
 use crate::shared::home::{factory_home, holder};
 use crate::shared::http::{access_message, api, cas, quote};
@@ -2435,6 +2436,20 @@ fn read_file(path: &Path) -> Res<String> {
     read_text(path).map_err(|e| fail(os_error(&e, Some(path)), 1))
 }
 
+/// The text of the decision that counts now, archived or not. Empty when there is none.
+fn decision_text(folder: &Path) -> Res<String> {
+    let Some(path) = decision_in_force(folder).map_err(|e| io_fail(e, folder))? else {
+        return Ok(String::new());
+    };
+    if path != folder.join("decision.md") {
+        refuse_links(&[path.parent().unwrap_or(folder), &path])?;
+    }
+    if !path.is_file() {
+        return Ok(String::new());
+    }
+    read_file(&path)
+}
+
 /// VISIBLE_GLOBS plus every backtick span in the project file's ## UI section.
 fn visible_globs(project_file: &Path) -> Res<Vec<String>> {
     let section = markdown_section(&read_file(project_file)?, "UI").unwrap_or_default();
@@ -2897,12 +2912,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
     }
     let review_routes = read_review_routes(home)?;
     let spec_text = read_file(&folder.join("spec.md"))?;
-    let decision = folder.join("decision.md");
-    let decision_text = if decision.is_file() {
-        read_file(&decision)?
-    } else {
-        String::new()
-    };
+    let decision_text = decision_text(&folder)?;
     let n: usize = round_text.parse().map_err(|_| {
         fail(
             format!("round must be a positive integer. {REVIEW_PLAN_USAGE}"),
@@ -3073,12 +3083,7 @@ fn review_floor(home: &Path, slug: &str, job_id: &str, o: &mut Out) -> Res<()> {
             4,
         ));
     }
-    let decision = folder.join("decision.md");
-    let decision_text = if decision.is_file() {
-        read_file(&decision)?
-    } else {
-        String::new()
-    };
+    let decision_text = decision_text(&folder)?;
     let spec_text = read_file(&folder.join("spec.md"))?;
     let floor = merge_review_floor(read_review_floor(&floor_file), &spec_text, &decision_text);
     let record = floor_record(&floor);
@@ -3159,11 +3164,7 @@ fn carry(home: &Path, slug: &str, job_id: &str, n: usize, reviewer: &str, o: &mu
             6,
         ));
     }
-    let decision_text = if decision.is_file() {
-        read_file(&decision)?
-    } else {
-        String::new()
-    };
+    let decision_text = decision_text(&folder)?;
     if FULL_REVIEW.search(&decision_text).is_some()
         || read_review_floor(&floor_path).is_some_and(|f| f.full_review || f.unreadable)
     {
