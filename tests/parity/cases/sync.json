@@ -422,6 +422,67 @@
       "from": "tests/cli/test_factory.py::SyncFinishedJobsTest.test_pull_still_lists_a_merged_job"
     },
     {
+      "id": "sync/pull-archived-decision",
+      "argv": ["--home", "{home}", "pull", "sample/001-test"],
+      "home": "sync-job-archived-decision",
+      "stubs": {},
+      "routes": {
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            {
+              "name": "spec.md",
+              "etag": "\"s1\""
+            },
+            {
+              "name": "build.md",
+              "etag": "\"b1\""
+            },
+            {
+              "name": "decision.md",
+              "etag": "\"d1\""
+            }
+          ]
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/pull-archived-decision-restore",
+      "argv": ["--home", "{home}", "pull", "sample/001-test", "decision.md"],
+      "home": "sync-job-archived-decision",
+      "stubs": {},
+      "routes": {
+        "GET /api/jobs/sample/001-test/?etags=1": [
+          200,
+          [
+            {
+              "name": "spec.md",
+              "etag": "\"s1\""
+            },
+            {
+              "name": "build.md",
+              "etag": "\"b1\""
+            },
+            {
+              "name": "decision.md",
+              "etag": "\"d1\""
+            }
+          ]
+        ],
+        "GET /api/jobs/sample/001-test/decision.md": [200, "APPROVE\n", { "ETag": "\"d1\"" }]
+      },
+      "exit": 0
+    },
+    {
+      "id": "sync/pull-bad-file",
+      "argv": ["--home", "{home}", "pull", "sample/001-test", "../x"],
+      "home": "sync-job",
+      "stubs": {},
+      "routes": {},
+      "exit": 2
+    },
+    {
       "id": "sync/pull-newer",
       "argv": ["--home", "{home}", "pull", "sample/001-test"],
       "home": "sync-job",
