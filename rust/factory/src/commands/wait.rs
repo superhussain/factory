@@ -54,8 +54,6 @@ const UNTIL_TAIL_BYTES: u64 = 65536;
 const PARK_SECONDS: i64 = 4 * 3600;
 const AGENT_CONFIRM_SECONDS: f64 = 10.0;
 const WAIT_TIMEOUT: u64 = 540;
-/// The seconds a shorter wait lasts while a watch covers its files.
-const WAIT_FLOOR: u64 = 240;
 const WATCH_MAX_TIMEOUT: u64 = 7080;
 const WATCH_HOLD_SECONDS: f64 = claims::CLAIM_REFRESH_MINUTES * 60.0;
 const PR_STATE_INTERVAL: f64 = 30.0;
@@ -270,13 +268,24 @@ fn job_file_lines(folder: &Path, artifacts: &[&str]) -> Res<BTreeMap<String, Str
     Ok(lines)
 }
 
-/// The file a running watch locks for artifact, in the job's temp folder.
-fn watch_lock(temp: &Path, artifact: &str) -> PathBuf {
-    temp.join(format!("watch-{}.lock", artifact.replace('/', "-")))
+/// The session a watch's completion notification wakes, or None when neither variable names one.
+fn wake_session(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["CLAUDE_CODE_SESSION_ID", "FACTORY_SESSION"]
+        .into_iter()
+        .find_map(|k| var(k).filter(|v| !v.is_empty()))
+}
+
+/// The file session's running watch locks for artifact, in the job's temp folder.
+fn watch_lock(temp: &Path, session: &str, artifact: &str) -> PathBuf {
+    temp.join(format!(
+        "watch-{}-{}.lock",
+        artifact.replace('/', "-"),
+        &sha(session.as_bytes())[..12]
+    ))
 }
 
 /// Hold a shared lock per artifact until the files drop, skipping any that cannot be locked.
-fn lock_files(temp: &Path, artifacts: &[&str]) -> Vec<File> {
+fn lock_files(temp: &Path, session: &str, artifacts: &[&str]) -> Vec<File> {
     artifacts
         .iter()
         .filter_map(|a| {
@@ -284,7 +293,7 @@ fn lock_files(temp: &Path, artifacts: &[&str]) -> Vec<File> {
                 .create(true)
                 .truncate(false)
                 .write(true)
-                .open(watch_lock(temp, a))
+                .open(watch_lock(temp, session, a))
                 .ok()?;
             file.lock_shared().ok()?;
             Some(file)
@@ -292,41 +301,25 @@ fn lock_files(temp: &Path, artifacts: &[&str]) -> Vec<File> {
         .collect()
 }
 
-/// The locks that tell `wait` a watch covers these job files.
+/// The locks that tell `wait` this session's watch covers these job files.
 fn cover_files(slug: &str, job_id: &str, artifacts: &[&str]) -> Vec<File> {
     if artifacts.is_empty() {
         return Vec::new();
     }
-    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| lock_files(&temp, artifacts))
+    let Some(session) = wake_session(|k| std::env::var(k).ok()) else {
+        return Vec::new();
+    };
+    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| lock_files(&temp, &session, artifacts))
 }
 
-/// True when a live process holds the watch lock of every artifact.
-fn watched(temp: &Path, artifacts: &[&str]) -> bool {
+/// True when a live process holds session's watch lock of every artifact.
+fn watched(temp: &Path, session: &str, artifacts: &[&str]) -> bool {
     artifacts.iter().all(|a| {
         File::options()
             .write(true)
-            .open(watch_lock(temp, a))
+            .open(watch_lock(temp, session, a))
             .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
     })
-}
-
-/// Whether a process name from `ps` is the `timeout` tool.
-fn is_timeout(command: &str) -> bool {
-    Path::new(strip(command))
-        .file_name()
-        .is_some_and(|name| name == "timeout" || name == "gtimeout")
-}
-
-/// The name of the process that started this one, or "" when `ps` cannot tell.
-#[cfg(unix)]
-fn parent_command() -> String {
-    let pid = std::os::unix::process::parent_id().to_string();
-    crate::shared::proc::run(&["ps", "-p", &pid, "-o", "comm="])
-}
-
-#[cfg(not(unix))]
-fn parent_command() -> String {
-    String::new()
 }
 
 /// A `--timeout` value of ASCII digits from min to max.
@@ -346,9 +339,8 @@ struct Io<'a> {
 }
 
 /// Print each artifact's first line once all are valid, checking once a second until --timeout.
-/// While covered says a watch holds every file, a shorter --timeout lasts until WAIT_FLOOR, and say
-/// gets one line about it. When wrapped says an outer timeout runs this wait and covered holds, it
-/// exits WATCHED after the first read.
+/// When covered says this session's watch holds every file, it exits WATCHED. A --timeout from 1
+/// to 539 runs as WAIT_TIMEOUT, and say gets one line about it.
 #[allow(clippy::too_many_arguments)]
 fn wait_run(
     home: &Path,
@@ -359,7 +351,6 @@ fn wait_run(
     io: &Io,
     covered: &dyn Fn(&[&str]) -> bool,
     say: &dyn Fn(&str),
-    wrapped: &dyn Fn() -> bool,
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut refresh) = (Vec::new(), None, false);
     let mut output = None;
@@ -397,11 +388,14 @@ fn wait_run(
         (io.hold)(target)?;
     }
     let folder = home.join("jobs").join(slug).join(job_id);
-    let timeout = timeout.unwrap_or(WAIT_TIMEOUT);
-    let start = (io.now)();
-    let deadline = start + timeout as f64;
+    let asked = timeout.unwrap_or(WAIT_TIMEOUT);
+    let timeout = if (1..WAIT_TIMEOUT).contains(&asked) {
+        WAIT_TIMEOUT
+    } else {
+        asked
+    };
+    let deadline = (io.now)() + timeout as f64;
     let mut said = false;
-    let mut checked = false;
     let head = worktree_head(home, slug, job_id);
     loop {
         let lines = job_file_lines(&folder, &artifacts)?;
@@ -421,20 +415,22 @@ fn wait_run(
                 .map(|a| format!("{a}: {}\n", lines[*a]))
                 .collect());
         }
-        if !checked {
-            checked = true;
-            if wrapped() && covered(&artifacts) {
-                return Err(fail(
-                    format!(
-                        "factory: a running watch already covers {}, and the outer timeout would cut this wait short. Stop here: end your turn with no other call. That watch wakes this session when it ends.",
-                        artifacts.join(", ")
-                    ),
-                    WATCHED,
-                ));
-            }
+        if covered(&artifacts) {
+            return Err(fail(
+                format!(
+                    "factory: this session's running watch already covers {}. Stop here: do not wait again, and end your turn if no other work is ready. The watch's completion notification wakes this session.",
+                    artifacts.join(", ")
+                ),
+                WATCHED,
+            ));
         }
-        let now = (io.now)();
-        if now >= deadline && !(now < start + WAIT_FLOOR as f64 && covered(&artifacts)) {
+        if timeout > asked && !said {
+            said = true;
+            say(&format!(
+                "factory: this wait runs up to {WAIT_TIMEOUT} s instead of {asked} s, because short waits only add turns. It ends as soon as every file is valid. Give the Bash tool a timeout of 600000 ms."
+            ));
+        }
+        if (io.now)() >= deadline {
             let activity = activity_line(
                 output.map(output_activity).as_ref(),
                 head.as_ref().and_then(new_commits).as_ref(),
@@ -457,13 +453,6 @@ fn wait_run(
             return Err(fail(
                 format!("no valid first line: {}{activity}", read.join(", ")),
                 5,
-            ));
-        }
-        if now >= deadline && !said {
-            said = true;
-            say(&format!(
-                "factory: a running watch already covers {}, so this wait runs up to {WAIT_FLOOR} s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.",
-                artifacts.join(", ")
             ));
         }
         (io.sleep)(1.0);
@@ -821,6 +810,7 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
         return until_wait_cmd(call);
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
+    let session = wake_session(|k| std::env::var(k).ok());
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
     let sleep = |s: f64| thread::sleep(Duration::from_secs_f64(s));
@@ -838,9 +828,12 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
             &call.args[0],
             &call.args[1..],
             &io,
-            &|files| make_job_temp(&slug, &job_id).is_ok_and(|t| watched(&t, files)),
+            &|files| {
+                session.as_deref().is_some_and(|s| {
+                    make_job_temp(&slug, &job_id).is_ok_and(|t| watched(&t, s, files))
+                })
+            },
             &|line| eprintln!("{line}"),
-            &|| is_timeout(&parent_command()),
         )?
     );
     Ok(())
@@ -1416,7 +1409,6 @@ mod tests {
             io,
             &|_| false,
             &|_| {},
-            &|| false,
         )
     }
 
@@ -1437,64 +1429,42 @@ mod tests {
             io,
             covered,
             &|line| said.borrow_mut().push(line.to_string()),
-            &|| false,
-        );
-        (out, said.into_inner())
-    }
-
-    /// `wait_covered` run by an outer timeout.
-    fn wait_wrapped(
-        home: &Path,
-        args: &[&str],
-        io: &Io,
-        covered: &dyn Fn(&[&str]) -> bool,
-    ) -> (Res<String>, Vec<String>) {
-        let said = RefCell::new(Vec::new());
-        let out = wait_run(
-            home,
-            "sample",
-            "001-sample-job",
-            "sample/001-sample-job",
-            &strings(args),
-            io,
-            covered,
-            &|line| said.borrow_mut().push(line.to_string()),
-            &|| true,
         );
         (out, said.into_inner())
     }
 
     #[test]
-    fn wait_outer_timeout_ends_at_once() {
-        let (home, folder) = home("wait-outer-ends", "001-sample-job");
-        let clock = Cell::new(0.0);
+    fn wait_watched_ends_at_once() {
+        let (home, folder) = home("wait-watched-ends", "001-sample-job");
         let io = Io {
             hold: &no_hold,
-            now: &|| clock.get(),
-            sleep: &|s| clock.set(clock.get() + s),
+            now: &|| 0.0,
+            sleep: &|_| panic!("slept"),
         };
-        for args in [
-            &["build.md", "spec.md"][..],
-            &["build.md", "spec.md", "--timeout", "14"],
+        for timeout in [
+            &[][..],
+            &["--timeout", "0"],
+            &["--timeout", "14"],
+            &["--timeout", "600"],
         ] {
+            let args = [&["build.md", "spec.md"], timeout].concat();
             let (out, said) =
-                wait_wrapped(&home, args, &io, &|files| files == ["build.md", "spec.md"]);
+                wait_covered(&home, &args, &io, &|files| files == ["build.md", "spec.md"]);
             let e = out.unwrap_err();
             assert_eq!(
-                (e.code, e.stderr.as_str(), clock.get(), said.len()),
-                (11, "factory: a running watch already covers build.md, spec.md, and the outer timeout would cut this wait short. Stop here: end your turn with no other call. That watch wakes this session when it ends.\n", 0.0, 0)
+                (e.code, e.stderr.as_str(), said.len()),
+                (11, "factory: this session's running watch already covers build.md, spec.md. Stop here: do not wait again, and end your turn if no other work is ready. The watch's completion notification wakes this session.\n", 0)
             );
         }
         fs::write(folder.join("build.md"), "draft\n").unwrap();
-        let (out, said) = wait_wrapped(&home, &["build.md"], &io, &|_| true);
-        assert_eq!(out.unwrap_err().code, 11);
-        assert_eq!((clock.get(), said.len()), (0.0, 0));
+        let (out, said) = wait_covered(&home, &["build.md"], &io, &|_| true);
+        assert_eq!((out.unwrap_err().code, said.len()), (11, 0));
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
-    fn wait_outer_timeout_holds_first() {
-        let (home, _) = home("wait-outer-hold", "001-sample-job");
+    fn wait_watched_holds_first() {
+        let (home, _) = home("wait-watched-hold", "001-sample-job");
         for (held, code) in [(None, 11), (Some(6), 6)] {
             let holds = Cell::new(0);
             let hold = |_: &str| {
@@ -1506,7 +1476,7 @@ mod tests {
                 now: &|| 0.0,
                 sleep: &|_| panic!("slept"),
             };
-            let (out, _) = wait_wrapped(&home, &["build.md", "--hold"], &io, &|_| {
+            let (out, _) = wait_covered(&home, &["build.md", "--hold"], &io, &|_| {
                 assert_eq!(holds.get(), 1);
                 true
             });
@@ -1516,65 +1486,73 @@ mod tests {
     }
 
     #[test]
-    fn wait_outer_timeout_leaves_other_waits() {
-        let (home, folder) = home("wait-outer-others", "001-sample-job");
+    fn wait_watched_leaves_other_waits() {
+        let (home, folder) = home("wait-watched-others", "001-sample-job");
+        fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
+        let io = Io {
+            hold: &no_hold,
+            now: &|| 0.0,
+            sleep: &|_| panic!("slept"),
+        };
+        let (out, said) = wait_covered(&home, &["decision.md"], &io, &|_| true);
+        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
+        assert_eq!(said.len(), 0);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn wait_watched_sees_a_late_watch() {
+        let (home, _) = home("wait-watched-late", "001-sample-job");
         let clock = Cell::new(0.0);
         let io = Io {
             hold: &no_hold,
             now: &|| clock.get(),
             sleep: &|s| clock.set(clock.get() + s),
         };
-        let args = ["build.md", "--timeout", "14"];
-        let (out, _) = wait_wrapped(&home, &args, &io, &|_| false);
-        assert_eq!((out.unwrap_err().code, clock.get()), (3, 14.0));
-        fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
-        let (out, _) = wait_wrapped(&home, &["decision.md"], &io, &|_| true);
-        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
-        clock.set(0.0);
-        let (out, _) = wait_covered(&home, &args, &io, &|_| true);
-        assert_eq!((out.unwrap_err().code, clock.get()), (3, 240.0));
+        let (out, _) = wait_covered(&home, &["build.md"], &io, &|_| clock.get() >= 3.0);
+        assert_eq!((out.unwrap_err().code, clock.get()), (11, 3.0));
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
-    fn wait_outer_timeout_names() {
-        for name in ["timeout\n", "gtimeout\n", "/opt/homebrew/bin/gtimeout\n"] {
-            assert!(is_timeout(name), "{name}");
-        }
-        for name in ["", "zsh\n", "mytimeout\n", "/opt/timeout/sh\n"] {
-            assert!(!is_timeout(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn wait_floor_holds_while_watched() {
-        let (home, _) = home("wait-floor-holds", "001-sample-job");
-        for timeout in ["14", "0"] {
+    fn wait_short_timeout_runs_540() {
+        let (home, _) = home("wait-short-runs", "001-sample-job");
+        for (timeout, end, raised) in [
+            (Some("1"), 540.0, true),
+            (Some("14"), 540.0, true),
+            (Some("60"), 540.0, true),
+            (Some("240"), 540.0, true),
+            (Some("539"), 540.0, true),
+            (Some("540"), 540.0, false),
+            (Some("600"), 600.0, false),
+            (None, 540.0, false),
+            (Some("0"), 0.0, false),
+        ] {
             let clock = Cell::new(0.0);
             let io = Io {
                 hold: &no_hold,
                 now: &|| clock.get(),
                 sleep: &|s| clock.set(clock.get() + s),
             };
-            let args = ["build.md", "spec.md", "--timeout", timeout];
-            let (out, said) =
-                wait_covered(&home, &args, &io, &|files| files == ["build.md", "spec.md"]);
-            let e = out.unwrap_err();
+            let mut args = vec!["build.md"];
+            args.extend(timeout.into_iter().flat_map(|t| ["--timeout", t]));
+            let (out, said) = wait_covered(&home, &args, &io, &|_| false);
             assert_eq!(
-                (e.code, e.stderr.as_str(), clock.get()),
-                (3, "still missing: build.md, spec.md\n", 240.0)
+                (out.unwrap_err().code, clock.get()),
+                (3, end),
+                "{timeout:?}"
             );
-            assert_eq!(
-                said,
-                [format!("factory: a running watch already covers build.md, spec.md, so this wait runs up to 240 s instead of {timeout} s. It ends as soon as every file is valid or the watch ends.")]
-            );
+            let line = timeout.filter(|_| raised).map(|t| {
+                format!("factory: this wait runs up to 540 s instead of {t} s, because short waits only add turns. It ends as soon as every file is valid. Give the Bash tool a timeout of 600000 ms.")
+            });
+            assert_eq!(said, Vec::from_iter(line), "{timeout:?}");
         }
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
-    fn wait_floor_ends_when_the_file_lands() {
-        let (home, folder) = home("wait-floor-lands", "001-sample-job");
+    fn wait_short_timeout_ends_when_the_file_lands() {
+        let (home, folder) = home("wait-short-lands", "001-sample-job");
         let clock = Cell::new(0.0);
         let sleep = |s: f64| {
             clock.set(clock.get() + s);
@@ -1588,68 +1566,55 @@ mod tests {
             sleep: &sleep,
         };
         let args = ["decision.md", "--timeout", "14"];
-        let (out, said) = wait_covered(&home, &args, &io, &|_| true);
-        assert_eq!(out.unwrap(), "decision.md: APPROVE\n");
-        assert_eq!((clock.get(), said.len()), (100.0, 1));
+        assert_eq!(wait(&home, &args, &io).unwrap(), "decision.md: APPROVE\n");
+        assert_eq!(clock.get(), 100.0);
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
-    fn wait_floor_ends_with_the_watch() {
-        let (home, _) = home("wait-floor-watch-ends", "001-sample-job");
-        let clock = Cell::new(0.0);
-        let io = Io {
-            hold: &no_hold,
-            now: &|| clock.get(),
-            sleep: &|s| clock.set(clock.get() + s),
-        };
-        let args = ["build.md", "--timeout", "14"];
-        let (out, said) = wait_covered(&home, &args, &io, &|_| clock.get() < 60.0);
-        assert_eq!(out.unwrap_err().code, 3);
-        assert_eq!((clock.get(), said.len()), (60.0, 1));
-        fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
-    fn wait_floor_leaves_other_waits() {
-        let (home, _) = home("wait-floor-others", "001-sample-job");
-        for (timeout, watching, end) in [("14", false, 14.0), ("300", true, 300.0)] {
-            let clock = Cell::new(0.0);
-            let io = Io {
-                hold: &no_hold,
-                now: &|| clock.get(),
-                sleep: &|s| clock.set(clock.get() + s),
-            };
-            let args = ["build.md", "--timeout", timeout];
-            let (out, said) = wait_covered(&home, &args, &io, &|_| watching);
-            assert_eq!(out.unwrap_err().code, 3);
-            assert_eq!((clock.get(), said.len()), (end, 0));
-        }
-        fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
-    fn wait_floor_lock_lasts_as_long_as_the_watch() {
-        let temp = temp_dir("wait-floor-lock");
+    fn wait_watch_lock_is_per_session() {
+        let temp = temp_dir("wait-watch-lock");
+        let (own, other) = ("s-demo-1", "s-demo-2");
         let files = ["build.md", "round-1/review-code.md"];
-        assert!(!watched(&temp, &files));
-        let first = lock_files(&temp, &files);
-        assert!(watched(&temp, &files));
+        assert!(!watched(&temp, own, &files));
+        let first = lock_files(&temp, own, &files);
+        assert!(watched(&temp, own, &files));
+        assert!(!watched(&temp, other, &files));
         assert!(!watched(
             &temp,
+            own,
             &["build.md", "round-1/review-code.md", "spec.md"]
         ));
-        let second = lock_files(&temp, &["build.md"]);
+        let second = lock_files(&temp, own, &["build.md"]);
         drop(first);
-        assert!(watched(&temp, &["build.md"]));
+        assert!(watched(&temp, own, &["build.md"]));
         drop(second);
         // Another test's child process can hold the file between fork and exec.
         let end = Instant::now() + Duration::from_secs(10);
-        while watched(&temp, &["build.md"]) && Instant::now() < end {
+        while watched(&temp, own, &["build.md"]) && Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(!watched(&temp, &["build.md"]));
+        assert!(!watched(&temp, own, &["build.md"]));
         fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn wait_watch_session_names() {
+        for (claude, factory, want) in [
+            (Some("s-demo-1"), Some("s-demo-2"), Some("s-demo-1")),
+            (Some(""), Some("s-demo-2"), Some("s-demo-2")),
+            (None, Some("s-demo-2"), Some("s-demo-2")),
+            (Some("s-demo-1"), None, Some("s-demo-1")),
+            (Some(""), Some(""), None),
+            (None, None, None),
+        ] {
+            let var = |k: &str| match k {
+                "CLAUDE_CODE_SESSION_ID" => claude.map(String::from),
+                "FACTORY_SESSION" => factory.map(String::from),
+                _ => None,
+            };
+            assert_eq!(wake_session(var).as_deref(), want);
+        }
     }
 
     #[test]
