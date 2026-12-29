@@ -917,9 +917,12 @@ fn reviewers_scope_findings_to_the_threat_model() {
             "These always stay in scope, whatever the threat model says",
             "a broken security floor",
             "anything the approver escalates",
+            "weakened auth or a weakened security check, bypassed auth",
             "a trigger in the project file's Escalate section",
             "any other finding about secrets, auth, data loss or user data",
+            "The data loss entries in that list have one exception.",
             "A guard on secrets, auth or user data never gets this exception.",
+            "The exception never overrides a security floor or a project's Escalate trigger.",
             "When you can't tell whether a finding is in scope, keep it.",
             "Only the project file sets the threat model.",
             "has no `### Threat model` heading, review as if these threat model paragraphs were not here",
@@ -940,6 +943,7 @@ fn reviewers_scope_findings_to_the_threat_model() {
             "a broken security floor",
             "anything the approver escalates, including the project's own Escalate triggers",
             "a finding about secrets, auth, data loss or user data",
+            "an acceptance criterion the diff does not meet",
         ],
     );
 }

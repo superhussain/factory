@@ -233,18 +233,23 @@ A threat model can never rule out:
 - a broken security floor
 - anything the approver escalates, including the project's own Escalate triggers
 - a finding about secrets, auth, data loss or user data
+- an acceptance criterion the diff does not meet
 
-One case needs care. A guard may exist only to stop mistakes, such as deleting the
+When a reviewer can't tell whether a finding is in scope, it stays.
+
+Data loss has one exception. A guard may exist only to stop mistakes, such as deleting the
 wrong folder. If the threat model rules out crafted input, a crafted way past that
 guard is out of scope. An ordinary command that gets past it, code in the diff that
 loses data, or a diff that lets through what the guard stopped before stays in scope.
-Guards on secrets, auth or user data never get this exception.
+Guards on secrets, auth or user data never get this exception. It never overrides a
+security floor or a project's Escalate trigger.
 
 These rules live in the reviewers' role text in the installed bundle, so a project
 file cannot change them (F9). Reviewers follow them, and no code enforces them. The
 threat model comes only from the project file, so a job's branch cannot widen it.
 Anyone who can save the project file can, including a service-token holder and
-`retro admit` for a project on the autonomy allowlist.
+`retro admit` for a project on the autonomy allowlist. So can anything on the host that
+can edit the cached copy in `projects/`.
 
 ## The operator-preferences envelope
 
