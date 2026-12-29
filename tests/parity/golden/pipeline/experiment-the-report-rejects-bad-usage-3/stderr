@@ -87,7 +87,8 @@ usage:
   factory wait <project-slug>/<job-id> --until <command> [--timeout S]
                                             run <command> with sh -c in this folder every 30 seconds
                                             until it exits 0 or S seconds pass (default 7080, max
-                                            7080); one run may take 30 seconds; hold runs first and
+                                            7080); S from 1 to 539 runs as 540, and 0 runs <command>
+                                            once; one run may take 30 seconds; hold runs first and
                                             every 600 seconds; print the last run's last 10 lines,
                                             then "status: check" or "status: timeout" with exit=;
                                             a timeout exits 3, a claim held elsewhere 6; a second
