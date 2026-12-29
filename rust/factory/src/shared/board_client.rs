@@ -15,6 +15,8 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use super::board::{load_board, read_board};
+use super::board_rows::view_text;
 use super::exit::{fail, Exit, Res};
 use super::http::{api, jitter, Response};
 use super::pyjson::{dumps, loads, COMPACT};
@@ -161,7 +163,7 @@ pub struct BoardRead {
     pub mirror: bool,
 }
 
-/// A board view from the mirror: the whole board, or `{"job": id}` or `{"project": slug}`.
+/// A board view from the mirror: the whole board, or the jobs `filter` keeps.
 fn mirror_read(home: &Path, filter: Map<String, Value>) -> Option<BoardRead> {
     let mut request = filter;
     request.insert("op".into(), "board".into());
@@ -202,7 +204,7 @@ fn http_read_via(home: &Path, api: Api) -> Res<BoardRead> {
             .header("ETag")
             .map(|etag| etag.strip_prefix("W/").unwrap_or(etag).to_string()),
         patch: r.header("Accept-Patch").is_some(),
-        text: Some(r.text()?),
+        text: Some(r.into_text()?),
         mirror: false,
     })
 }
@@ -220,11 +222,11 @@ pub fn read(home: &Path) -> Res<BoardRead> {
 pub fn read_text(home: &Path) -> Res<String> {
     match mirror_read(home, Map::new()).and_then(|read| read.text) {
         Some(text) => Ok(text),
-        None => api(home, "GET", "/api/board", None, &[200], &[])?.text(),
+        None => api(home, "GET", "/api/board", None, &[200], &[])?.into_text(),
     }
 }
 
-/// A board holding only the jobs `filter` names, `{"job": id}` or `{"project": slug}`, as text.
+/// A board holding only the jobs `filter` keeps, as `view` picks them, as text.
 /// It comes from the mirror when the daemon has one, else from the whole board on the Worker.
 pub fn read_view(home: &Path, filter: Map<String, Value>) -> Res<Option<String>> {
     if let Some(read) = mirror_read(home, filter.clone()) {
@@ -234,8 +236,46 @@ pub fn read_view(home: &Path, filter: Map<String, Value>) -> Res<Option<String>>
     let Some(text) = read.text else {
         return Ok(None);
     };
-    let board = loads(&text).map_err(|e| fail(format!("the board is not valid JSON: {e}"), 1))?;
-    Ok(Some(dumps(&view(&board, &filter), COMPACT)))
+    let view = view_text(&text, &filter);
+    view.map(Some)
+        .map_err(|e| fail(format!("the board is not valid JSON: {e}"), 1))
+}
+
+/// The board with one job's row, or the whole board when it has no such job.
+pub fn read_job_board(home: &Path, job_id: &str) -> Res<Value> {
+    let text = read_view(home, Scope::Job(job_id).filter())?;
+    let board = load_board(text.as_deref())?;
+    if board["jobs"].as_array().is_none_or(Vec::is_empty) {
+        return read_board(home);
+    }
+    Ok(board)
+}
+
+/// Whether scope names a job that a board view has no row for.
+fn lacks_job(scope: Scope, view: &str) -> bool {
+    matches!(scope, Scope::Job(_))
+        && loads(view).map_or(true, |b| b["jobs"].as_array().is_none_or(Vec::is_empty))
+}
+
+/// How much of the board a write's `change` sees.
+#[derive(Clone, Copy)]
+pub enum Scope<'a> {
+    Whole,
+    /// One job's row, or the whole board when it has no such job.
+    Job(&'a str),
+    /// The rows that are neither merged nor closed.
+    Open,
+}
+
+impl Scope<'_> {
+    fn filter(self) -> Map<String, Value> {
+        let filter = match self {
+            Scope::Whole => None,
+            Scope::Job(id) => Some(("job".to_string(), id.into())),
+            Scope::Open => Some(("open".to_string(), true.into())),
+        };
+        filter.into_iter().collect()
+    }
 }
 
 /// Whether filter keeps a row with this id and project, and `open_row(row)`.
@@ -635,6 +675,28 @@ pub fn cas_via<T>(
     home: &Path,
     reads: Reads,
     api: Api,
+    change: impl FnMut(Option<&str>) -> Res<(Option<String>, T)>,
+) -> Res<T> {
+    cas_scoped(home, Scope::Whole, reads, api, change)
+}
+
+/// `cas` for a change that reads and writes only one job's row.
+pub fn cas_job<T>(
+    home: &Path,
+    job_id: &str,
+    change: impl FnMut(Option<&str>) -> Res<(Option<String>, T)>,
+) -> Res<T> {
+    cas_scoped(home, Scope::Job(job_id), None, &api, change)
+}
+
+/// `cas_via` for a change that needs only `scope`'s rows. A PUT replaces the whole board, so a
+/// change that a PATCH can't carry reads the whole board and runs again before it is written.
+/// `reads` sees only `scope`'s rows too.
+pub fn cas_scoped<T>(
+    home: &Path,
+    mut scope: Scope,
+    reads: Reads,
+    api: Api,
     mut change: impl FnMut(Option<&str>) -> Res<(Option<String>, T)>,
 ) -> Res<T> {
     let mut direct = false;
@@ -654,12 +716,26 @@ pub fn cas_via<T>(
         let mirrored = if direct {
             None
         } else {
-            mirror_read(home, Map::new())
+            mirror_read(home, scope.filter())
         };
         let read = match mirrored {
             Some(read) => read,
             None => match http_read_via(home, api) {
-                Ok(read) => read,
+                Ok(mut read) => {
+                    // The Worker sent the whole board. It stays whole when only a PUT can write it,
+                    // or when `scope` finds no such job or no JSON in it.
+                    if !matches!(scope, Scope::Whole) {
+                        let text = read.text.as_deref().filter(|_| read.patch);
+                        let view = text
+                            .and_then(|text| view_text(text, &scope.filter()).ok())
+                            .filter(|view| !lacks_job(scope, view));
+                        match view {
+                            Some(view) => read.text = Some(view),
+                            None => scope = Scope::Whole,
+                        }
+                    }
+                    read
+                }
                 Err(e) if wait_busy(&e) => {
                     direct = true;
                     continue;
@@ -676,12 +752,21 @@ pub fn cas_via<T>(
         if read.text.is_some() && read.etag.is_none() {
             return Err(fail("/api/board: the Worker sent no ETag", 1));
         }
+        let partial = read.text.is_some() && !matches!(scope, Scope::Whole);
+        if partial && (!read.patch || lacks_job(scope, read.text.as_deref().unwrap_or(""))) {
+            scope = Scope::Whole;
+            continue;
+        }
         let (new, result) = change(read.text.as_deref())?;
         let Some(new) = new else { return Ok(result) };
         let body = match (&read.text, read.patch) {
             (Some(text), true) => row_patch(text, &new, reads),
             _ => None,
         };
+        if partial && body.is_none() {
+            scope = Scope::Whole;
+            continue;
+        }
         let wrote = match body {
             Some(body) => send_patch(home, &body, !lost, api),
             None => {
@@ -1367,7 +1452,7 @@ mod tests {
                 })
             };
             let peak = crate::shared::heap::peak_of(|| {
-                cas_via(&home, None, &api, |text| {
+                cas_scoped(&home, Scope::Job(ID), None, &api, |text| {
                     let mut b = loads(text.unwrap()).unwrap();
                     let j = b["jobs"]
                         .as_array_mut()
@@ -1388,5 +1473,105 @@ mod tests {
             peaks.push(peak);
         }
         assert!(peaks.iter().all(|p| p - peaks[0] <= 64 << 10), "{peaks:?}");
+    }
+
+    /// Runs `change` at `scope` against a Worker with three rows, which takes PATCHes when `patch`.
+    /// Returns the requests' methods and the last body sent.
+    fn scoped_cas(
+        name: &str,
+        scope: Scope,
+        patch: bool,
+        change: impl FnMut(Option<&str>) -> Res<(Option<String>, ())>,
+    ) -> (Vec<String>, String) {
+        let rows = json!([{"id": "1-a", "stage": "build"}, {"id": "2-b", "stage": "spec"},
+                          {"id": "3-c", "stage": "merged"}]);
+        let text = board(rows);
+        let sent = std::cell::RefCell::new((Vec::new(), String::new()));
+        let api = |_: &Path,
+                   method: &str,
+                   _: &str,
+                   body: Option<&[u8]>,
+                   _: &[u16],
+                   _: &[(&str, &str)]| {
+            let mut sent = sent.borrow_mut();
+            sent.0.push(method.to_string());
+            if let Some(body) = body {
+                sent.1 = String::from_utf8(body.to_vec()).unwrap();
+            }
+            let mut headers = vec![("ETag".to_string(), "\"e1\"".to_string())];
+            if patch {
+                headers.push(("Accept-Patch".into(), "application/json".into()));
+            }
+            Ok(Response {
+                status: 200,
+                headers,
+                body: text.clone().into_bytes(),
+            })
+        };
+        let home = crate::shared::fs::temp_dir(name);
+        cas_scoped(&home, scope, None, &api, change).unwrap();
+        sent.into_inner()
+    }
+
+    /// A PUT replaces the whole board, so it never carries a view of it: not when the Worker takes
+    /// no PATCH, and not for a change a PATCH can't say.
+    #[test]
+    fn scoped_write_never_puts_a_view() {
+        for scope in [Scope::Job("1-a"), Scope::Open] {
+            for (patch, key, calls) in [
+                (false, None, vec!["GET", "PUT"]),
+                (true, Some("autonomy"), vec!["GET", "GET", "PUT"]),
+            ] {
+                let (methods, put) = scoped_cas("scoped-put", scope, patch, |text| {
+                    let mut b = loads(text.unwrap()).unwrap();
+                    b["jobs"][0]["stage"] = "review".into();
+                    if let Some(key) = key {
+                        b[key] = json!({"on": true});
+                    }
+                    Ok((Some(dumps(&b, COMPACT)), ()))
+                });
+                assert_eq!(methods, calls);
+                let put = loads(&put).unwrap();
+                let ids: Vec<&Value> = put["jobs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|j| &j["id"])
+                    .collect();
+                assert_eq!(ids, ["1-a", "2-b", "3-c"]);
+                assert_eq!(put["jobs"][0]["stage"], "review");
+                assert_eq!(put.get("autonomy").is_some(), key.is_some());
+            }
+        }
+    }
+
+    /// A scoped write whose change a PATCH can say reads once and sends that row.
+    #[test]
+    fn scoped_write_patches_from_one_read() {
+        let mut rows = 0;
+        let (methods, sent) = scoped_cas("scoped-patch", Scope::Open, true, |text| {
+            let mut b = loads(text.unwrap()).unwrap();
+            rows = b["jobs"].as_array().unwrap().len();
+            b["jobs"][1]["stage"] = "build".into();
+            Ok((Some(dumps(&b, COMPACT)), ()))
+        });
+        assert_eq!((methods, rows), (vec!["GET".into(), "PATCH".into()], 2));
+        assert_eq!(loads(&sent).unwrap()["rows"][0]["id"], "2-b");
+    }
+
+    /// A job the board lacks reads the whole board, so the change says what it said before.
+    #[test]
+    fn scoped_write_rereads_for_a_missing_row() {
+        let mut seen = Vec::new();
+        let (methods, _) = scoped_cas("scoped-missing", Scope::Job("9-z"), true, |text| {
+            seen.push(
+                loads(text.unwrap()).unwrap()["jobs"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+            );
+            Ok((None, ()))
+        });
+        assert_eq!((methods, seen), (vec!["GET".into()], vec![3]));
     }
 }
