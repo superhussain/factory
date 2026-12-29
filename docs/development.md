@@ -68,6 +68,14 @@ failing command stops the run with exit 1; invalid arguments or a missing pnpm
 exit 2. The installed bundle needs no Node, pnpm or mise. On a host without Node, the
 `device` group is `cargo test --locked --manifest-path rust/Cargo.toml` run by hand.
 
+`mise exec -- node tools/rust-check.mjs` is the full Rust check: `cargo test`, the `host` build and the
+parity harness, in that order. After a pass it records the git tree of the files on disk, the Rust and
+Node versions, and nothing else. For 7 days the same files on the same host run only the `host` build. A
+failed step keeps its exit code and records nothing. `node tools/rust-check.mjs seed` copies the
+dependencies this host already compiled into a worktree that has no `rust/target`. Both live in
+`~/.cache/factory-rust-check`, which keeps the newest 2 sets of dependencies at about 580 MB each.
+Delete that folder to start from cold. CI does not use it.
+
 CI runs the same leaves once each in one Ubuntu pull-request workflow with
 parallel jobs, and `verify.mjs all` is never a second CI run. The `targets` job
 runs `format:check`, the workflow contracts and the affected `auth`, `protocol`,
@@ -184,7 +192,7 @@ Set `FACTORY_CAPTURE_PROBE_URL` to make the page request that URL; the run must 
 ## Pre-commit checks
 
 Every `git commit` runs the `.husky/pre-commit` hook (installed by the
-`prepare` script through the pinned `husky` devDependency; it only sets
+`prepare` script through the pinned `husky` devDependency; husky only sets
 `core.hooksPath` to `.husky/_`):
 
 - It first runs `mise exec -- gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml`
@@ -210,10 +218,11 @@ Every `git commit` runs the `.husky/pre-commit` hook (installed by the
 - The repo-wide reformat commit is listed in `.git-blame-ignore-revs`. GitHub's
   blame view skips it automatically. Locally, run
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
-- `prepare: husky` runs on `pnpm install`: it executes only the pinned husky
-  binary (public-registry tarball with SLSA provenance), performs no network
-  calls or build steps, and runs no install scripts, so frozen-lockfile CI
-  installs are unaffected. `.husky/_/` is gitignored.
+- `prepare` runs on `pnpm install`. It runs the pinned husky binary (public-registry tarball with SLSA
+  provenance), then `node tools/rust-check.mjs seed`, which only copies files from
+  `~/.cache/factory-rust-check` and does nothing when that folder is missing. Neither makes a network
+  call, a build or an install script run, so frozen-lockfile CI installs are unaffected. `.husky/_/` is
+  gitignored.
 
 ## Data hygiene
 
