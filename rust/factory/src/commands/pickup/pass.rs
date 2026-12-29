@@ -1,5 +1,9 @@
 use super::*;
 
+/// The skip reason of a rollout job with no needs_host. Every pass prints it, so the pickup log says
+/// what to set.
+const NO_HOST: &str = r#"rollout job names no host, set {"needs_host": "<host-id>"} on the board"#;
+
 /// The launcher's FACTORY_ environment, added to this process's own.
 pub(super) fn launch_env(given: &Given, provider: &str, model: &str) -> Vec<(String, String)> {
     [
@@ -425,6 +429,9 @@ pub(super) fn pickup_pass(
                 "skip {id} {project}: needs host {host}, which is offline"
             )));
         }
+        if rollout_without_host(j) {
+            return Ok(Some(format!("skip {id} {project}: {NO_HOST}")));
+        }
         if let (Some(e), Some(until)) = (&experiment, &exp_limited) {
             if job_arm(Some(j), experiment.as_ref()).as_deref() == Some("b") {
                 return Ok(Some(format!(
@@ -458,8 +465,9 @@ pub(super) fn pickup_pass(
         .filter(|j| action_row(j, device))
         .collect();
     if !dry {
-        for j in &rows {
-            if let Some(line) = base[&id_of(j)].as_ref().or(holds.get(&id_of(j))) {
+        for j in &jobs {
+            let line = base[&id_of(j)].as_ref().or(holds.get(&id_of(j)));
+            if let Some(line) = line.filter(|l| action_row(j, device) || l.ends_with(NO_HOST)) {
                 outln!(io, "{line}");
             }
         }
