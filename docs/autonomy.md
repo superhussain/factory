@@ -349,7 +349,7 @@ shows each as a Pipeline proposal row with Approve and Deny.
 | Route | Who | Effect |
 | --- | --- | --- |
 | `POST /api/pipeline/proposals` | a bound host, while autonomy runs | store one proposal; a stage note keeps `base_note`, the stored note now; the same id, the same scope, stage and note, or the same file, find and replace answers `added: false`; at most 20 open from each host |
-| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once |
+| `GET /api/pipeline/proposals` | a signed-in person | the open proposals, oldest first; each stage note carries `current`, the stored note now, and a file record carries `context`, up to 3 lines on each side of its find in the stored file, or `null` when find no longer matches once; an edit to `project.md` carries `threat_model: true` when approving it can change the threat model |
 | `POST /api/pipeline/proposals/<id>` | a signed-in person | `{"decision": "approve"}` saves the note, or the file with `find` spliced to `replace`, as the next version with `saved_by` the person's email, `summary` and `run`; `{"decision": "deny"}` drops it |
 
 - **Output.** `proposed edits[i] to a person: <scope> stage_notes.<stage>: <summary>`,
@@ -359,7 +359,8 @@ shows each as a Pipeline proposal row with Approve and Deny.
 - **File checks.** A file proposal passes the same splice and text checks as
   `PUT /api/project-retro/<slug>/<name>`, on the stored text when posted and again on
   approve. It needs no allowlist and no daily cap; a person's save never counts toward it.
-  It may change a project's threat model, because a person decides it.
+  It may change a project's threat model, because a person decides it. The Inbox
+  row then says so.
 - **Cap.** Each bound host may hold 20 open proposals. The next answers 429
   `retro proposal cap: 20 open from host <host>; a person decides some first`.
 - **Approve.** A note changed since the proposal answers 409; deny it and let the next retro

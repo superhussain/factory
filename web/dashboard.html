@@ -386,7 +386,7 @@ try { const t = localStorage.getItem('factory-theme'); if (t === 'light' || t ==
   .inbox-proposal-context mark { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 3px; }
   .inbox-proposal-stale { font-weight: 600; color: var(--alert); }
   @media (pointer: coarse) { .inbox-proposal-note summary { line-height: 44px; } }
-  .retro-stuck { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
+  .retro-stuck, .inbox-threat-model { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--alert); overflow-wrap: anywhere; }
   .retro-share { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .retro-share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .retro-chip-ref { font-weight: 400; white-space: pre; }
@@ -4840,7 +4840,8 @@ function renderInboxPage() {
       if (p.kind === 'file') {
         const [slug, name] = p.file.split('/');
         meta = [projectName({ project: slug }), 'File: ' + name];
-        extra = '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
+        extra = (p.threat_model ? '<p class="inbox-threat-model" id="threat-' + esc(p.id) + '">This edit can change the threat model, which tells reviewers which security findings to drop.</p>' : '') +
+          '<p class="inbox-meta">Approve saves this as the next version of ' + esc(name) + '. Restore undoes it in Settings, Projects.</p>' +
           details + '<summary>Show the change</summary><dl><dt>In ' + esc(name) + '</dt>' +
           (p.context
             ? '<dd class="inbox-proposal-context">' + esc(p.context.before) + '<mark>' + esc(p.find) + '</mark>' + esc(p.context.after) + '</dd>'
@@ -4854,7 +4855,7 @@ function renderInboxPage() {
           '<dt>Now</dt><dd>' + esc(p.current || '(empty)') + '</dd><dt>Proposed</dt><dd>' + esc(p.note) + '</dd></dl></details>';
       }
       meta = meta.concat(p.finding ? 'Fixes: ' + p.finding : [], 'Retro run ' + p.run);
-      actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + busy + '>Approve</button>' +
+      actions = '<button type="button" class="btn primary" data-inbox-proposal="approve" data-id="' + esc(p.id) + '"' + (p.threat_model ? ' aria-describedby="threat-' + esc(p.id) + '"' : '') + busy + '>Approve</button>' +
         '<button type="button" class="btn" data-inbox-proposal="deny" data-id="' + esc(p.id) + '"' + busy + '>Deny</button>';
     } else if (item) {
       const busy = backlogBusy.has(item.raw) ? ' disabled' : '';

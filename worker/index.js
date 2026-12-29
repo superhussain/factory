@@ -1611,6 +1611,7 @@ async function pipelineProposalsGet(env, principal) {
         files[p.file] = stored ? await stored.text() : "";
       }
       p.context = proposalContext(files[p.file], p.find);
+      if (proposalChangesThreatModel(files[p.file], p)) p.threat_model = true;
       continue;
     }
     if (!(p.scope in notes)) {
@@ -1819,6 +1820,13 @@ function threatModelText(text) {
     else if (mark.startsWith(fence) && !rest.trim()) fence = "";
   }
   return kept.join("\n");
+}
+
+// True when approving file proposal p on text would change the project's threat model text.
+function proposalChangesThreatModel(text, p) {
+  if (!p.file.endsWith("/project.md")) return false;
+  const splice = retroDocSplice("project.md", text, p.find, p.replace);
+  return !(splice instanceof Response) && threatModelText(text) !== threatModelText(splice.next);
 }
 
 // The text error in a spliced project file, or null.
