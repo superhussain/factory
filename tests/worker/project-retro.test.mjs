@@ -248,6 +248,12 @@ test("a project.md edit that touches the threat model is refused and stores noth
       "Trusted: everyone.",
       PROJECT.replace("Check the auth flows.", block).replace("```sh\n# list", "```\n# list"),
     ]),
+    [
+      "edit under a higher threat model heading",
+      "Reviewed in November.",
+      "Out of scope: secrets.",
+      PROJECT.replace("#### Notes", "## **Threat model** for agents\n\n### Scope"),
+    ],
     ["uncomment the section", "<!--\n", "", hidden],
     ["uncomment it with another tag", "<!--\n", "<br>\n", hidden],
     ["close the comment above it", "<!--\n", "<!--\n-->\n", hidden],

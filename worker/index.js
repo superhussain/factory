@@ -1806,7 +1806,7 @@ function threatModelText(text) {
     const [, end] = /^ {0,3}(#{1,6})[ \t]+[\p{L}\p{N}]/u.exec(line) ?? [];
     if (end && !fence && !unparsed.length && end.length <= level) level = 0;
     const [, start, title] = /^[^\p{L}#]*(#+)(.*)/su.exec(line) ?? [];
-    if (!level && start && /threat[\W_]*model/i.test(title)) {
+    if (start && (!level || start.length < level) && /threat[\W_]*model/i.test(title)) {
       level = start.length;
       kept.push(unparsed.join("\n"), fence);
     }
