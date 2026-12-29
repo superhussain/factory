@@ -843,6 +843,7 @@ fn pull_files(
         remote.retain(|rel, _| rel == name);
     }
     let (mut got, mut unpushed, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut archived = false;
     for (rel, tag) in &remote {
         let path = folder.join(rel);
         let data = local_bytes(&path);
@@ -871,6 +872,19 @@ fn pull_files(
             }
             conflicts.push(rel.clone());
         } else if data.is_none() || matches("sha256") || matches(PRE_PULL) {
+            // The approver's prompt moved it to round-N/. Bringing the same copy back would undo that.
+            if rel == "decision.md"
+                && only.is_none()
+                && data.is_none()
+                && stored("etag") == Some(&tag_value)
+                && stored(PRE_PULL).is_none()
+                && !archived_decisions(&folder)
+                    .map_err(|e| os_fail(e, &folder))?
+                    .is_empty()
+            {
+                archived = true;
+                continue;
+            }
             // The local bytes are the last sync's, or the ones a pull cut short before its write
             // meant to replace: either way they hold no edit, so R2's copy may replace them.
             if matches("sha256") && stored("etag") == Some(&tag_value) {
@@ -972,6 +986,12 @@ fn pull_files(
     if !conflicts.is_empty() {
         line += &format!(", conflict: {}", conflicts.join(", "));
     }
+    // The daemon logs what follows the first comma, and would repeat this on every row change.
+    if archived && !auto {
+        line += &format!(
+            ", left archived: decision.md (run factory pull {slug}/{job_id} decision.md to restore it)"
+        );
+    }
     Ok((line, conflicts, got))
 }
 
@@ -1040,7 +1060,11 @@ pub fn keep_remote(call: &Call) -> Res<()> {
 }
 
 pub fn pull(call: &Call) -> Res<()> {
-    let (home, slug, job_id) = r2_target(&call.args[0], false)?;
+    let only = call.args.get(1).map(String::as_str);
+    let (home, slug, job_id) = r2_target(&call.args[0], only.is_some())?;
+    if let Some(rel) = only.filter(|rel| !JOB_REL.is_full(rel)) {
+        return Err(fail(format!("{} is not a job file", repr(rel)), 2));
+    }
     if job_id.is_empty() {
         let dirty = pull_project(&home, &slug)?;
         if dirty {
@@ -1050,7 +1074,7 @@ pub fn pull(call: &Call) -> Res<()> {
         }
         return Ok(());
     }
-    let (line, conflicts) = pull_job(&home, &slug, &job_id)?;
+    let (line, conflicts, _) = pull_files(&home, &slug, &job_id, false, only)?;
     println!("{line}");
     if !conflicts.is_empty() {
         return Err(conflict_exit(&conflicts));
@@ -1166,6 +1190,56 @@ mod tests {
         let in_force = decision_in_force(&folder).unwrap().unwrap();
         assert_eq!(in_force, folder.join("round-1/decision.md"));
         assert_eq!(read_text(&in_force).unwrap(), "ESCALATE\n");
+        assert_eq!(line, "pulled 0 files, left archived: decision.md (run factory pull alpha/042-sample-export decision.md to restore it)");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Pulls an archived_home job and returns the summary line and the decision.md that came back.
+    fn pulled_decision(home: &Path, only: Option<&str>) -> (String, String) {
+        let (line, _, _) = pull_files(home, "alpha", "042-sample-export", false, only).unwrap();
+        let text = read_text(&home.join("jobs/alpha/042-sample-export/decision.md")).unwrap();
+        fs::remove_dir_all(home).unwrap();
+        (line, text)
+    }
+
+    #[test]
+    fn pull_restores_a_named_decision() {
+        let home = archived_home("sync-pull-named", "\"d1\"", "APPROVE\n", json!({}));
+        assert_eq!(
+            pulled_decision(&home, Some("decision.md")),
+            ("pulled 1 files".to_string(), "APPROVE\n".to_string())
+        );
+    }
+
+    #[test]
+    fn pull_takes_a_newer_decision() {
+        let home = archived_home(
+            "sync-pull-newer-decision",
+            "\"d2\"",
+            "APPROVE again\n",
+            json!({}),
+        );
+        assert_eq!(
+            pulled_decision(&home, None),
+            ("pulled 1 files".to_string(), "APPROVE again\n".to_string())
+        );
+    }
+
+    #[test]
+    fn pull_finishes_a_cut_short_decision() {
+        let cut = json!({"pre_pull_sha256": sha(b"CHANGES\n")});
+        let home = archived_home("sync-pull-cut-short", "\"d1\"", "APPROVE\n", cut);
+        assert_eq!(
+            pulled_decision(&home, None),
+            ("pulled 1 files".to_string(), "APPROVE\n".to_string())
+        );
+    }
+
+    #[test]
+    fn auto_pull_leaves_the_archive_quietly() {
+        let home = archived_home("sync-pull-auto", "\"d1\"", "APPROVE\n", json!({}));
+        let pulled = pull_job_files(&home, "alpha", "042-sample-export", true).unwrap();
+        assert_eq!(pulled, ("pulled 0 files".to_string(), vec![], vec![]));
         fs::remove_dir_all(home).unwrap();
     }
 
