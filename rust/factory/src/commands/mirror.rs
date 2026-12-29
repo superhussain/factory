@@ -499,9 +499,7 @@ mod tests {
         #[cfg(unix)]
         {
             let dir = PathBuf::from(format!("/tmp/fm-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            let home = crate::shared::fs::resolve(&dir).unwrap();
+            let home = crate::shared::fs::test_folder(dir);
             std::fs::write(
                 home.join("config.md"),
                 format!("---\napi_url: {origin}\n---\n"),

@@ -2588,8 +2588,9 @@ mod tests {
 
     #[test]
     fn sibling_repo_matches_registered_projects() {
-        let home = std::env::temp_dir().join(format!("sibling-repo-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("sibling-repo-{}", std::process::id())),
+        );
         assert!(!sibling_repo(&home, "example/sibling"));
         let projects = home.join("projects");
         std::fs::create_dir_all(&projects).unwrap();
@@ -2614,8 +2615,9 @@ mod tests {
             return;
         }
         let _lock = crate::shared::test_env_lock();
-        let empty =
-            std::env::temp_dir().join(format!("factory-test-gh-failure-{}", std::process::id()));
+        let empty = crate::shared::fs::test_folder(
+            std::env::temp_dir().join(format!("factory-test-gh-failure-{}", std::process::id())),
+        );
         let old = std::env::var_os("PATH");
         std::env::set_var(
             "PATH",

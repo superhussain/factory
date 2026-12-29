@@ -1266,31 +1266,24 @@ mod tests {
         name: &str,
         replies: Vec<(u16, &'static str, Vec<(&'static str, &'static str)>)>,
     ) -> (usize, usize, Vec<String>) {
-        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
         use std::time::{SystemTime, UNIX_EPOCH};
         let (origin, seen) = serve(replies);
         let long = home_for(name, &origin);
-        let home = (0..100)
-            .find_map(|_| {
-                let nanos = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos();
-                let path =
-                    PathBuf::from(format!("/tmp/factory-lost-{}-{nanos}", std::process::id()));
-                match std::fs::DirBuilder::new().mode(0o700).create(&path) {
-                    Ok(()) => Some(path),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
-                    Err(e) => panic!("{}: {e}", path.display()),
-                }
-            })
-            .expect("no free /tmp/factory-lost home after 100 tries");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let home = crate::shared::fs::test_folder(PathBuf::from(format!(
+            "/tmp/factory-lost-{}-{nanos}",
+            std::process::id()
+        )));
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::copy(long.join("config.md"), home.join("config.md")).unwrap();
         std::fs::copy(long.join(".env"), home.join(".env")).unwrap();
-        let home = std::fs::canonicalize(&home).unwrap();
         let listener = UnixListener::bind(socket_path(&home)).unwrap();
         let taken = Arc::new(AtomicUsize::new(0));
         let reads = Arc::new(AtomicUsize::new(0));

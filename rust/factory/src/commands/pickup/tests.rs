@@ -134,9 +134,7 @@ impl TempHome {
     pub fn new() -> TempHome {
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("factory-pickup-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        TempHome(resolve(&dir).unwrap())
+        TempHome(crate::shared::fs::test_folder(dir))
     }
 }
 

@@ -452,11 +452,37 @@ fn create_and_secure(path: &Path, uid: Option<u32>) -> Res<()> {
 }
 
 #[cfg(test)]
-pub(crate) fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("factory-test-{name}-{}", std::process::id()));
+#[derive(Default)]
+struct TestFolders(std::cell::RefCell<Vec<PathBuf>>);
+
+#[cfg(test)]
+impl Drop for TestFolders {
+    fn drop(&mut self) {
+        for dir in self.0.take() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The folders this test thread made, removed when it ends, also after a panic.
+    static TEST_FOLDERS: TestFolders = TestFolders::default();
+}
+
+/// `dir`, made empty, resolved, and removed when the calling test thread ends.
+#[cfg(test)]
+pub(crate) fn test_folder(dir: PathBuf) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    resolve(&dir).unwrap()
+    let dir = resolve(&dir).unwrap();
+    TEST_FOLDERS.with(|t| t.0.borrow_mut().push(dir.clone()));
+    dir
+}
+
+#[cfg(test)]
+pub(crate) fn temp_dir(name: &str) -> PathBuf {
+    test_folder(std::env::temp_dir().join(format!("factory-test-{name}-{}", std::process::id())))
 }
 
 #[cfg(test)]
@@ -482,8 +508,9 @@ mod tests {
 
     #[test]
     fn readable_covers_directories_and_files() {
-        let dir = std::env::temp_dir().join(format!("factory-readable-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = test_folder(
+            std::env::temp_dir().join(format!("factory-readable-{}", std::process::id())),
+        );
         let file = dir.join("f");
         fs::write(&file, b"x").unwrap();
         assert!(readable(&dir));

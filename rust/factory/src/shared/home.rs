@@ -349,7 +349,7 @@ pub fn holder(home: &Path) -> Res<(String, String, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::fs::temp_dir;
+    use crate::shared::fs::{temp_dir, test_folder};
     use serde_json::{json, Value};
 
     fn err(r: Res<PathBuf>) -> String {
@@ -358,9 +358,9 @@ mod tests {
 
     #[test]
     fn bundle_entry_accepts_only_a_relative_path_inside_the_skill() {
-        let skill =
-            std::env::temp_dir().join(format!("factory-bundle-entry-{}", std::process::id()));
-        fs::create_dir_all(&skill).unwrap();
+        let skill = test_folder(
+            std::env::temp_dir().join(format!("factory-bundle-entry-{}", std::process::id())),
+        );
         let write = |entry: Value| {
             fs::write(
                 skill.join("bundle.json"),
@@ -394,9 +394,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn bundle_entry_refuses_a_drive_relative_path() {
-        let skill =
-            std::env::temp_dir().join(format!("factory-bundle-drive-{}", std::process::id()));
-        fs::create_dir_all(&skill).unwrap();
+        let skill = test_folder(
+            std::env::temp_dir().join(format!("factory-bundle-drive-{}", std::process::id())),
+        );
         for bad in [
             r"C:factory.exe",
             r"C:runtime\factory.exe",
