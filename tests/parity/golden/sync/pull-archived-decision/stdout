@@ -1,1 +1,1 @@
-pulled 0 files, skipped: decision.md (the decision in round-N/ counts; factory pull sample/001-test decision.md would replace it with R2's older copy)
+pulled 0 files, skipped: decision.md (round-1/decision.md says ESCALATE and counts until the approver writes a new decision.md)

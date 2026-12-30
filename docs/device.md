@@ -198,6 +198,8 @@ prints the ten v1 path/project keys as JSON. `sync` preserves drafts and conflic
 copies. It skips `merged` and `closed` jobs; `pull <slug>/<id>` fetches one.
 `pull` leaves a `decision.md` that was archived to `round-N/` archived;
 `pull <slug>/<id> decision.md` downloads R2's copy, which then counts instead of the archived one.
+It exits 6 and writes nothing when the newest archived decision says ESCALATE and R2's copy is an
+earlier verdict this host already synced.
 Handoff requires a quiescent checkpoint, clean published branch and the
 owning session. It uploads artifacts before releasing the claim. Resume follows
 the installed [execution guide](../skills/factory/references/execution.md), never

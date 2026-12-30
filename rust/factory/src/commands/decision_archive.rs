@@ -72,6 +72,16 @@ pub fn decision_in_force(folder: &Path) -> io::Result<Option<PathBuf>> {
     Ok(Some(decision))
 }
 
+/// The newest archived decision's path in the job folder, when it says ESCALATE.
+pub fn archived_escalation(folder: &Path) -> io::Result<Option<String>> {
+    let Some((round, _, path)) = archived_decisions(folder)?.pop() else {
+        return Ok(None);
+    };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Ok(says_escalate(&String::from_utf8_lossy(&fs::read(&path)?))
+        .then(|| format!("round-{round}/{name}")))
+}
+
 /// Whether a decision's first non-empty line says ESCALATE.
 pub fn says_escalate(text: &str) -> bool {
     splitlines(text, false)
