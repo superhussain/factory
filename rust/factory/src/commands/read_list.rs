@@ -92,11 +92,11 @@ fn commands(paths: &[PathBuf]) -> Vec<String> {
 }
 
 /// The whole block: files to read now, files only a walkthrough needs, and files to Read before a Write.
-fn read_list(shell: &[PathBuf], walkthrough: &[PathBuf], rewritten: &[PathBuf]) -> Vec<String> {
+fn read_list(shell: Vec<String>, walkthrough: &[PathBuf], rewritten: &[PathBuf]) -> Vec<String> {
     let mut lines = vec![format!(
         "Reading list: run each command below on its own. Each prints at most {DIFF_PART_MAX} bytes. A longer tool result can come back as a 2 KB preview, so keep your own source reads under {DIFF_PART_MAX} bytes too."
     )];
-    lines.extend(commands(shell));
+    lines.extend(shell);
     let pages = commands(walkthrough);
     if !pages.is_empty() {
         lines.push("Only when you write a walkthrough:".into());
@@ -135,7 +135,8 @@ fn rework_number(path: &Path) -> Option<u32> {
         .ok()
 }
 
-/// The spec writer's list. `project` is the project file and its documents.
+/// The spec writer's list. `project` is the project file and its documents. Attachments never share
+/// a command with them, because `cat` prints no file boundary.
 pub fn spec_reading_list(
     folder: &Path,
     project: &[PathBuf],
@@ -144,9 +145,8 @@ pub fn spec_reading_list(
 ) -> Vec<String> {
     let mut shell = project.to_vec();
     shell.push(folder.join("idea-images.md"));
-    shell.extend_from_slice(ideas);
     read_list(
-        &shell,
+        [commands(&shell), commands(ideas)].concat(),
         &["visuals.md", "walkthrough.html"].map(|n| references.join(n)),
         &["spec.md", "spec-evidence.md", "walkthrough.html"].map(|n| folder.join(n)),
     )
@@ -183,7 +183,7 @@ pub fn build_reading_list(
         Vec::new()
     };
     read_list(
-        &shell,
+        commands(&shell),
         &walkthrough,
         &["build.md", "build-evidence.md", "build.walkthrough.html"].map(|n| folder.join(n)),
     )
@@ -302,20 +302,21 @@ mod tests {
         write(&folder, "idea-images.md", "x");
         let idea = write(&folder, "idea-file-rows.csv", "x");
         let lines = spec_reading_list(&folder, &project, &references, std::slice::from_ref(&idea));
-        assert_eq!(lines.len(), 4);
+        assert_eq!(lines.len(), 5);
         assert!(lines[0].starts_with("Reading list: "));
         assert!(lines[1].starts_with(
-            "- sample.md (1 bytes), sample.documents.md (1 bytes), idea-images.md (1 bytes), idea-file-rows.csv (1 bytes): cat "
+            "- sample.md (1 bytes), sample.documents.md (1 bytes), idea-images.md (1 bytes): cat "
         ));
-        assert_eq!(lines[2], "Only when you write a walkthrough:");
-        assert!(lines[3].starts_with("- visuals.md (1 bytes), walkthrough.html (1 bytes): cat "));
+        assert!(lines[2].starts_with("- idea-file-rows.csv (1 bytes): cat "));
+        assert_eq!(lines[3], "Only when you write a walkthrough:");
+        assert!(lines[4].starts_with("- visuals.md (1 bytes), walkthrough.html (1 bytes): cat "));
 
         for name in ["spec.md", "spec-evidence.md", "walkthrough.html"] {
             write(&folder, name, "x");
         }
         let lines = spec_reading_list(&folder, &project, &references, &[idea]);
         assert_eq!(
-            lines[4..],
+            lines[5..],
             [
                 "Use the Read tool on these before you write them:".to_string(),
                 format!("- spec.md (1 bytes): {}", folder.join("spec.md").display()),
