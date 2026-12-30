@@ -7,6 +7,8 @@ Visuals reference: {skill}/references/visuals.md
 Walkthrough template: {skill}/references/walkthrough.html
 Runtime: {runtime}
 Temp folder: {home}/tmp/factory-sample-2102-job
+Reading list: run each command below on its own. Each prints at most 24000 bytes. A longer tool result can come back as a 2 KB preview, so keep your own source reads under 24000 bytes too.
+- sample.md (49 bytes), sample.documents.md (58 bytes): cat {home}/projects/sample.md {home}/projects/sample.documents.md
 
 Feature text:
 Do it.
