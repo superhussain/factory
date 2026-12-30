@@ -291,7 +291,7 @@ pub(crate) fn getuid() -> u32 {
 }
 
 /// Python's `shlex.quote`.
-pub(super) fn shlex_quote(s: &str) -> String {
+pub(crate) fn shlex_quote(s: &str) -> String {
     let safe = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
     if !s.is_empty() && s.chars().all(safe) {
         return s.to_string();

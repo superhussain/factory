@@ -10,6 +10,7 @@ use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::decision_archive::archive_decision;
 use crate::commands::dev_port::{claim_port, port_range};
 use crate::commands::diff_parts::reading_lines;
+use crate::commands::read_list::{build_reading_list, spec_reading_list};
 use crate::shared::board::{job_base, job_branch, lead_of, on_job_branch, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
@@ -669,6 +670,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         format!("Runtime: {}", runtime.display()),
         format!("Temp folder: {}", temp.display()),
     ];
+    let project = [project_file.clone(), documents];
     let round_folder = options
         .round
         .as_ref()
@@ -691,6 +693,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         if images.is_file() {
             lines.push(format!("Idea images: {}", images.display()));
         }
+        let mut ideas = Vec::new();
         if let Some(names) = job.get("idea_files").and_then(Value::as_array) {
             for (n, name) in names.iter().enumerate() {
                 let Some(name) = name.as_str().filter(|n| IDEA_FILE_NAME.is_full(n)) else {
@@ -699,10 +702,14 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
                 let file = folder.join(format!("idea-file-{name}"));
                 if file.is_file() {
                     lines.push(format!("Idea file {}: {}", n + 1, file.display()));
+                    if name.ends_with(".csv") || name.ends_with(".txt") {
+                        ideas.push(file);
+                    }
                 }
             }
         }
         lines.extend(existing_spec_line(&folder));
+        lines.extend(spec_reading_list(&folder, &project, &references, &ideas));
         lines.extend(["".into(), "Feature text:".into(), py_str(&feature)]);
         if !riders.is_empty() {
             lines.extend(["".into(), "Batched ideas (spec each one):".into()]);
@@ -730,6 +737,12 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         lines.push(run_section_line(
             &folder.join("build.md"),
             scaffold(&folder)?,
+        ));
+        lines.extend(build_reading_list(
+            &folder,
+            &project,
+            &references,
+            round_folder.as_deref(),
         ));
         if let Some(block) = steer {
             lines.extend(["".into(), block]);
