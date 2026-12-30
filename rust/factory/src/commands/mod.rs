@@ -26,6 +26,7 @@ pub mod pickup;
 pub mod pipeline;
 pub mod poll_nudge;
 pub mod prompt;
+pub mod read_list;
 pub mod retro;
 pub mod screenshots;
 pub mod setup;
