@@ -16,7 +16,7 @@ use crate::shared::consts::{IDEA, JOB_REL, NOTE_SECRETS, TERMINAL};
 use crate::shared::exit::{fail, Exit, Res};
 use crate::shared::fs::{is_link, read_text, write_atomic, write_temp};
 use crate::shared::home::factory_home;
-use crate::shared::http::api;
+use crate::shared::http::{api, Response};
 use crate::shared::project::{
     conflict_waits, local_bytes, project_files, pull_project, r2_target, read_project_state,
     safe_job_folder, save_project_state, sha, strong,
@@ -205,6 +205,17 @@ fn save_manifest(folder: &Path, manifest: &Manifest) -> Res<()> {
     write_atomic(&path, text.as_bytes()).map_err(|e| os_fail(e, &path))
 }
 
+/// The ETag a job file reply carries.
+fn reply_etag(r: &Response) -> Res<String> {
+    match r.header("ETag").filter(|t| !t.is_empty()) {
+        Some(tag) => Ok(strong(tag)),
+        None => Err(fail(
+            "the Worker returned no ETag: redeploy the factory Worker",
+            5,
+        )),
+    }
+}
+
 /// (bytes, manifest entry) for one job file in R2.
 fn fetch(home: &Path, slug: &str, job_id: &str, rel: &str) -> Res<(Vec<u8>, Value)> {
     let r = api(
@@ -215,13 +226,7 @@ fn fetch(home: &Path, slug: &str, job_id: &str, rel: &str) -> Res<(Vec<u8>, Valu
         &[200],
         &[],
     )?;
-    let Some(tag) = r.header("ETag").filter(|t| !t.is_empty()) else {
-        return Err(fail(
-            "the Worker returned no ETag: redeploy the factory Worker",
-            5,
-        ));
-    };
-    let entry = json!({"etag": strong(tag), "sha256": sha(&r.body)});
+    let entry = json!({"etag": reply_etag(&r)?, "sha256": sha(&r.body)});
     Ok((r.body, entry))
 }
 
@@ -601,6 +606,33 @@ fn secret_refusal(rel: &str, data: &[u8]) -> Option<String> {
     })
 }
 
+/// The archived ESCALATE that R2 has never seen while its decision.md is still the older verdict last
+/// synced here, as (path in the job folder, bytes).
+fn unsent_escalation(
+    folder: &Path,
+    manifest: &Manifest,
+    remote: &BTreeMap<String, String>,
+) -> Res<Option<(String, Vec<u8>)>> {
+    let (Some(entry), Some(tag)) = (manifest.get("decision.md"), remote.get("decision.md")) else {
+        return Ok(None);
+    };
+    if entry["etag"] != tag.as_str()
+        || entry.get(PRE_PULL).is_some()
+        || folder.join("decision.md").exists()
+    {
+        return Ok(None);
+    }
+    let Some(rel) = archived_escalation(folder).map_err(|e| os_fail(e, folder))? else {
+        return Ok(None);
+    };
+    if manifest.contains_key(&rel) {
+        return Ok(None);
+    }
+    let path = folder.join(&rel);
+    let data = fs::read(&path).map_err(|e| os_fail(e, &path))?;
+    Ok((entry["sha256"] != sha(&data)).then_some((rel, data)))
+}
+
 /// Pushes one job's changed files, writing what `factory push` prints to out. Returns the files
 /// it uploaded, or exit 6 with each conflict's R2 copy saved beside its file, or naming each file
 /// it refused because it looks like it holds a secret.
@@ -614,6 +646,51 @@ pub(crate) fn push_job(
     let (folder, mut manifest, remote) = sync_state(home, slug, job_id)?;
     let goal_pending = folder.join(".goal-pending");
     let decision_pending = folder.join(".decision-pending");
+    let (mut pushed, mut conflicts, mut refused, mut spec_stale) =
+        (Vec::new(), Vec::new(), Vec::new(), false);
+    // It goes up as decision.md before its round-N/ copy does, so no host can pull that copy beside
+    // the older verdict. The loop below reports one that holds a secret.
+    if let Some((rel, data)) = unsent_escalation(&folder, &manifest, &remote)?
+        .filter(|(rel, data)| secret_refusal(rel, data).is_none())
+    {
+        // An automatic pull brought the verdict this replaces, so no session here has read it.
+        if manifest["decision.md"].get("base").is_some() {
+            let (body, _) = fetch(home, slug, job_id, "decision.md")?;
+            let round = rel.split('/').next().unwrap_or_default();
+            let beside = format!("{round}/decision.md");
+            // A push that failed after this step already kept it.
+            let kept = (1..)
+                .map(|n| conflict_rel(&beside, n))
+                .take_while(|copy| folder.join(copy).exists())
+                .find(|copy| local_bytes(&folder.join(copy)).as_ref() == Some(&body));
+            let copy = match kept {
+                Some(copy) => copy,
+                None => save_conflict_copy(&folder, &beside, &body)?,
+            };
+            writeln!(out, "decision.md: kept R2's copy as {copy}").ok();
+        }
+        let r = api(
+            home,
+            "PUT",
+            &format!("/api/jobs/{slug}/{job_id}/decision.md"),
+            Some(&data),
+            &[200, 412],
+            &[("If-Match", &remote["decision.md"])],
+        )?;
+        // A 412 means another host just pushed a newer decision, and that one counts.
+        if r.status == 200 {
+            write_atomic(&decision_pending, b"").map_err(|e| os_fail(e, &decision_pending))?;
+            manifest.insert(
+                "decision.md".into(),
+                json!({"etag": reply_etag(&r)?, "sha256": sha(&data)}),
+            );
+            save_manifest(&folder, &manifest)?;
+            writeln!(out, "decision.md: uploaded the ESCALATE in {rel}").ok();
+            pushed.push("decision.md".to_string());
+        } else {
+            writeln!(out, "decision.md: remote newer, run pull").ok();
+        }
+    }
     // Skip symlinks, so a stray link can't upload a file from outside the job folder.
     let rels = walk(&folder)
         .map_err(|e| os_fail(e, &folder))?
@@ -621,8 +698,6 @@ pub(crate) fn push_job(
         .filter(|(rel, p)| {
             fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) && JOB_REL.is_full(rel)
         });
-    let (mut pushed, mut conflicts, mut refused, mut spec_stale) =
-        (Vec::new(), Vec::new(), Vec::new(), false);
     for (rel, path) in rels {
         let data = fs::read(&path).map_err(|e| os_fail(e, &path))?;
         let entry = manifest.get(&rel).filter(|e| truthy(Some(*e))).cloned();
@@ -710,15 +785,9 @@ pub(crate) fn push_job(
             }
             continue;
         }
-        let Some(tag) = r.header("ETag").filter(|t| !t.is_empty()) else {
-            return Err(fail(
-                "the Worker returned no ETag: redeploy the factory Worker",
-                5,
-            ));
-        };
         manifest.insert(
             rel.clone(),
-            json!({"etag": strong(tag), "sha256": sha(&data)}),
+            json!({"etag": reply_etag(&r)?, "sha256": sha(&data)}),
         );
         pushed.push(rel.clone());
         // Marked at once, so a later file's failure still leaves the board write due.
@@ -750,7 +819,24 @@ pub(crate) fn push_job(
             _ => {}
         }
     }
-    let path = folder.join("decision.md");
+    let mut path = folder.join("decision.md");
+    if decision_pending.exists() && !path.exists() {
+        // The marker can outlive the decision it was set for, so R2 must still hold this one.
+        let held = manifest.get("decision.md").filter(|entry| {
+            pushed.iter().any(|rel| rel == "decision.md")
+                || remote
+                    .get("decision.md")
+                    .is_some_and(|tag| entry["etag"] == tag.as_str())
+        });
+        let archived = archived_escalation(&folder).map_err(|e| os_fail(e, &folder))?;
+        if let (Some(entry), Some(rel)) = (held, archived) {
+            let copy = folder.join(rel);
+            let data = fs::read(&copy).map_err(|e| os_fail(e, &copy))?;
+            if entry["sha256"] == sha(&data) {
+                path = copy;
+            }
+        }
+    }
     if decision_pending.exists() && path.exists() && !conflicts.iter().any(|c| c == "decision.md") {
         let text = read_text(&path).map_err(|e| os_fail(e, &path))?;
         record_decision(home, slug, job_id, decision_verdict(&text), out)?;
@@ -1043,6 +1129,28 @@ fn conflict_rel(rel: &str, n: usize) -> String {
     }
 }
 
+/// Saves data as rel's first free conflict copy and returns the copy's rel. Never overwrites.
+fn save_conflict_copy(folder: &Path, rel: &str, data: &[u8]) -> Res<String> {
+    for n in 1.. {
+        let copy = conflict_rel(rel, n);
+        debug_assert!(JOB_REL.is_full(&copy), "{copy} would not sync");
+        let path = folder.join(&copy);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(data).map_err(|e| os_fail(e, &path))?;
+                return Ok(copy);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(os_fail(e, &path)),
+        }
+    }
+    unreachable!()
+}
+
 /// Copies rel's `.remote` to the first free conflict copy beside it and returns the copy's rel.
 /// The copy is a job file, so R2's version uploads with the next push, and the `.remote` can then
 /// be settled without losing it. Never overwrites.
@@ -1058,24 +1166,7 @@ fn keep_remote_in(home: &Path, slug: &str, job_id: &str, rel: &str) -> Res<Strin
         }
         read => read.map_err(|e| os_fail(e, &remote))?,
     };
-    for n in 1.. {
-        let copy = conflict_rel(rel, n);
-        debug_assert!(JOB_REL.is_full(&copy), "{copy} would not sync");
-        let path = folder.join(&copy);
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut file) => {
-                file.write_all(&data).map_err(|e| os_fail(e, &path))?;
-                return Ok(copy);
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(os_fail(e, &path)),
-        }
-    }
-    unreachable!()
+    save_conflict_copy(&folder, rel, &data)
 }
 
 /// `keep-remote <project>/<id> <file>`: prints the conflict copy it made of `<file>.remote`.
@@ -1281,6 +1372,274 @@ mod tests {
             let in_force = decision_in_force(&folder).unwrap().unwrap();
             assert_eq!(in_force, folder.join("round-1/decision.md"));
             fs::remove_dir_all(home).unwrap();
+        }
+    }
+
+    /// Replies as a `serve` list needs them, from a text made at run time.
+    fn leak(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    #[test]
+    fn archived_escalation_reaches_a_second_host() {
+        use crate::shared::http::tests::serve;
+        const JOB: &str = "042-sample-export";
+        let old = r#"[{"name":"decision.md","etag":"\"d1\""}]"#;
+        let board = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","decision":{"verdict":"APPROVE","decider":"model","at":"x"}}]}"#;
+        let (origin, seen) = serve(vec![
+            (200, old, vec![]),
+            (200, "", vec![("ETag", "\"d2\"")]),
+            (200, "", vec![("ETag", "\"r1\"")]),
+            (200, board, vec![("ETag", "\"b1\"")]),
+            (200, "{}", vec![("ETag", "\"b2\"")]),
+        ]);
+        let first = archived_home("sync-escalation-first", "\"d1\"", "APPROVE\n", json!({}));
+        let config = format!("---\napi_url: {origin}\n---\n");
+        fs::write(first.join("config.md"), config).unwrap();
+        let mut out = Vec::new();
+        push_job(&first, "alpha", JOB, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "decision.md: uploaded the ESCALATE in round-1/decision.md\npushed 2 files\nrecorded the decision.md verdict on the board: ESCALATE, decided by model\n"
+        );
+        let folder = first.join("jobs/alpha").join(JOB);
+        assert!(!folder.join("decision.md").exists());
+        assert!(!folder.join(".decision-pending").exists());
+        assert!(locally_synced(&folder));
+        let seen = seen.lock().unwrap();
+        let puts: Vec<_> = seen[1..3]
+            .iter()
+            .map(|s| (s.path.as_str(), s.header("If-Match"), s.body.as_slice()))
+            .collect();
+        let at = "/api/jobs/alpha/042-sample-export";
+        assert_eq!(
+            puts,
+            [
+                (
+                    &*format!("{at}/decision.md"),
+                    Some("\"d1\""),
+                    &b"ESCALATE\n"[..]
+                ),
+                (&*format!("{at}/round-1/decision.md"), None, b"ESCALATE\n"),
+            ]
+        );
+
+        // A second host that never synced decision.md, then one that holds the older APPROVE.
+        let list = r#"[{"name":"decision.md","etag":"\"d2\""},{"name":"round-1/decision.md","etag":"\"r1\""}]"#;
+        let root = leak(String::from_utf8(seen[1].body.clone()).unwrap());
+        let round = leak(String::from_utf8(seen[2].body.clone()).unwrap());
+        for synced in [false, true] {
+            let (origin, _) = serve(vec![
+                (200, list, vec![]),
+                (200, root, vec![("ETag", "\"d2\"")]),
+                (200, round, vec![("ETag", "\"r1\"")]),
+            ]);
+            let files: &[(&str, &[u8])] = if synced {
+                &[("decision.md", b"APPROVE\n")]
+            } else {
+                &[]
+            };
+            let second = job_home(&format!("sync-escalation-second-{synced}"), &origin, files);
+            let folder = second.join("jobs/alpha").join(JOB);
+            if synced {
+                let entry = json!({"decision.md": {"etag": "\"d1\"", "sha256": sha(b"APPROVE\n")}});
+                fs::write(folder.join(".sync.json"), entry.to_string()).unwrap();
+            }
+            pull_job(&second, "alpha", JOB).unwrap();
+            let in_force = decision_in_force(&folder).unwrap().unwrap();
+            assert!(says_escalate(&read_text(&in_force).unwrap()));
+        }
+    }
+
+    #[test]
+    fn unsent_escalation_leaves_other_decisions_alone() {
+        let home = archived_home("sync-escalation-rules", "\"d1\"", "", json!({}));
+        let folder = home.join("jobs/alpha/042-sample-export");
+        let round = folder.join("round-1/decision.md");
+        let synced = |text: &[u8]| json!({"etag": "\"d1\"", "sha256": sha(text)});
+        let sent = |manifest: Value, etag: &str| {
+            let remote = [("decision.md".to_string(), etag.to_string())].into();
+            unsent_escalation(&folder, manifest.as_object().unwrap(), &remote)
+                .unwrap()
+                .map(|(rel, _)| rel)
+        };
+        let old = synced(b"APPROVE\n");
+        let due = json!({"decision.md": old});
+        assert_eq!(sent(due.clone(), "\"d1\"").unwrap(), "round-1/decision.md");
+        assert_eq!(sent(due.clone(), "\"d2\""), None, "R2 has a newer one");
+        assert_eq!(sent(json!({}), "\"d1\""), None, "never synced here");
+        let same = json!({"decision.md": synced(b"ESCALATE\n")});
+        assert_eq!(sent(same, "\"d1\""), None, "R2 has this one");
+        let known = json!({"decision.md": old, "round-1/decision.md": synced(b"ESCALATE\n")});
+        assert_eq!(sent(known, "\"d1\""), None, "R2 saw the archived copy");
+        let mut cut = due.clone();
+        cut["decision.md"][PRE_PULL] = Value::Null;
+        assert_eq!(sent(cut, "\"d1\""), None, "a pull was cut short");
+        fs::write(folder.join("decision.md"), "APPROVE again\n").unwrap();
+        assert_eq!(sent(due.clone(), "\"d1\""), None, "a new decision is here");
+        fs::remove_file(folder.join("decision.md")).unwrap();
+        fs::write(&round, "CHANGES\n").unwrap();
+        assert_eq!(sent(due, "\"d1\""), None, "not an ESCALATE");
+    }
+
+    #[test]
+    fn unsent_escalation_waits_for_a_newer_decision_or_a_secret() {
+        use crate::shared::http::tests::serve;
+        const JOB: &str = "042-sample-export";
+        let list = r#"[{"name":"decision.md","etag":"\"d1\""}]"#;
+        let key = format!(
+            "ESCALATE\n-----BEGIN {}PRIVATE KEY-----\n{}\n",
+            "RSA ",
+            "A".repeat(64)
+        );
+        for secret in [false, true] {
+            let mut replies = vec![(200, list, vec![])];
+            if !secret {
+                replies.push((412, "", vec![]));
+                replies.push((200, "", vec![("ETag", "\"r1\"")]));
+            }
+            let (origin, seen) = serve(replies);
+            let home = archived_home(
+                &format!("sync-escalation-waits-{secret}"),
+                "\"d1\"",
+                "",
+                json!({}),
+            );
+            fs::write(
+                home.join("config.md"),
+                format!("---\napi_url: {origin}\n---\n"),
+            )
+            .unwrap();
+            let folder = home.join("jobs/alpha").join(JOB);
+            if secret {
+                fs::write(folder.join("round-1/decision.md"), &key).unwrap();
+            }
+            let mut out = Vec::new();
+            let pushed = push_job(&home, "alpha", JOB, &mut out);
+            if secret {
+                let e = pushed.unwrap_err();
+                assert_eq!(e.code, 6);
+                assert!(
+                    e.stderr.contains("refused round-1/decision.md"),
+                    "{}",
+                    e.stderr
+                );
+                assert_eq!(seen.lock().unwrap().len(), 1, "nothing was uploaded");
+            } else {
+                assert_eq!(pushed.unwrap(), ["round-1/decision.md"]);
+                assert_eq!(
+                    String::from_utf8(out).unwrap(),
+                    "decision.md: remote newer, run pull\npushed 1 files\n"
+                );
+                assert_eq!(seen.lock().unwrap().len(), 3);
+            }
+            assert!(!folder.join(".decision-pending").exists());
+            let manifest = loads(&read_text(&folder.join(".sync.json")).unwrap()).unwrap();
+            assert_eq!(manifest["decision.md"]["etag"], "\"d1\"");
+        }
+    }
+
+    #[test]
+    fn unsent_escalation_keeps_the_verdict_no_session_read() {
+        use crate::shared::http::tests::serve;
+        const JOB: &str = "042-sample-export";
+        let list = r#"[{"name":"decision.md","etag":"\"d1\""}]"#;
+        let board = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha"}]}"#;
+        let (origin, seen) = serve(vec![
+            (200, list, vec![]),
+            (200, "APPROVE\n", vec![("ETag", "\"d1\"")]),
+            (503, "", vec![]),
+            (200, list, vec![]),
+            (200, "APPROVE\n", vec![("ETag", "\"d1\"")]),
+            (200, "", vec![("ETag", "\"d2\"")]),
+            (200, "", vec![("ETag", "\"c1\"")]),
+            (200, "", vec![("ETag", "\"r1\"")]),
+            (200, board, vec![("ETag", "\"b1\"")]),
+            (200, "{}", vec![("ETag", "\"b2\"")]),
+        ]);
+        let base = json!({"base": "\"d0\""});
+        let home = archived_home("sync-escalation-base", "\"d1\"", "", base);
+        let config = format!("---\napi_url: {origin}\n---\n");
+        fs::write(home.join("config.md"), config).unwrap();
+        let folder = home.join("jobs/alpha").join(JOB);
+        // An earlier conflict copy keeps its name, and a retry adds no second copy of the verdict.
+        fs::write(folder.join("round-1/conflict-decision.md"), "older\n").unwrap();
+        let entry = |etag: &str, text: &[u8]| json!({"etag": etag, "sha256": sha(text)});
+        let mut manifest = loads(&read_text(&folder.join(".sync.json")).unwrap()).unwrap();
+        manifest["round-1/conflict-decision.md"] = entry("\"c0\"", b"older\n");
+        fs::write(folder.join(".sync.json"), manifest.to_string()).unwrap();
+        push_job(&home, "alpha", JOB, &mut Vec::new()).unwrap_err();
+        let mut out = Vec::new();
+        let pushed = push_job(&home, "alpha", JOB, &mut out).unwrap();
+        assert_eq!(
+            pushed,
+            [
+                "decision.md",
+                "round-1/conflict-2-decision.md",
+                "round-1/decision.md"
+            ]
+        );
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains("decision.md: kept R2's copy as round-1/conflict-2-decision.md\n"),
+            "{out}"
+        );
+        assert!(!folder.join("round-1/conflict-3-decision.md").exists());
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[5].header("If-Match"), Some("\"d1\""));
+        assert_eq!(seen[6].body, b"APPROVE\n");
+        assert!(locally_synced(&folder));
+        let in_force = decision_in_force(&folder).unwrap().unwrap();
+        assert!(says_escalate(&read_text(&in_force).unwrap()));
+    }
+
+    #[test]
+    fn archived_escalation_reaches_the_board_only_while_r2_has_it() {
+        use crate::shared::http::tests::serve;
+        const JOB: &str = "042-sample-export";
+        let d1 = r#"[{"name":"decision.md","etag":"\"d1\""},{"name":"round-1/decision.md","etag":"\"r1\""}]"#;
+        let d2 = r#"[{"name":"decision.md","etag":"\"d2\""},{"name":"round-1/decision.md","etag":"\"r1\""}]"#;
+        let board = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha"}]}"#;
+        // R2 still has the ESCALATE, R2 has a newer decision, R2 has an older verdict.
+        for (name, list, synced, written) in [
+            ("retry", d1, &b"ESCALATE\n"[..], true),
+            ("newer", d2, b"ESCALATE\n", false),
+            ("older", d1, b"APPROVE\n", false),
+        ] {
+            let (origin, seen) = serve(vec![
+                (200, list, vec![]),
+                (200, board, vec![("ETag", "\"b1\"")]),
+                (200, "{}", vec![("ETag", "\"b2\"")]),
+            ]);
+            let home = archived_home(
+                &format!("sync-escalation-board-{name}"),
+                "\"d1\"",
+                "",
+                json!({}),
+            );
+            let config = format!("---\napi_url: {origin}\n---\n");
+            fs::write(home.join("config.md"), config).unwrap();
+            let folder = home.join("jobs/alpha").join(JOB);
+            let manifest = json!({
+                "decision.md": {"etag": "\"d1\"", "sha256": sha(synced)},
+                "round-1/decision.md": {"etag": "\"r1\"", "sha256": sha(b"ESCALATE\n")},
+            });
+            fs::write(folder.join(".sync.json"), manifest.to_string()).unwrap();
+            fs::write(folder.join(".decision-pending"), "").unwrap();
+            let mut out = Vec::new();
+            push_job(&home, "alpha", JOB, &mut out).unwrap();
+            let line = if written {
+                "recorded the decision.md verdict on the board: ESCALATE, decided by model\n"
+            } else {
+                ""
+            };
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                format!("pushed 0 files\n{line}"),
+                "{name}"
+            );
+            assert_eq!(folder.join(".decision-pending").exists(), !written);
+            assert_eq!(seen.lock().unwrap().len(), if written { 3 } else { 1 });
         }
     }
 

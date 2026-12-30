@@ -200,6 +200,7 @@ copies. It skips `merged` and `closed` jobs; `pull <slug>/<id>` fetches one.
 `pull <slug>/<id> decision.md` downloads R2's copy, which then counts instead of the archived one.
 It exits 6 and writes nothing when the newest archived decision says ESCALATE and R2's copy is an
 earlier verdict this host already synced.
+`push` uploads an archived ESCALATE as R2's `decision.md` while R2 still has the earlier verdict this host synced, so a host that never had the ESCALATE pulls it too.
 Handoff requires a quiescent checkpoint, clean published branch and the
 owning session. It uploads artifacts before releasing the claim. Resume follows
 the installed [execution guide](../skills/factory/references/execution.md), never

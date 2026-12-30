@@ -912,7 +912,14 @@ pub(crate) mod tests {
         }
     }
 
-    fn self_signed_server(name: &str) -> SelfSigned {
+    fn free_port() -> u16 {
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    }
+
+    /// Starts on `port` and moves to a free one when another listener holds it. Returns only after the
+    /// server answered a request under its own certificate, which no other listener can do.
+    fn self_signed_server(name: &str, mut port: u16) -> SelfSigned {
         use std::process::{Command, Stdio};
         let dir = temp_dir(name);
         let (key, cert) = (dir.join("key.pem"), dir.join("cert.pem"));
@@ -937,31 +944,40 @@ pub(crate) mod tests {
             .status()
             .expect("these TLS tests need openssl on PATH");
         assert!(made.success(), "openssl req failed");
-        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
-        let child = Command::new("openssl")
-            .args(["s_server", "-www", "-accept", &port.to_string()])
-            .arg("-key")
-            .arg(&key)
-            .arg("-cert")
-            .arg(&cert)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("these TLS tests need openssl on PATH");
-        for _ in 0..100 {
-            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                break;
+        let pem = std::fs::read(&cert).unwrap();
+        let trusted = ureq::tls::Certificate::from_pem(&pem).unwrap();
+        for _ in 0..6 {
+            let origin = format!("https://127.0.0.1:{port}");
+            let child = Command::new("openssl")
+                .args(["s_server", "-www", "-accept", &port.to_string()])
+                .arg("-key")
+                .arg(&key)
+                .arg("-cert")
+                .arg(&cert)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("these TLS tests need openssl on PATH");
+            let mut server = SelfSigned {
+                origin,
+                cert: cert.clone(),
+                child,
+            };
+            TEST_HTTP_TIMEOUT.with(|t| t.set(Some(Duration::from_secs(1))));
+            let roots = RootCerts::new_with_certs(std::slice::from_ref(&trusted));
+            let agent = new_agent(roots, &server.origin);
+            TEST_HTTP_TIMEOUT.with(|t| t.set(None));
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until && server.child.try_wait().unwrap().is_none() {
+                if send(&agent, "GET", &server.origin, &[], None, MAX_BODY_BYTES).is_ok() {
+                    return server;
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            std::thread::sleep(Duration::from_millis(50));
+            port = free_port();
         }
-        SelfSigned {
-            origin: format!("https://127.0.0.1:{port}"),
-            cert,
-            child,
-        }
+        panic!("openssl s_server answered on none of 6 ports");
     }
 
     /// Runs one GET against the untrusted TLS server with the given CA env. The fallback bundle is the
@@ -973,7 +989,7 @@ pub(crate) mod tests {
         ssl_dir: &str,
         trusted_fallback: bool,
     ) -> Res<Response> {
-        let server = self_signed_server(name);
+        let server = self_signed_server(name, free_port());
         // home_for clears temp_dir(name), which holds the server's certificate, so the home gets its own.
         let home = home_for(&format!("{name}-home"), &server.origin);
         let fallback = if trusted_fallback {
@@ -1003,6 +1019,15 @@ pub(crate) mod tests {
         FALLBACK_CA_OVERRIDE.with(|o| *o.borrow_mut() = None);
         std::fs::remove_dir_all(home).unwrap();
         result
+    }
+
+    #[test]
+    fn self_signed_server_moves_off_a_taken_port() {
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let mut server = self_signed_server("http-taken-port", port);
+        assert_ne!(server.origin, format!("https://127.0.0.1:{port}"));
+        assert!(server.child.try_wait().unwrap().is_none());
     }
 
     #[test]
