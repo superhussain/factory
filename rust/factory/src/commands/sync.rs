@@ -1225,6 +1225,27 @@ mod tests {
     }
 
     #[test]
+    fn pull_refuses_to_clear_an_archived_escalation() {
+        for (name, body) in [
+            ("sync-pull-refuse-approve", "APPROVE\n"),
+            ("sync-pull-refuse-changes", "CHANGES\n"),
+        ] {
+            let home = archived_home(name, "\"d1\"", body, json!({}));
+            let folder = home.join("jobs/alpha/042-sample-export");
+            let manifest = fs::read(folder.join(".sync.json")).unwrap();
+            let only = Some("decision.md");
+            let e = pull_files(&home, "alpha", "042-sample-export", false, only).unwrap_err();
+            assert_eq!(e.code, 6);
+            assert_eq!(e.stderr, "refused decision.md: R2's copy would replace the ESCALATE in round-1/decision.md. That escalation counts until the approver writes a new decision.md. Nothing was written.\n");
+            assert!(!folder.join("decision.md").exists());
+            assert_eq!(fs::read(folder.join(".sync.json")).unwrap(), manifest);
+            let in_force = decision_in_force(&folder).unwrap().unwrap();
+            assert_eq!(in_force, folder.join("round-1/decision.md"));
+            fs::remove_dir_all(home).unwrap();
+        }
+    }
+
+    #[test]
     fn pull_names_a_file_r2_does_not_have() {
         let home = archived_home("sync-pull-not-in-r2", "\"d1\"", "APPROVE\n", json!({}));
         let pulled =
