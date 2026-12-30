@@ -472,7 +472,7 @@
         ],
         "GET /api/jobs/sample/001-test/decision.md": [200, "APPROVE\n", { "ETag": "\"d1\"" }]
       },
-      "exit": 0
+      "exit": 6
     },
     {
       "id": "sync/pull-bad-file",

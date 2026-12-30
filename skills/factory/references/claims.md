@@ -15,7 +15,7 @@
 Exit 6 also protects local project edits, missing project baselines, and unresolved
 project `.remote` copies. For jobs, it means another session has the job, R2 or
 origin moved, or a job path is unsafe to inspect (a symlink or junction, or a
-listing the runtime cannot read).
+listing the runtime cannot read), or a pull would replace an archived ESCALATE.
 Its message says which. Never retry, `take`, force, or push blind unless the user
 says to.
 
@@ -24,6 +24,7 @@ says to.
 | `hold`, `board`, `build-landed` | `<id> is held by <device> session <tag>` | Tell the user who holds the job and when it was last seen, then stop. Take over only when the user says so, with `hold <project>/<id> take`. |
 | `hold`, `board`, `build-landed` | `<id> was moved to <host>` | Stop. Do not retry or take it. |
 | `hold`, `pull`, `push`, `build-landed` | `conflict in <files>` | Settle each `.remote` as [Where things live](../SKILL.md#where-things-live) says. Else set `needs-human` with the message as note; `hold` holds it. |
+| `pull` | `refused decision.md: R2's copy would replace the ESCALATE in ...` | Leave the escalation in place. Never write or copy a `decision.md` yourself. The PR stays held for a person, and only a new approver run writes the next decision. |
 | `sync` | `conflict in <project>/<id>/<file>, ...` | Tell the user which jobs conflict. They don't block a new job. |
 | `push`, `pull`, `sync`, `hold`, `handoff`, `build-landed` | `<path> is a symlink or junction...` or `cannot inspect job paths under <folder>...` | Report the stop and do nothing to the paths: never remove links, change permissions, or `take` the job automatically. Mark the job `needs-human` with the message as the note only if this session owns the claim (`hold` may have already claimed it). Links, their targets, and local edits are left untouched. |
 | `worktree` | `<wt> is N ahead and M behind` | Set the job to `needs-human` with the message as the note, and stop. |
