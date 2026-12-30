@@ -1284,6 +1284,82 @@ mod tests {
         }
     }
 
+    /// Replies as a `serve` list needs them, from a text made at run time.
+    fn leak(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    #[test]
+    fn archived_escalation_reaches_a_second_host() {
+        use crate::shared::http::tests::serve;
+        const JOB: &str = "042-sample-export";
+        let old = r#"[{"name":"decision.md","etag":"\"d1\""}]"#;
+        let board = r#"{"updated":"","jobs":[{"id":"042-sample-export","project":"alpha","decision":{"verdict":"APPROVE","decider":"model","at":"x"}}]}"#;
+        let (origin, seen) = serve(vec![
+            (200, old, vec![]),
+            (200, "", vec![("ETag", "\"d2\"")]),
+            (200, "", vec![("ETag", "\"r1\"")]),
+            (200, board, vec![("ETag", "\"b1\"")]),
+            (200, "{}", vec![("ETag", "\"b2\"")]),
+        ]);
+        let first = archived_home("sync-escalation-first", "\"d1\"", "APPROVE\n", json!({}));
+        let config = format!("---\napi_url: {origin}\n---\n");
+        fs::write(first.join("config.md"), config).unwrap();
+        let mut out = Vec::new();
+        push_job(&first, "alpha", JOB, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "decision.md: uploaded the ESCALATE in round-1/decision.md\npushed 2 files\nrecorded the decision.md verdict on the board: ESCALATE, decided by model\n"
+        );
+        let folder = first.join("jobs/alpha").join(JOB);
+        assert!(!folder.join("decision.md").exists());
+        assert!(!folder.join(".decision-pending").exists());
+        assert!(locally_synced(&folder));
+        let seen = seen.lock().unwrap();
+        let puts: Vec<_> = seen[1..3]
+            .iter()
+            .map(|s| (s.path.as_str(), s.header("If-Match"), s.body.as_slice()))
+            .collect();
+        let at = "/api/jobs/alpha/042-sample-export";
+        assert_eq!(
+            puts,
+            [
+                (
+                    &*format!("{at}/decision.md"),
+                    Some("\"d1\""),
+                    &b"ESCALATE\n"[..]
+                ),
+                (&*format!("{at}/round-1/decision.md"), None, b"ESCALATE\n"),
+            ]
+        );
+
+        // A second host that never synced decision.md, then one that holds the older APPROVE.
+        let list = r#"[{"name":"decision.md","etag":"\"d2\""},{"name":"round-1/decision.md","etag":"\"r1\""}]"#;
+        let root = leak(String::from_utf8(seen[1].body.clone()).unwrap());
+        let round = leak(String::from_utf8(seen[2].body.clone()).unwrap());
+        for synced in [false, true] {
+            let (origin, _) = serve(vec![
+                (200, list, vec![]),
+                (200, root, vec![("ETag", "\"d2\"")]),
+                (200, round, vec![("ETag", "\"r1\"")]),
+            ]);
+            let files: &[(&str, &[u8])] = if synced {
+                &[("decision.md", b"APPROVE\n")]
+            } else {
+                &[]
+            };
+            let second = job_home(&format!("sync-escalation-second-{synced}"), &origin, files);
+            let folder = second.join("jobs/alpha").join(JOB);
+            if synced {
+                let entry = json!({"decision.md": {"etag": "\"d1\"", "sha256": sha(b"APPROVE\n")}});
+                fs::write(folder.join(".sync.json"), entry.to_string()).unwrap();
+            }
+            pull_job(&second, "alpha", JOB).unwrap();
+            let in_force = decision_in_force(&folder).unwrap().unwrap();
+            assert!(says_escalate(&read_text(&in_force).unwrap()));
+        }
+    }
+
     #[test]
     fn pull_names_a_file_r2_does_not_have() {
         let home = archived_home("sync-pull-not-in-r2", "\"d1\"", "APPROVE\n", json!({}));
