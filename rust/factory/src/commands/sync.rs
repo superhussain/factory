@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::cli::Call;
-use crate::commands::decision_archive::archived_decisions;
+use crate::commands::decision_archive::{archived_decisions, archived_escalation, says_escalate};
 use crate::commands::pipeline::decision_verdict;
 use crate::shared::board::{dump_board, load_board, read_board};
 use crate::shared::board_client::cas_job;
@@ -897,6 +897,23 @@ fn pull_files(
                 continue;
             }
             let (body, fetched) = fetch(home, slug, job_id, rel)?;
+            // R2 holds nothing newer than the last sync, so writing its copy would only clear the
+            // escalation archived here.
+            if rel == "decision.md"
+                && data.is_none()
+                && stored("etag") == fetched.get("etag")
+                && stored(PRE_PULL).is_none()
+                && !says_escalate(&String::from_utf8_lossy(&body))
+            {
+                if let Some(escalation) =
+                    archived_escalation(&folder).map_err(|e| os_fail(e, &folder))?
+                {
+                    return Err(fail(
+                        format!("refused decision.md: R2's copy would replace the ESCALATE in {escalation}. That escalation counts until the approver writes a new decision.md. Nothing was written."),
+                        6,
+                    ));
+                }
+            }
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).map_err(|e| os_fail(e, parent))?;
             }
@@ -998,9 +1015,10 @@ fn pull_files(
         line += &format!(", not in R2: {name}");
     }
     if archived && !auto {
-        line += &format!(
-            ", skipped: decision.md (the decision in round-N/ counts; factory pull {slug}/{job_id} decision.md would replace it with R2's older copy)"
-        );
+        line += &match archived_escalation(&folder).map_err(|e| os_fail(e, &folder))? {
+            Some(path) => format!(", skipped: decision.md ({path} says ESCALATE and counts until the approver writes a new decision.md)"),
+            None => format!(", skipped: decision.md (the decision in round-N/ counts; factory pull {slug}/{job_id} decision.md would replace it with R2's older copy)"),
+        };
     }
     Ok((line, conflicts, got))
 }
@@ -1203,6 +1221,18 @@ mod tests {
         let in_force = decision_in_force(&folder).unwrap().unwrap();
         assert_eq!(in_force, folder.join("round-1/decision.md"));
         assert_eq!(read_text(&in_force).unwrap(), "ESCALATE\n");
+        assert_eq!(line, "pulled 0 files, skipped: decision.md (round-1/decision.md says ESCALATE and counts until the approver writes a new decision.md)");
+        fs::remove_dir_all(home).unwrap();
+
+        let home = archived_home(
+            "sync-pull-archived-changes",
+            "\"d1\"",
+            "APPROVE\n",
+            json!({}),
+        );
+        let folder = home.join("jobs/alpha/042-sample-export");
+        fs::write(folder.join("round-1/decision.md"), "CHANGES\n").unwrap();
+        let (line, _) = pull_job(&home, "alpha", "042-sample-export").unwrap();
         assert_eq!(line, "pulled 0 files, skipped: decision.md (the decision in round-N/ counts; factory pull alpha/042-sample-export decision.md would replace it with R2's older copy)");
         fs::remove_dir_all(home).unwrap();
     }
@@ -1217,11 +1247,20 @@ mod tests {
 
     #[test]
     fn pull_restores_a_named_decision() {
-        let home = archived_home("sync-pull-named", "\"d1\"", "APPROVE\n", json!({}));
-        assert_eq!(
-            pulled_decision(&home, Some("decision.md")),
-            ("pulled 1 files".to_string(), "APPROVE\n".to_string())
-        );
+        for (name, archived, etag, body) in [
+            ("changes", "CHANGES\n", "\"d1\"", "APPROVE\n"),
+            ("newer", "ESCALATE\n", "\"d2\"", "APPROVE again\n"),
+            ("escalate", "ESCALATE\n", "\"d1\"", "ESCALATE earlier\n"),
+        ] {
+            let home = archived_home(&format!("sync-pull-named-{name}"), etag, body, json!({}));
+            let round = home.join("jobs/alpha/042-sample-export/round-1");
+            fs::write(round.join("decision.md"), archived).unwrap();
+            assert_eq!(
+                pulled_decision(&home, Some("decision.md")),
+                ("pulled 1 files".to_string(), body.to_string()),
+                "{name}"
+            );
+        }
     }
 
     #[test]
