@@ -1,5 +1,6 @@
 //! wait-guard: a PreToolUse hook that refuses a foreground Bash call waiting on this session's own watch.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read};
 use std::path::Path;
@@ -45,8 +46,8 @@ static TARGET: Pattern = Pattern::new(r"[A-Za-z0-9][\w.-]*/[\w.-]+", Flags::ASCI
 pub fn wait_guard(_call: &Call) -> Res<()> {
     let mut input = Vec::new();
     if io::stdin().take(1 << 20).read_to_end(&mut input).is_ok() {
-        let args_of = |pid: &str| proc::run(&["ps", "-p", pid, "-o", "args="]);
-        if let Some(reason) = refusal(&input, SystemTime::now(), &args_of) {
+        let processes = || proc::run(&["ps", "-A", "-ww", "-o", "pid=", "-o", "args="]);
+        if let Some(reason) = refusal(&input, SystemTime::now(), &processes) {
             let out = json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}});
             println!("{out}");
         }
@@ -54,8 +55,8 @@ pub fn wait_guard(_call: &Call) -> Res<()> {
     Ok(())
 }
 
-/// Why the call is refused, or None to let it run. args_of gives a process's command line, or "".
-fn refusal(input: &[u8], now: SystemTime, args_of: &dyn Fn(&str) -> String) -> Option<String> {
+/// Why the call is refused, or None to let it run. processes gives a "pid args" line per process, or "".
+fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Option<String> {
     let event: Value = serde_json::from_slice(input).ok()?;
     if event["tool_name"] != "Bash"
         || event["tool_input"]["run_in_background"] == true
@@ -70,11 +71,17 @@ fn refusal(input: &[u8], now: SystemTime, args_of: &dyn Fn(&str) -> String) -> O
     if !waits(&audit_run_text(command).ok()?) {
         return None;
     }
-    let live = live_watches(session);
-    let named = |text: &str| live.iter().find(|w| names(text, &w.target));
-    let watch = named(command).or_else(|| {
-        let pid = PID.search(command)?;
-        named(&args_of(pid.get(1)?.as_str()))
+    let named = |live: Vec<Live>, text: &str| live.into_iter().find(|w| names(text, &w.target));
+    let watch = named(live_watches(session, command), command).or_else(|| {
+        // A shortened name or a process id: the watch's own command line holds the full target.
+        let listing = processes();
+        let pid = PID.search(command).and_then(|c| c.get(1));
+        let args = pid.and_then(|pid| {
+            let mut lines = listing.lines();
+            lines.find(|l| l.split_whitespace().next() == Some(pid.as_str()))
+        });
+        let text = format!("{command}\n{}", args.unwrap_or_default());
+        named(live_watches(session, &listing), &text)
     })?;
     let minutes = now
         .duration_since(watch.started)
@@ -105,14 +112,19 @@ struct Live {
     started: SystemTime,
 }
 
-/// Every job this session holds a watch lock for, sorted by target.
-fn live_watches(session: &str) -> Vec<Live> {
+/// Every job whose watch text names in full and this session holds a lock for, sorted by target. It
+/// never lists the temp root, which can hold too many folders to read within the hook's timeout.
+fn live_watches(session: &str, text: &str) -> Vec<Live> {
     let mut locks = Vec::new();
-    let folders = temp_root().ok().and_then(|root| fs::read_dir(root).ok());
-    for folder in folders.into_iter().flatten().flatten() {
-        let named = folder.file_name().to_string_lossy().starts_with("factory-");
-        let folder = folder.path();
-        if !named || is_link(&folder).unwrap_or(true) {
+    let Ok(root) = temp_root() else {
+        return Vec::new();
+    };
+    let folders: BTreeSet<String> = targets(text)
+        .map(|t| format!("factory-{}", t.replace('/', "-")))
+        .collect();
+    for folder in folders {
+        let folder = root.join(folder);
+        if is_link(&folder).unwrap_or(true) {
             continue;
         }
         let files = fs::read_dir(&folder).into_iter().flatten().flatten();
@@ -167,13 +179,16 @@ fn live_lock(folder: &Path, path: &Path, session: &str) -> Option<(String, Strin
     trusted.then(|| (target.to_string(), artifact.to_string(), started))
 }
 
-/// Whether text names target's watch.
-fn names(text: &str, target: &str) -> bool {
+/// The target of every watch text names.
+fn targets(text: &str) -> impl Iterator<Item = &str> {
     NAMED
         .find_iter(text)
         .filter_map(|m| m.as_str().split_whitespace().last())
-        .any(|name| target.starts_with(name))
-        || ANY_WATCH.search(text).is_some()
+}
+
+/// Whether text names target's watch.
+fn names(text: &str, target: &str) -> bool {
+    targets(text).any(|name| target.starts_with(name)) || ANY_WATCH.search(text).is_some()
 }
 
 #[cfg(test)]
@@ -186,6 +201,8 @@ mod tests {
 
     const TARGET_042: &str = "sample/042-sample-export";
     const EXAMPLE: &str = r#"timeout 50 tail --pid=$(pgrep -f "factory watch sample/042-sample-export build.md") -f /dev/null"#;
+    const WATCH_PS: &str =
+        "   77 sleep 60\n 4242 /opt/factory watch sample/042-sample-export build.md\n";
     const STARTED: SystemTime = SystemTime::UNIX_EPOCH;
 
     fn root(name: &str) -> PathBuf {
@@ -213,9 +230,9 @@ mod tests {
         json!({"session_id": "s-demo-1", "tool_name": "Bash", "tool_input": {"command": command}})
     }
 
-    fn ask(event: &Value, args: &str) -> Option<String> {
+    fn ask(event: &Value, listing: &str) -> Option<String> {
         let now = STARTED + Duration::from_secs(12 * 60 + 5);
-        refusal(event.to_string().as_bytes(), now, &|_| args.to_string())
+        refusal(event.to_string().as_bytes(), now, &|| listing.to_string())
     }
 
     fn reason(files: &str, age: &str) -> Option<String> {
@@ -234,7 +251,7 @@ mod tests {
             r#"pidwait -f "factory watch sample/042""#,
         ] {
             assert_eq!(
-                ask(&event(command), ""),
+                ask(&event(command), WATCH_PS),
                 reason("build.md", "12 min ago"),
                 "{command}"
             );
@@ -246,19 +263,30 @@ mod tests {
         let root = root("wait-guard-pid");
         let _lock = hold(&root, "build.md");
         assert_eq!(
-            ask(
-                &event("tail --pid=4242 -f /dev/null"),
-                "/opt/factory watch sample/042-sample-export build.md\n"
-            ),
+            ask(&event("tail --pid=4242 -f /dev/null"), WATCH_PS),
             reason("build.md", "12 min ago")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_guard_refuses_without_listing_the_temp_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = root("wait-guard-listing");
+        let _lock = hold(&root, "build.md");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o300)).unwrap();
+        for command in [EXAMPLE, "pidwait -f 'factory watch'"] {
+            let got = ask(&event(command), WATCH_PS);
+            assert_eq!(got, reason("build.md", "12 min ago"), "{command}");
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
     fn wait_guard_refuses_with_job_file_and_age() {
         let root = root("wait-guard-reason");
         let input = event(EXAMPLE).to_string();
-        let at = |now| refusal(input.as_bytes(), now, &|_| String::new());
+        let at = |now| refusal(input.as_bytes(), now, &|| String::new());
         let pr = hold(&root, "pr");
         assert_eq!(at(STARTED), reason("PR", "less than a minute ago"));
         drop(pr);
@@ -295,15 +323,16 @@ mod tests {
         background["tool_input"]["run_in_background"] = json!(true);
         let mut subagent = event(EXAMPLE);
         subagent["agent_id"] = json!("a-demo-1");
+        let listing = format!("{WATCH_PS} 4243 sleep 60\n");
         for event in [
             background,
             subagent,
             changed("/tool_name", json!("Read")),
             changed("/session_id", json!("s-demo-2")),
             event(&EXAMPLE.replace("042-sample-export", "043-other")),
-            event("tail --pid=4242 -f /dev/null"),
+            event("tail --pid=4243 -f /dev/null"),
         ] {
-            assert_eq!(ask(&event, "sleep 60\n"), None, "{event}");
+            assert_eq!(ask(&event, &listing), None, "{event}");
         }
     }
 
@@ -318,8 +347,7 @@ mod tests {
             r#"git commit -m "tail --pid the factory watch sample/042-sample-export""#,
             "cat > note.md <<'EOF'\ntail --pid the factory watch sample/042-sample-export\nEOF",
         ] {
-            let args = "factory watch sample/042-sample-export build.md";
-            assert_eq!(ask(&event(command), args), None, "{command}");
+            assert_eq!(ask(&event(command), WATCH_PS), None, "{command}");
         }
     }
 
@@ -331,7 +359,7 @@ mod tests {
         let lock = hold(&root, "build.md");
         assert!(ask(&example, "").is_some());
         assert_eq!(
-            refusal(b"nope", STARTED, &|_| String::new()),
+            refusal(b"nope", STARTED, &|| String::new()),
             None,
             "invalid JSON"
         );
@@ -364,7 +392,7 @@ mod tests {
         ] {
             let _lock = hold_text(&root, "build.md", text);
             assert_eq!(
-                ask(&event("pidwait -f 'factory watch'"), ""),
+                ask(&event("pidwait -f 'factory watch'"), WATCH_PS),
                 None,
                 "{text}"
             );
