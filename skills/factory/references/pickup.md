@@ -522,8 +522,9 @@ Core needs neither. Any program that accepts these values works.
   Background calls run, and so does any call when the guard fails or times out.
   Without `ps`, as on Windows, it only recognizes a wait that names the full
   `<slug>/<job-id>`. It never reads quoted text or a heredoc body as commands, so a
-  wait inside `bash -c "..."` runs too. A session resumed in a new process gets the
-  hook back when it loads the skill again.
+  wait inside `bash -c "..."` runs too. The exception is a heredoc whose unquoted
+  closing word starts with a digit or a mark other than `_` or `!`. A session resumed
+  in a new process gets the hook back when it loads the skill again.
 - Known skills are the folders holding `SKILL.md` under `~/.agents/skills` and
   `~/.claude/skills`, plus the base's `skillOverrides` keys.
 - Token rule: each local project's effective stage notes split on every character
