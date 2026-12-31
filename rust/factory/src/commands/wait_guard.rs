@@ -40,7 +40,7 @@ static PID: Pattern = Pattern::new(
     Flags::NONE,
 );
 static HEREDOC: Pattern = Pattern::new(
-    r#"<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w.-]*))"#,
+    r#"<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?(!|[A-Za-z_][\w.-]*))"#,
     Flags::NONE,
 );
 static TARGET: Pattern = Pattern::new(r"[A-Za-z0-9][\w.-]*/[\w.-]+", Flags::ASCII);
@@ -116,7 +116,8 @@ fn run_text(command: &str) -> String {
         match c {
             '\\' => {
                 len += rest[1..].chars().next().map_or(0, char::len_utf8);
-                if !quoted {
+                // The shell joins a line that ends in a backslash to the next one.
+                if !quoted && !rest.starts_with("\\\n") {
                     out.push_str(&rest[..len]);
                 }
             }
@@ -349,6 +350,7 @@ mod tests {
             "git commit -m \"docs: a\n\nb\"\npidwait -f 'factory watch sample/042'",
             "cat > note.md <<'EOF'\ndon't\nEOF\npidwait -f 'factory watch sample/042'",
             "# don't loop\npidwait -f 'factory watch sample/042'",
+            "P=$(pgrep -f 'factory watch sample/042-sample-export'); tail -f /dev/null \\\n--pid=$P",
         ] {
             assert_eq!(
                 ask(&event(command), WATCH_PS),
@@ -470,6 +472,7 @@ mod tests {
             "python3 -c \"print(1)\" && git commit -F - <<'EOF'\nBODY\nEOF",
             "git commit -F - <<EOF\n$(date)\nBODY\nEOF",
             "sudo tee note.md <<-\\EOF\n EOF\nBODY\n\tEOF",
+            "cat > note.md <<!\nBODY\n!",
             "ls # or; tail --pid the factory watch sample/042-sample-export",
         ] {
             let command = command.replace("BODY", BODY);
