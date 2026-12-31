@@ -431,7 +431,7 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
   `git branch -D`, `git worktree remove --force` or `rm -rf` on a job's worktree,
   branch or folder, and never retry cleanup with force. To reset a job's
   `node_modules` or `.context/<name>` folder, run
-  `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
+  `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700. `"$RUNTIME" scratch "$SLUG/<id>"` prints a new empty folder inside it, so a fresh copy needs no delete.
 - To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It first saves a dirty worktree as a patch and resets it. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
 - Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as [Run cards](references/integrations.md#run-cards) says and continue other work. [Integrations](references/integrations.md#auto-mode-denials) lists known denials.
 - Never put secrets, tokens, or user data in screenshots, logs, or job files.
