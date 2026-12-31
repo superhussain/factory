@@ -1,7 +1,7 @@
 //! A review round's diff as private files that each fit one tool result.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::commands::pipeline::{base_read, base_read_bytes};
 use crate::shared::fs::{is_link, mkdir_private, write_atomic};
@@ -13,7 +13,8 @@ pub const DIFF_PART_MAX: usize = 24_000;
 const NOTE_MAX: usize = 500;
 
 struct RoundDiff {
-    folder: String,
+    /// The full merge base and HEAD, as commits.txt holds them.
+    commits: String,
     head: String,
     parts: Vec<String>,
 }
@@ -30,7 +31,8 @@ fn round_diff(wt: &Path, base: &str) -> Option<RoundDiff> {
     let mb = read(&["merge-base", &format!("refs/remotes/origin/{base}"), "HEAD"])?;
     let mb = strip(&mb);
     let head = read(&["rev-parse", "HEAD"])?;
-    let head = strip(&head).get(..12)?;
+    let full_head = strip(&head);
+    let head = full_head.get(..12)?;
     let diff = base_read_bytes(
         wt,
         &[
@@ -47,7 +49,7 @@ fn round_diff(wt: &Path, base: &str) -> Option<RoundDiff> {
         return None;
     }
     Some(RoundDiff {
-        folder: format!("diff-{}-{head}", mb.get(..12)?),
+        commits: format!("{mb} {full_head}\n"),
         head: head.to_string(),
         parts: split_diff(&diff),
     })
@@ -132,20 +134,21 @@ fn part_name(n: usize, count: usize) -> String {
     format!("part-{n:02}-of-{count:02}.diff")
 }
 
-/// Write the round's diff parts under the job's prompts folder. A diff that cannot be read, or an
-/// empty one, writes nothing.
+/// Write the round's diff parts under the job's prompts folder, and the commits they come from last.
+/// A diff that cannot be read, or an empty one, writes nothing.
 pub fn write_diff_parts(
     home: &Path,
     slug: &str,
     job_id: &str,
     wt: &Path,
     base: &str,
+    round: usize,
 ) -> Result<(), String> {
     let Some(diff) = round_diff(wt, base).filter(|d| !d.parts.is_empty()) else {
         return Ok(());
     };
     let mut folder = home.to_path_buf();
-    for name in ["prompts", slug, job_id, &diff.folder] {
+    for name in ["prompts", slug, job_id, &format!("round-{round}-parts")] {
         folder.push(name);
         let failed = |e| format!("{}: {e}", folder.display());
         if is_link(&folder).map_err(failed)? {
@@ -153,11 +156,41 @@ pub fn write_diff_parts(
         }
         mkdir_private(&folder).map_err(failed)?;
     }
-    for (i, part) in diff.parts.iter().enumerate() {
-        let path = folder.join(part_name(i + 1, diff.parts.len()));
-        write_atomic(&path, part.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let count = diff.parts.len();
+    let names: Vec<String> = (1..=count).map(|n| part_name(n, count)).collect();
+    let failed = |path: &Path, e| format!("{}: {e}", path.display());
+    for entry in fs::read_dir(&folder).map_err(|e| failed(&folder, e))? {
+        let entry = entry.map_err(|e| failed(&folder, e))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("part-") && name.ends_with(".diff") && !names.contains(&name) {
+            fs::remove_file(entry.path()).map_err(|e| failed(&entry.path(), e))?;
+        }
+    }
+    let commits = ("commits.txt".to_string(), diff.commits);
+    for (name, text) in names.into_iter().zip(diff.parts).chain([commits]) {
+        let path = folder.join(name);
+        write_atomic(&path, text.as_bytes()).map_err(|e| failed(&path, e))?;
     }
     Ok(())
+}
+
+/// The round-<n>-parts folders, highest round first.
+fn round_folders(prompts: &Path) -> Vec<PathBuf> {
+    let mut rounds: Vec<(usize, PathBuf)> = fs::read_dir(prompts)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let n = name
+                .to_str()?
+                .strip_prefix("round-")?
+                .strip_suffix("-parts")?;
+            Some((n.parse().ok()?, e.path()))
+        })
+        .collect();
+    rounds.sort();
+    rounds.into_iter().rev().map(|(_, path)| path).collect()
 }
 
 /// The prompt lines that list the spec, the build notes and the round's diff parts with their
@@ -178,13 +211,9 @@ pub fn reading_lines(home: &Path, slug: &str, job_id: &str, wt: &Path, base: &st
         }
     }
     let prompts = home.join("prompts").join(slug).join(job_id);
-    let written = fs::read_dir(&prompts).is_ok_and(|entries| {
-        entries
-            .flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("diff-"))
-    });
-    let parts = written
-        .then(|| part_lines(&prompts, wt, base))
+    let folders = round_folders(&prompts);
+    let parts = (!folders.is_empty())
+        .then(|| part_lines(&folders, wt, base))
         .flatten()
         .unwrap_or_default();
     let listed = !parts.is_empty();
@@ -204,9 +233,11 @@ pub fn reading_lines(home: &Path, slug: &str, job_id: &str, wt: &Path, base: &st
 }
 
 /// The heading and one line per diff part, or None unless every part on disk is current.
-fn part_lines(prompts: &Path, wt: &Path, base: &str) -> Option<Vec<String>> {
+fn part_lines(folders: &[PathBuf], wt: &Path, base: &str) -> Option<Vec<String>> {
     let diff = round_diff(wt, base).filter(|d| !d.parts.is_empty())?;
-    let folder = prompts.join(&diff.folder);
+    let folder = folders.iter().find(|folder| {
+        fs::read(folder.join("commits.txt")).is_ok_and(|text| text == diff.commits.as_bytes())
+    })?;
     let count = diff.parts.len();
     let files = if count == 1 {
         "1 file:".to_string()
