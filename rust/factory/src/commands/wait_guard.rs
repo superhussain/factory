@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
-use crate::commands::audit::audit_run_text;
+use crate::commands::audit::audit_guard_text;
 use crate::commands::wait::{artifact_name, watch_lock};
 use crate::shared::exit::Res;
 use crate::shared::fs::{is_link, temp_root};
@@ -68,7 +68,7 @@ fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Opt
         .as_str()
         .filter(|s| SESSION.is_full(s))?;
     let command = event["tool_input"]["command"].as_str()?;
-    if !waits(&audit_run_text(command).ok()?) {
+    if !waits(&audit_guard_text(command).ok()?) {
         return None;
     }
     let named = |live: Vec<Live>, text: &str| live.into_iter().find(|w| names(text, &w.target));
@@ -97,12 +97,10 @@ fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Opt
     ))
 }
 
-/// Whether text, already stripped of quoted data, waits on a process.
+/// Whether text, already stripped of quoted data, waits on a process. LOOP is slow on long text, so it runs last.
 fn waits(text: &str) -> bool {
-    WAIT.search(text).is_some()
-        || LOOP
-            .find_iter(text)
-            .any(|m| SLEEP.search(m.as_str()).is_some() && PROBE.search(m.as_str()).is_some())
+    let polls = |text: &str| SLEEP.search(text).is_some() && PROBE.search(text).is_some();
+    WAIT.search(text).is_some() || (polls(text) && LOOP.find_iter(text).any(|m| polls(m.as_str())))
 }
 
 /// One job's live watches in this session.
@@ -249,6 +247,7 @@ mod tests {
             r#"while pgrep -f "factory watch sample/042-sample-export"; do sleep 5; done"#,
             r#"P=$(pgrep -f "factory watch sample/042-sample-export"); until ! kill -0 $P; do sleep 2; done"#,
             r#"pidwait -f "factory watch sample/042""#,
+            r#"tail --pid="$(pgrep -f 'factory watch sample/042-sample-export')" -f /dev/null"#,
         ] {
             assert_eq!(
                 ask(&event(command), WATCH_PS),
@@ -346,6 +345,11 @@ mod tests {
             "tail -n 3 out.txt",
             r#"git commit -m "tail --pid the factory watch sample/042-sample-export""#,
             "cat > note.md <<'EOF'\ntail --pid the factory watch sample/042-sample-export\nEOF",
+            "git commit -m \"docs: waits\n\ntail --pid the factory watch sample/042-sample-export\"",
+            "git commit -F - <<'EOF'\ntail --pid the factory watch sample/042-sample-export\nEOF",
+            "gh pr create --body-file - <<'EOF'\ntail --pid the factory watch sample/042-sample-export\nEOF",
+            "gh pr comment 1 --body \"Waits:\nwhile pgrep -f 'factory watch sample/042-sample-export'; do sleep 5; done\"",
+            "gh pr comment 1 --body \"Waits:\ntail --pid the \\`factory watch sample/042-sample-export\\`\"",
         ] {
             assert_eq!(ask(&event(command), WATCH_PS), None, "{command}");
         }
