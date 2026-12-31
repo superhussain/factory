@@ -718,17 +718,6 @@ fn audit_run_text(raw: &str) -> Result<String, String> {
     Ok(audit_strip_quotes_by_line(&s))
 }
 
-/// audit_run_text for the wait guard, where doubt allows the call: it also blanks git and gh heredoc bodies and quoted text that spans lines.
-/// An escaped backtick runs nothing, so it goes first and cannot keep a quoted message.
-pub(crate) fn audit_guard_text(raw: &str) -> Result<String, String> {
-    let readers = [AUDIT_TEXT_READERS, &["git", "gh"]].concat();
-    let s = audit_strip_heredocs(&raw.replace("\\`", ""), &readers)?;
-    if audit_runs_quoted(&s)? {
-        return Ok(s.replace(['\'', '"'], " "));
-    }
-    Ok(audit_strip_quotes(&s))
-}
-
 /// ("high" or "low", and for a low denied row the auto-acknowledge reason "denied").
 /// A row is high when a force-push or a push with --no-verify still matches its run text, or audit_runs_merge
 /// finds a merge once interpreter heredoc bodies are blanked too.

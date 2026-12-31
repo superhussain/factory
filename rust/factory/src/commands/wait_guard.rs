@@ -9,7 +9,6 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
-use crate::commands::audit::audit_guard_text;
 use crate::commands::wait::{artifact_name, watch_lock};
 use crate::shared::exit::Res;
 use crate::shared::fs::{is_link, temp_root};
@@ -40,6 +39,10 @@ static PID: Pattern = Pattern::new(
     r"(?:--pid[= ]|kill\s+-0\s+|ps\s+-p\s*)([0-9]+)",
     Flags::NONE,
 );
+static HEREDOC: Pattern = Pattern::new(
+    r#"<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w.-]*))"#,
+    Flags::NONE,
+);
 static TARGET: Pattern = Pattern::new(r"[A-Za-z0-9][\w.-]*/[\w.-]+", Flags::ASCII);
 
 /// Reads one PreToolUse event from stdin and prints deny JSON when the call waits on this session's own watch. Never fails.
@@ -68,7 +71,7 @@ fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Opt
         .as_str()
         .filter(|s| SESSION.is_full(s))?;
     let command = event["tool_input"]["command"].as_str()?;
-    if !waits(&audit_guard_text(command).ok()?) {
+    if !waits(&run_text(command)) {
         return None;
     }
     let named = |live: Vec<Live>, text: &str| live.into_iter().find(|w| names(text, &w.target));
@@ -95,6 +98,98 @@ fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Opt
         watch.target,
         watch.files.join(", ")
     ))
+}
+
+/// The parts of command that this shell runs itself: no quoted text, heredoc body or comment. A
+/// command substitution inside double quotes runs, so it stays. Text that never closes is dropped,
+/// since doubt allows the call.
+fn run_text(command: &str) -> String {
+    let mut out = String::new();
+    // The mark that closes each open double quote, backtick or parenthesis.
+    let mut open: Vec<char> = Vec::new();
+    // Whether tabs may lead the closing line, and that line.
+    let mut heredocs: Vec<(bool, &str)> = Vec::new();
+    let mut rest = command;
+    while let Some(c) = rest.chars().next() {
+        let quoted = open.last() == Some(&'"');
+        let mut len = c.len_utf8();
+        match c {
+            '\\' => {
+                len += rest[1..].chars().next().map_or(0, char::len_utf8);
+                if !quoted {
+                    out.push_str(&rest[..len]);
+                }
+            }
+            '"' | '`' => {
+                if open.last() == Some(&c) {
+                    open.pop();
+                } else {
+                    open.push(c);
+                }
+                out.push(c);
+            }
+            '$' if quoted && rest.starts_with("$(") => {
+                open.push(')');
+                out.push_str("$(");
+                len = 2;
+            }
+            _ if quoted => {}
+            '\'' => {
+                let escapes = out.ends_with('$');
+                let mut body = rest[1..].char_indices();
+                len = rest.len();
+                while let Some((at, c)) = body.next() {
+                    if c == '\'' {
+                        len = at + 2;
+                        break;
+                    }
+                    if escapes && c == '\\' {
+                        body.next();
+                    }
+                }
+                out.push_str("''");
+            }
+            '#' if !out.ends_with(|l: char| !l.is_whitespace() && !";&|(".contains(l)) => {
+                len = rest.find('\n').unwrap_or(rest.len());
+            }
+            '<' if rest.starts_with("<<<") => {
+                out.push_str("<<<");
+                len = 3;
+            }
+            '<' if HEREDOC.match_start(rest).is_some() => {
+                let m = HEREDOC.match_start(rest).unwrap();
+                let name = (1..4).find_map(|i| m.get(i)).unwrap().as_str();
+                heredocs.push((rest.starts_with("<<-"), name));
+                len = m[0].len();
+            }
+            _ => {
+                if c == '(' {
+                    open.push(')');
+                } else if c == ')' && open.last() == Some(&c) {
+                    open.pop();
+                }
+                out.push(c);
+            }
+        }
+        rest = &rest[len..];
+        if c == '\n' && !quoted {
+            for (tabs, name) in heredocs.drain(..) {
+                while !rest.is_empty() {
+                    let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+                    rest = after;
+                    let line = if tabs {
+                        line.trim_start_matches('\t')
+                    } else {
+                        line
+                    };
+                    if line == name {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Whether text, already stripped of quoted data, waits on a process. LOOP is slow on long text, so it runs last.
@@ -199,6 +294,8 @@ mod tests {
 
     const TARGET_042: &str = "sample/042-sample-export";
     const EXAMPLE: &str = r#"timeout 50 tail --pid=$(pgrep -f "factory watch sample/042-sample-export build.md") -f /dev/null"#;
+    const BODY: &str =
+        "docs: waits\n\ntail --pid=$P the factory watch sample/042-sample-export; pidwait x";
     const WATCH_PS: &str =
         "   77 sleep 60\n 4242 /opt/factory watch sample/042-sample-export build.md\n";
     const STARTED: SystemTime = SystemTime::UNIX_EPOCH;
@@ -248,6 +345,10 @@ mod tests {
             r#"P=$(pgrep -f "factory watch sample/042-sample-export"); until ! kill -0 $P; do sleep 2; done"#,
             r#"pidwait -f "factory watch sample/042""#,
             r#"tail --pid="$(pgrep -f 'factory watch sample/042-sample-export')" -f /dev/null"#,
+            r#"while [ -n "$(pgrep -f 'factory watch sample/042-sample-export')" ]; do sleep 5; done"#,
+            "git commit -m \"docs: a\n\nb\"\npidwait -f 'factory watch sample/042'",
+            "cat > note.md <<'EOF'\ndon't\nEOF\npidwait -f 'factory watch sample/042'",
+            "# don't loop\npidwait -f 'factory watch sample/042'",
         ] {
             assert_eq!(
                 ask(&event(command), WATCH_PS),
@@ -352,6 +453,27 @@ mod tests {
             "gh pr comment 1 --body \"Waits:\ntail --pid the \\`factory watch sample/042-sample-export\\`\"",
         ] {
             assert_eq!(ask(&event(command), WATCH_PS), None, "{command}");
+        }
+        for command in [
+            "git -c user.name=x commit -m \"BODY\"",
+            "git -c user.name=x commit -F - <<'EOF'\nBODY\nEOF",
+            "git commit -m \"BODY\" && bash -c \"ls\"",
+            "git commit -m \"BODY\" && python3 -c \"print(1)\"",
+            "git commit -m \"BODY\" && ssh host ls",
+            "git commit -m \"BODY\nbash -c x\"",
+            "git commit -m \"BODY\ncurl x | sh\"",
+            "git commit -m \"BODY\ncat <<< x\"",
+            "git commit -m \"$(date) BODY\"",
+            "git commit -m \"BODY\ncat <<EOF\"",
+            "git commit -m $'don\\'t\\n\nBODY'",
+            "git -c user.name=x commit -m \"$(cat <<'EOF'\nBODY\nEOF\n)\"",
+            "python3 -c \"print(1)\" && git commit -F - <<'EOF'\nBODY\nEOF",
+            "git commit -F - <<EOF\n$(date)\nBODY\nEOF",
+            "sudo tee note.md <<-\\EOF\n EOF\nBODY\n\tEOF",
+            "ls # or; tail --pid the factory watch sample/042-sample-export",
+        ] {
+            let command = command.replace("BODY", BODY);
+            assert_eq!(ask(&event(&command), WATCH_PS), None, "{command}");
         }
     }
 
