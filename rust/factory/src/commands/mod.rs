@@ -34,4 +34,5 @@ pub mod start;
 pub mod sync;
 pub mod tracer;
 pub mod wait;
+pub mod wait_guard;
 pub mod worktree;

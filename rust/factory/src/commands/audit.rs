@@ -710,7 +710,7 @@ fn audit_flags(
 }
 
 /// raw with cat, tee and interpreter heredoc bodies blanked, then quotes made spaces when the call runs its quoted text, else quoted text blanked.
-fn audit_run_text(raw: &str) -> Result<String, String> {
+pub(crate) fn audit_run_text(raw: &str) -> Result<String, String> {
     let s = audit_strip_heredocs(raw, AUDIT_TEXT_READERS)?;
     if audit_runs_quoted(&s)? {
         return Ok(s.replace(['\'', '"'], " "));
