@@ -41,6 +41,33 @@
       }
     },
     {
+      "id": "ops/scratch-new",
+      "argv": ["--home", "{home}", "scratch", "sample/001-test"],
+      "home": "ops-clean",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      }
+    },
+    {
+      "id": "ops/scratch-file",
+      "argv": ["--home", "{home}", "scratch", "sample/009-file"],
+      "home": "ops-clean",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      }
+    },
+    {
+      "id": "ops/scratch-bad-target",
+      "argv": ["--home", "{home}", "scratch", "sample/../x"],
+      "home": "ops-clean",
+      "stubs": {},
+      "env": {
+        "TMPDIR": "home/tmp"
+      }
+    },
+    {
       "id": "ops/clean-scratch-absent",
       "argv": ["--home", "{home}", "clean", "sample/001-test", "scratch", "absent"],
       "home": "ops-clean",
