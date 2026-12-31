@@ -119,3 +119,57 @@ fn beside_a_watch_exits_11() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn wait_guard_beside_a_watch() {
+    use std::io::Write;
+    use std::os::unix::fs::DirBuilderExt;
+    use std::process::{Command, Stdio};
+    let root = std::env::temp_dir().join(format!("factory-wait-guard-{}", std::process::id()));
+    let temp = root.join("factory-sample-042-sample-export");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&temp)
+        .unwrap();
+    // The hash is for the session id s-demo-1.
+    let mut lock = fs::File::create(temp.join("watch-build.md-6462fd70202e.lock")).unwrap();
+    lock.write_all(b"sample/042-sample-export build.md\n")
+        .unwrap();
+    lock.lock_shared().unwrap();
+    let guard = |command: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .arg("wait-guard")
+            .env("TMPDIR", &root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = serde_json::json!({"session_id": "s-demo-1", "tool_name": "Bash", "tool_input": {"command": command}});
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(event.to_string().as_bytes()).unwrap();
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let example = r#"timeout 50 tail --pid=$(pgrep -f "factory watch sample/042-sample-export build.md") -f /dev/null"#;
+    let mut watch = Command::new("sh")
+        .args(["-c", "read _"])
+        .arg("factory watch sample/042-sample-export build.md")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let denied = "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"factory: this session's watch on sample/042-sample-export build.md, started less than a minute ago, is still running. Do not wait on it or check its progress again. Do other ready work, or end your turn. The watch's completion notification wakes this session.\"}}\n";
+    // The last two name the watch only through its command line in the process list.
+    let by_pid = format!("tail --pid={} -f /dev/null", watch.id());
+    for command in [example, "pidwait -f 'factory watch sample/042'", &by_pid] {
+        assert_eq!(guard(command), denied, "{command}");
+    }
+    drop(lock);
+    assert_eq!(guard(example), "");
+    watch.kill().unwrap();
+    watch.wait().unwrap();
+    fs::remove_dir_all(&root).unwrap();
+}

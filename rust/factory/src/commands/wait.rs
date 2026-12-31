@@ -159,7 +159,7 @@ fn stopped(row: Option<&Value>) -> bool {
 }
 
 /// The file a wait or watch argument names, or None.
-fn artifact_name(arg: &str) -> Option<&str> {
+pub(crate) fn artifact_name(arg: &str) -> Option<&str> {
     match arg {
         "spec" => Some("spec.md"),
         "build" => Some("build.md"),
@@ -276,7 +276,7 @@ fn wake_session(var: impl Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// The file session's running watch locks for artifact, in the job's temp folder.
-fn watch_lock(temp: &Path, session: &str, artifact: &str) -> PathBuf {
+pub(crate) fn watch_lock(temp: &Path, session: &str, artifact: &str) -> PathBuf {
     temp.join(format!(
         "watch-{}-{}.lock",
         artifact.replace('/', "-"),
@@ -284,17 +284,27 @@ fn watch_lock(temp: &Path, session: &str, artifact: &str) -> PathBuf {
     ))
 }
 
-/// Hold a shared lock per artifact until the files drop, skipping any that cannot be locked.
-fn lock_files(temp: &Path, session: &str, artifacts: &[&str]) -> Vec<File> {
+/// The names watch's locks cover: its job files, and "pr" with --pr.
+fn covered(args: &[String]) -> Vec<&str> {
+    let files = args.iter().filter_map(|a| artifact_name(a));
+    files
+        .chain(args.iter().any(|a| a == "--pr").then_some("pr"))
+        .collect()
+}
+
+/// Hold a shared lock per artifact until the files drop, skipping any that cannot be locked. Each file
+/// names its target and artifact for `wait-guard`.
+fn lock_files(temp: &Path, session: &str, target: &str, artifacts: &[&str]) -> Vec<File> {
     artifacts
         .iter()
         .filter_map(|a| {
-            let file = File::options()
+            let mut file = File::options()
                 .create(true)
                 .truncate(false)
                 .write(true)
                 .open(watch_lock(temp, session, a))
                 .ok()?;
+            let _ = file.write_all(format!("{target} {a}\n").as_bytes());
             file.lock_shared().ok()?;
             Some(file)
         })
@@ -309,7 +319,10 @@ fn cover_files(slug: &str, job_id: &str, artifacts: &[&str]) -> Vec<File> {
     let Some(session) = wake_session(|k| std::env::var(k).ok()) else {
         return Vec::new();
     };
-    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| lock_files(&temp, &session, artifacts))
+    let target = format!("{slug}/{job_id}");
+    make_job_temp(slug, job_id).map_or(Vec::new(), |temp| {
+        lock_files(&temp, &session, &target, artifacts)
+    })
 }
 
 /// True when a live process holds session's watch lock of every artifact.
@@ -1094,11 +1107,7 @@ fn watch_run(
 
 pub fn watch_cmd(call: &Call) -> Res<()> {
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
-    let files: Vec<&str> = call.args[1..]
-        .iter()
-        .filter_map(|a| artifact_name(a))
-        .collect();
-    let _watching = cover_files(&slug, &job_id, &files);
+    let _watching = cover_files(&slug, &job_id, &covered(&call.args[1..]));
     let session = session_set(std::env::var_os("FACTORY_SESSION"));
     let origin = Instant::now();
     let now = || origin.elapsed().as_secs_f64();
@@ -1596,7 +1605,14 @@ mod tests {
         let (own, other) = ("s-demo-1", "s-demo-2");
         let files = ["build.md", "round-1/review-code.md"];
         assert!(!watched(&temp, own, &files));
-        let first = lock_files(&temp, own, &files);
+        let target = "sample/042-sample-export";
+        let first = lock_files(&temp, own, target, &files);
+        for file in files {
+            assert_eq!(
+                fs::read_to_string(watch_lock(&temp, own, file)).unwrap(),
+                format!("{target} {file}\n")
+            );
+        }
         assert!(watched(&temp, own, &files));
         assert!(!watched(&temp, other, &files));
         assert!(!watched(
@@ -1604,7 +1620,7 @@ mod tests {
             own,
             &["build.md", "round-1/review-code.md", "spec.md"]
         ));
-        let second = lock_files(&temp, own, &["build.md"]);
+        let second = lock_files(&temp, own, target, &["build.md"]);
         drop(first);
         assert!(watched(&temp, own, &["build.md"]));
         drop(second);
@@ -1615,6 +1631,20 @@ mod tests {
         }
         assert!(!watched(&temp, own, &["build.md"]));
         fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn wait_covered_names() {
+        for (args, want) in [
+            (&["build"][..], &["build.md"][..]),
+            (&["--pr"], &["pr"]),
+            (&["--pr", "spec.md", "--timeout", "60"], &["spec.md", "pr"]),
+            (&["--agent", "a-demo-1"], &[]),
+        ] {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert_eq!(covered(&args), want);
+        }
+        assert_eq!(artifact_name("pr"), None);
     }
 
     #[test]

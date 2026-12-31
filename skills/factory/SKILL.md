@@ -2,27 +2,26 @@
 name: factory
 description: Use for /factory commands, factory dashboard tasks, and continuing or handing a factory job between Claude, OpenCode, and other coding agents. Captures ideas before project registration, then runs spec, build, four reviews, approval, PR and merge. Registers projects with init; handoff and resume preserve an existing job.
 compatibility: Requires git and gh, plus a Rust toolchain (rustup) to build the binary; network access to the configured factory HTTPS API and project Git/gh remotes.
+hooks: {PreToolUse: [{matcher: Bash, hooks: [{type: command, command: '"$CLAUDE_PLUGIN_ROOT/runtime/factory" wait-guard || true', timeout: 10}]}]}
 ---
 
 # Software factory
 
 This session is the orchestrator. It runs the loop below, spawns every agent, and
 writes the board. The only other writer is the dashboard, which adds, assigns, and
-discards ideas through the same compare-and-swap. Agents do the work. The orchestrator moves
-files, branches, and board state.
+discards ideas through the same compare-and-swap.
 
 The board, backlog, and project files live in R2 behind the configured factory Worker,
 which also serves the dashboard. Job folders and worktrees stay on this device under `<factory-home>/`, and R2 carries the job files
 and origin the `factory/<id>` branch to other devices. The project repo gets only
-that branch and its worktree. The skill is project agnostic.
+that branch and its worktree.
 
 Read the project file once per command and follow its Orchestrator and PRs sections. After a compaction, reread SKILL.md before acting.
 
 ## Network access
 
 The device runtime sends board, project and job data only to the configured api_url,
-with Access credentials from the device .env in request headers. No endpoint is
-selected by default. Git and gh contact each project's configured remotes.
+with Access credentials from the device .env in request headers. Git and gh contact each project's configured remotes.
 
 ## Agent runtimes
 
