@@ -518,8 +518,11 @@ Core needs neither. Any program that accepts these values works.
 - Every Claude Code session that loads the factory skill also gets a `PreToolUse`
   hook from the `SKILL.md` frontmatter. It runs `<runtime> wait-guard` and refuses a
   foreground Bash call that waits on this session's own running `watch` or
-  `round-wait` process. The refusal names the job, the file and the watch's age. A
-  session resumed in a new process gets the hook back when it loads the skill again.
+  `round-wait` process. The refusal names the job, the file and the watch's age.
+  Background calls run, and so does any call when the guard fails or times out.
+  Without `ps`, as on Windows, it only recognizes a wait that names the full
+  `<slug>/<job-id>`. A session resumed in a new process gets the hook back when it
+  loads the skill again.
 - Known skills are the folders holding `SKILL.md` under `~/.agents/skills` and
   `~/.claude/skills`, plus the base's `skillOverrides` keys.
 - Token rule: each local project's effective stage notes split on every character
