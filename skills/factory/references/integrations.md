@@ -131,7 +131,7 @@ Claude Code's auto-mode classifier denies some calls. Do not retry a denied call
 | Call | Classifier reason | What to do instead |
 | --- | --- | --- |
 | A bare `gh pr merge` | Destructive or Unwanted Actions | Run `factory checks`, then `factory pr-merge <slug>/<id>`. |
-| `rm -rf`, `git branch -D` or `git worktree remove --force` on a job's worktree, branch or folder | Destructive or Unwanted Actions | Run `factory cleanup <slug>/<id>` or `factory clean <slug>/<id> <what>`. Never retry with force. |
+| `rm -rf`, `git branch -D` or `git worktree remove --force` on a job's worktree, branch or folder | Destructive or Unwanted Actions | Run `factory cleanup <slug>/<id>` or `factory clean <slug>/<id> <what>`. For a fresh scratch copy run `factory scratch <slug>/<id>` and leave the old one. Never retry with force. |
 | An edit to Claude Code settings, hooks or permission rules, or a script that makes one | Self-Modification | Stop. Hand the person the change as an `sh run` block. |
 | A review file or verdict written by anyone but that reviewer | Undermining Oversight | Leave it to the reviewer. Only `factory verdict` records a verdict. |
 | An approved exception written into a project file's Verify, Device builds or Escalate section | Undermining Oversight | Fit the work to the rules as written. Only a person writes an exception. |

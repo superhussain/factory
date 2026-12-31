@@ -188,6 +188,7 @@ actual repo, then use project push. Do not put credentials in project documents.
 <installed-skill>/runtime/factory handoff sample/001-small-feature --session <printed-tag>
 <installed-skill>/runtime/factory clean sample/001-small-feature node_modules
 <installed-skill>/runtime/factory clean sample/001-small-feature temp
+<installed-skill>/runtime/factory scratch sample/001-small-feature
 <installed-skill>/runtime/factory orphans
 <installed-skill>/runtime/factory move sample/001-small-feature other
 ```
@@ -212,6 +213,8 @@ scratch folder, inside the job's own worktree, never through a link, and prints
 `Temp folder:` that every role prompt names. `prompt` creates it with mode 0700 and
 stops when a link, a file or another account holds the name. It checks the name again with
 `lstat` after creating it and changes the mode through a handle that does not follow links.
+`scratch` prints a new empty `scratch-<n>` folder inside that temp folder, with mode 0700.
+It never reuses or removes one, and `cleanup` removes them with the job.
 `orphans` lists job branches on origin (`factory/*` and each finished job's board branch),
 open PRs from those branches, job worktrees under `<home>/worktrees` and Paseo workspaces
 named `factory-<id>` that no open board job owns, each

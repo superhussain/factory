@@ -92,6 +92,12 @@ for its completion notification before you read its output. Never start a comman
 with `sleep`, and never `sleep` then `tail` a log. The harness denies a foreground
 `sleep`.
 
+**Scratch folders.** Build a prototype or a scratch copy in a folder from
+`<Runtime> scratch <slug>/<id>`. It prints a new empty folder under the prompt's
+`Temp folder:` each time. Run it again for a fresh copy and leave the old one, because
+cleanup removes them with the job. Never delete a folder with `rm -r` or `rm -rf`: the
+host denies it, and the denial drops the rest of the command.
+
 When the feature text references an earlier job (a rework or follow-up), read that
 job's `spec.md` and PR first and say what this job changes about it.
 

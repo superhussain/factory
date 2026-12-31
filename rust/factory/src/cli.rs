@@ -75,6 +75,7 @@ pub const COMMANDS: &[(&str, Handler, usize, usize)] = &[
     ("host", setup::host_cmd, 3, 3),
     ("cleanup", worktree::cleanup, 1, 1),
     ("clean", ops::clean_cmd, 2, 3),
+    ("scratch", ops::scratch_cmd, 1, 1),
     ("deny-notes", intake::deny_notes_cmd, 1, 2),
     ("lesson", pipeline::lesson_cmd, 3, 5),
     ("tracer", tracer::tracer_cmd, 1, 2),
@@ -296,6 +297,13 @@ mod tests {
         assert!(handler_for("start", 0).is_none());
         assert!(handler_for("start", 1).is_some());
         assert!(handler_for("start", 2).is_none());
+    }
+
+    #[test]
+    fn scratch_takes_one_job_id() {
+        assert!(handler_for("scratch", 0).is_none());
+        assert!(handler_for("scratch", 1).is_some());
+        assert!(handler_for("scratch", 2).is_none());
     }
 
     #[test]

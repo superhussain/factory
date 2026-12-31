@@ -15,7 +15,9 @@ use crate::shared::board::{branch_owner, branch_patterns, dump_board, load_board
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PASEO_ID, TERMINAL};
 use crate::shared::exit::{exit, fail, Res, CONFLICT};
-use crate::shared::fs::{is_link, normpath, resolve, temp_root};
+use crate::shared::fs::{
+    create_dir_private, io_fail, is_link, make_job_temp, normpath, resolve, temp_root,
+};
 use crate::shared::home::{device_name, factory_home, holder};
 use crate::shared::http::{self, cas};
 use crate::shared::needs_host::{needs_host, HostWatch};
@@ -340,6 +342,27 @@ pub fn clean_cmd(call: &Call) -> Res<()> {
         clean_worktree(&wt, what, rest.first().map(String::as_str))?
     };
     print_lists(removed, left)
+}
+
+/// Make the lowest free scratch-<n> folder under temp. An existing name is skipped, never reused.
+fn new_scratch(temp: &Path) -> Res<PathBuf> {
+    let mut n = 1;
+    loop {
+        let path = temp.join(format!("scratch-{n}"));
+        match create_dir_private(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(io_fail(e, &path)),
+        }
+    }
+}
+
+/// Print a new empty folder under the job's temp folder.
+pub fn scratch_cmd(call: &Call) -> Res<()> {
+    let (_, slug, job_id) = r2_target(&call.args[0], true)?;
+    let path = new_scratch(&make_job_temp(&slug, &job_id)?)?;
+    println!("{}", path.display());
+    Ok(())
 }
 
 /// (exit code as text, stdout) of gh <args>: ("1", "") when it cannot start, ("timeout", "") past 60 seconds.
@@ -1741,6 +1764,35 @@ mod tests {
         archive_log(&home).unwrap();
         assert_eq!(fs::metadata(&log).unwrap().len(), 10);
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scratch_hands_out_the_next_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = temp_dir("scratch-skips-taken");
+        let first = new_scratch(&temp).unwrap();
+        assert_eq!(first, temp.join("scratch-1"));
+        fs::write(first.join("kept.txt"), "kept\n").unwrap();
+        fs::write(temp.join("scratch-2"), "").unwrap();
+        std::os::unix::fs::symlink(temp.join("absent"), temp.join("scratch-3")).unwrap();
+        let next = new_scratch(&temp).unwrap();
+        assert_eq!(next, temp.join("scratch-4"));
+        assert_eq!(
+            fs::read_to_string(first.join("kept.txt")).unwrap(),
+            "kept\n"
+        );
+        for folder in [&first, &next] {
+            let mode = fs::metadata(folder).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        fs::remove_dir_all(temp).unwrap();
+
+        let temp = temp_dir("scratch-counts-up");
+        for name in ["scratch-1", "scratch-2"] {
+            assert_eq!(new_scratch(&temp).unwrap(), temp.join(name));
+        }
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]

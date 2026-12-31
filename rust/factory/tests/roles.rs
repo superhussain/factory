@@ -1066,3 +1066,12 @@ fn screenshot_check_text() {
         "The built-in `screenshots` check can fail even when the project has no `.factory/checks.json`.",
     );
 }
+
+#[test]
+fn scratch_folders_need_no_delete() {
+    let builder = flat("agents/factory-builder.md");
+    for text in [&builder, &flat("agents/factory-spec-writer.md")] {
+        has(text, "`<Runtime> scratch <slug>/<id>`");
+    }
+    lacks(&builder, "mkdir -m 700");
+}
