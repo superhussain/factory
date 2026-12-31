@@ -3023,7 +3023,7 @@ fn review_plan(home: &Path, slug: &str, job_id: &str, round_text: &str, o: &mut 
         write_file(&plan_file, &(dumps(&plan, DEFAULT) + "\n"))?;
         write_file(&floor_file, &(floor_record(&floor) + "\n"))?;
         if branch.is_some() {
-            if let Err(why) = write_diff_parts(home, slug, job_id, &wt, &job_base) {
+            if let Err(why) = write_diff_parts(home, slug, job_id, &wt, &job_base, n) {
                 eprintln!("review-plan wrote no diff parts for {job_id}: {why}");
             }
         }
@@ -7039,9 +7039,18 @@ mod tests {
             }
 
             fn part_folder(&self) -> PathBuf {
-                let base = self.git(&["rev-parse", "origin/main"]);
-                self.prompts()
-                    .join(format!("diff-{}-{}", &base[..12], &self.head()[..12]))
+                self.prompts().join("round-1-parts")
+            }
+
+            /// The part files in folder, in order.
+            fn parts(&self, folder: &Path) -> Vec<PathBuf> {
+                let mut parts: Vec<PathBuf> = fs::read_dir(folder)
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "diff"))
+                    .collect();
+                parts.sort();
+                parts
             }
 
             fn part_lines(&self) -> Vec<String> {
@@ -7060,7 +7069,7 @@ mod tests {
             f.long_diff();
             f.skipped("1");
             let folder = f.part_folder();
-            let count = fs::read_dir(&folder).unwrap().count();
+            let count = f.parts(&folder).len();
             assert!(count > 1);
             let head = &f.head()[..12];
             let mut want = vec![format!(
@@ -7090,11 +7099,7 @@ mod tests {
             f.long_diff();
             f.skipped("1");
             assert!(!f.part_lines().is_empty());
-            let mut parts: Vec<PathBuf> = fs::read_dir(f.part_folder())
-                .unwrap()
-                .map(|e| e.unwrap().path())
-                .collect();
-            parts.sort();
+            let parts = f.parts(&f.part_folder());
             let last = parts.last().unwrap();
             let text = fs::read_to_string(last).unwrap();
             fs::write(last, text.replace("sample", "simple")).unwrap();
@@ -7106,6 +7111,72 @@ mod tests {
             fs::write(last, &text).unwrap();
             f.commit(&["docs/b.md"]);
             assert!(f.part_lines().is_empty());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_list_only_this_round() {
+            let f = Fix::new("plan-round-diff-parts");
+            f.long_diff();
+            f.skipped("1");
+            let first = || -> Vec<(PathBuf, Vec<u8>)> {
+                f.parts(&f.part_folder())
+                    .into_iter()
+                    .map(|p| (p.clone(), fs::read(p).unwrap()))
+                    .collect()
+            };
+            let written = first();
+            for name in ["security", "code"] {
+                fs::write(f.review("1", name), "VERDICT: PASS\n").unwrap();
+            }
+            f.commit(&["docs/b.md"]);
+            f.skipped("2");
+            let lines = f.part_lines();
+            let second = f.prompts().join("round-2-parts");
+            let listed: Vec<&String> = lines.iter().filter(|l| l.starts_with("- ")).collect();
+            assert_eq!(listed.len(), f.parts(&second).len());
+            for line in listed {
+                assert!(line.starts_with(&format!("- {}/part-", second.display())));
+            }
+            assert!(written.len() > 1);
+            assert_eq!(first(), written);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_rerun_leaves_no_stale_part() {
+            let f = Fix::new("plan-rerun-diff-parts");
+            f.long_diff();
+            f.skipped("1");
+            let folder = f.part_folder();
+            assert!(f.parts(&folder).len() > 1);
+            fs::write(f.wt.join("docs/long.md"), "a sample line\n").unwrap();
+            f.git(&["commit", "-q", "-a", "-m", "shrink"]);
+            write_diff_parts(&f.home, "sample", JOB, &f.wt, "main", 1).unwrap();
+            assert_eq!(f.parts(&folder), [folder.join("part-01-of-01.diff")]);
+            assert_eq!(
+                fs::read_to_string(folder.join("commits.txt")).unwrap(),
+                format!("{} {}\n", f.git(&["rev-parse", "origin/main"]), f.head())
+            );
+            assert_eq!(f.part_lines().len(), 3);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn diff_parts_follow_the_commits() {
+            let f = Fix::new("plan-commits-diff-parts");
+            f.long_diff();
+            f.skipped("1");
+            let lines = f.part_lines();
+            let newer = f.prompts().join("round-2-parts");
+            fs::create_dir(&newer).unwrap();
+            fs::write(
+                newer.join("commits.txt"),
+                format!("{} {}\n", "a".repeat(40), "b".repeat(40)),
+            )
+            .unwrap();
+            assert!(lines[1].starts_with(&format!("- {}/part-", f.part_folder().display())));
+            assert_eq!(f.part_lines(), lines);
         }
 
         #[cfg(unix)]

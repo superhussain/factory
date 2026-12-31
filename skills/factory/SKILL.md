@@ -424,15 +424,14 @@ only with a session tag. In pickup sessions, `poll-nudge` adds a reminder on a r
 - On cleanup, run `"$RUNTIME" cleanup "$SLUG/<id>"`. It clears the job's board `port`
   once the worktree is gone. It stops processes running out of `$WT`, runs `git worktree remove` without `--force`,
   deletes the job's board branch only once it is merged, as [integrations](references/integrations.md) says, and
-  prints `{"removed": [...], "left": [...]}`.
-  Exit 1 means something was left: a dirty worktree, an unstoppable process,
-  an unmerged branch, or a git call that failed or ran past 20 s. That is not a stop.
+  prints `removed` and `left` as JSON.
+  Exit 1 means a leftover: a dirty worktree, an unstoppable process,
+  an unmerged branch, or a git call that failed or ran past 20 s.
   Put `cleanup left: <first left item>` in the job's `note` and continue. Never run
   `git branch -D`, `git worktree remove --force` or `rm -rf` on a job's worktree,
-  branch or folder, and never retry cleanup with force. To reset a job's
-  `node_modules` or `.context/<name>` folder, run
-  `"$RUNTIME" clean "$SLUG/<id>" node_modules` or `... scratch <name>`, and its temp folder with `... temp`. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700.
-- To clean up every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It first saves a dirty worktree as a patch and resets it. It prints `{"removed": [...], "saved": [...], "left": [...], "skipped": [...]}` and exits 1 when something was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
+  branch or folder, and never retry cleanup with force. To reset a
+  folder, run `"$RUNTIME" clean "$SLUG/<id>"` with `node_modules`, `scratch <name>` for `.context/<name>`, or `temp` for its temp folder. `prompt` creates that `factory-<slug>-<id>` folder with mode 0700. `"$RUNTIME" scratch "$SLUG/<id>"` prints a new empty folder inside it, so a fresh copy needs no delete.
+- For every merged or closed job this host still holds, run `"$RUNTIME" cleanup --all`. It first saves a dirty worktree as a patch and resets it. It prints `removed`, `saved`, `left` and `skipped` as JSON and exits 1 if anything was left. Restore a saved patch with `git apply <patch>` in a worktree at the commit its `saved` entry names. Use it instead of `git worktree remove` or `git branch` on factory paths.
 - Guard hooks, permission rules and Claude Code settings belong to the person. Never edit them to get past a block. Hand the change over as [Run cards](references/integrations.md#run-cards) says and continue other work. [Integrations](references/integrations.md#auto-mode-denials) lists known denials.
 - Never put secrets, tokens, or user data in screenshots, logs, or job files.
 - If an agent fails or writes a malformed file, re-run it once, then set the job

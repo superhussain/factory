@@ -92,8 +92,8 @@ feature.
    `"$RUNTIME" review-plan "$SLUG/<id>" <N>` and run
    `"$RUNTIME" verdict "$SLUG/<id>" <N> <r> SKIPPED` for each reviewer `<r>` in its
    `skipped` list.
-   review-plan also writes the round's diff to `part-NN-of-NN.diff` files in the job's
-   prompts folder, and `prompt` lists them for the reviewers and the approver.
+   review-plan also writes the round's diff to `round-<N>-parts/part-NN-of-NN.diff` in
+   the job's prompts folder, and `prompt` lists them for the reviewers and the approver.
    The spec and build prompts carry a "Reading list:" instead, with read commands that
    each print at most 24,000 bytes.
    Then for each reviewer `<r>` in its `run` list whose round N-1 review starts

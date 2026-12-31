@@ -191,6 +191,9 @@ usage:
                                             its .context/<name> scratch folder, or the job's temp folder
                                             under the system temp root, never through a link; print
                                             what was removed and left as JSON
+  factory scratch <project-slug>/<job-id>
+                                            make a new empty scratch-<n> folder in the job's temp folder
+                                            and print its path; cleanup removes it with the job
   factory archive-workspace <project-slug>/<job-id> [--check]
                                             archive this session's Paseo worktree workspace and agent once
                                             the job is merged, closed or parked; board runs it when this
