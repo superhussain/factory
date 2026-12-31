@@ -63,6 +63,14 @@ fn exact_bundle_and_relative_installed_references() {
 }
 
 #[test]
+fn skill_md_installs_the_wait_guard() {
+    let skill = fs::read_to_string(Path::new(SKILL).join("SKILL.md")).unwrap();
+    let head = skill.split("\n---\n").next().unwrap();
+    let hooks = r#"hooks: {PreToolUse: [{matcher: Bash, hooks: [{type: command, command: '"$CLAUDE_PLUGIN_ROOT/runtime/factory" wait-guard || true', timeout: 10}]}]}"#;
+    assert!(head.lines().any(|line| line == hooks));
+}
+
+#[test]
 fn skill_md_is_small_and_indexes_every_command() {
     let root = Path::new(SKILL);
     let skill = fs::read_to_string(root.join("SKILL.md")).unwrap();
