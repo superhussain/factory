@@ -74,6 +74,8 @@ fn refusal(input: &[u8], now: SystemTime, processes: &dyn Fn() -> String) -> Opt
     if !waits(&run_text(command)) {
         return None;
     }
+    // A name can sit in quotes or run over a line that ends in a backslash.
+    let command = &command.replace("\\\n", "");
     let named = |live: Vec<Live>, text: &str| live.into_iter().find(|w| names(text, &w.target));
     let watch = named(live_watches(session, command), command).or_else(|| {
         // A shortened name or a process id: the watch's own command line holds the full target.
@@ -351,6 +353,7 @@ mod tests {
             "cat > note.md <<'EOF'\ndon't\nEOF\npidwait -f 'factory watch sample/042'",
             "# don't loop\npidwait -f 'factory watch sample/042'",
             "P=$(pgrep -f 'factory watch sample/042-sample-export'); tail -f /dev/null \\\n--pid=$P",
+            "tail --pid=$(pgrep -f \"factory watch \\\nsample/042-sample-export\") -f /dev/null",
         ] {
             assert_eq!(
                 ask(&event(command), WATCH_PS),
