@@ -1689,6 +1689,32 @@ pub(crate) fn save_patch(
     Ok(Some(format!("{} applies to {head}", file.display())))
 }
 
+/// `save_patch`, then reset the worktree and remove its untracked files, or only its untracked
+/// .context/ when nothing needed saving. Returns the saved entry and why the worktree is not clean.
+pub(crate) fn save_and_reset(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> (Option<String>, Option<String>) {
+    let wt_text = wt.to_string_lossy();
+    let run = |args: &[&str]| first_error(&wt_text, args, Some(git_timeout()));
+    match save_patch(home, slug, job_id, wt) {
+        Ok(None) => {
+            let error = run(&["clean", "-fdq", "--", ".context"]);
+            (None, error.map(|e| format!("scratch not removed: {e}")))
+        }
+        Ok(Some(entry)) => {
+            let error = run(&["reset", "-q", "--hard", "HEAD"]).or_else(|| run(&["clean", "-fdq"]));
+            (
+                Some(entry),
+                error.map(|e| format!("patch saved but not reset: {e}")),
+            )
+        }
+        Err(e) => (None, Some(format!("changes not saved: {e}"))),
+    }
+}
+
 /// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or board branch this host still holds, with one skipped entry per project with no checkout. A job whose board branch is a base branch or an unsafe name keeps everything and is listed in left.
 fn cleanup_all_jobs(
     home: &Path,
@@ -1742,29 +1768,9 @@ fn cleanup_all_jobs(
         let alive = if wt.exists() { stop_pids(&wt) } else { None };
         let mut not_reset = None;
         if alive.as_ref().is_some_and(Vec::is_empty) {
-            match save_patch(home, &project, &job_id, &wt) {
-                Ok(None) => {
-                    let wt_text = wt.to_string_lossy();
-                    not_reset = first_error(
-                        &wt_text,
-                        &["clean", "-fdq", "--", ".context"],
-                        Some(git_timeout()),
-                    )
-                    .map(|reason| format!("scratch not removed: {reason}"));
-                }
-                Ok(Some(entry)) => {
-                    saved.push(entry);
-                    let wt_text = wt.to_string_lossy();
-                    not_reset = first_error(
-                        &wt_text,
-                        &["reset", "-q", "--hard", "HEAD"],
-                        Some(git_timeout()),
-                    )
-                    .or_else(|| first_error(&wt_text, &["clean", "-fdq"], Some(git_timeout())))
-                    .map(|reason| format!("patch saved but not reset: {reason}"));
-                }
-                Err(reason) => not_reset = Some(format!("changes not saved: {reason}")),
-            }
+            let (entry, error) = save_and_reset(home, &project, &job_id, &wt);
+            saved.extend(entry);
+            not_reset = error;
         }
         let (mut job_removed, mut job_left) = match not_reset {
             Some(error) => (

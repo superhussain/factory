@@ -302,16 +302,21 @@ pub fn paseo_run(args: &[&str]) -> (i32, String) {
 
 /// `paseo_run` with the paseo binary at bin.
 pub fn paseo_run_with(bin: &str, args: &[&str]) -> (i32, String) {
+    match paseo_out(bin, args, Duration::from_secs(20)) {
+        Ok(o) => (o.code, o.stdout),
+        Err(_) => (1, String::new()),
+    }
+}
+
+/// `paseo_capture` of one paseo command, under PASEO_HOME when set.
+pub fn paseo_out(bin: &str, args: &[&str], timeout: Duration) -> io::Result<Out> {
     let home = std::env::var("PASEO_HOME").unwrap_or_default();
     let mut argv = vec![bin];
     if !home.is_empty() {
         argv.extend(["--home", home.as_str()]);
     }
     argv.extend(args);
-    match paseo_capture(&argv, Duration::from_secs(20)) {
-        Ok(o) => (o.code, o.stdout),
-        Err(_) => (1, String::new()),
-    }
+    paseo_capture(&argv, timeout)
 }
 
 pub(crate) fn executable(p: &Path) -> bool {
