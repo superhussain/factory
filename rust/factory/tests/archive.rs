@@ -1081,9 +1081,13 @@ const SWEEP_NOW: &str = "1795521600";
 
 /// `archive-workspace --all` outside a Paseo session.
 fn archive_all(f: &Fixture) -> std::process::Output {
+    archive_all_at(f, SWEEP_NOW)
+}
+
+fn archive_all_at(f: &Fixture, now: &str) -> std::process::Output {
     factory(f, "")
         .args(["archive-workspace", "--all"])
-        .env("FACTORY_PARITY_NOW", SWEEP_NOW)
+        .env("FACTORY_PARITY_NOW", now)
         .output()
         .unwrap()
 }
@@ -1608,4 +1612,53 @@ fn archive_all_keeps_no_scratch_copy_when_the_patch_fails() {
     let backups = f.home.join("backups/sample/042-dark-mode");
     assert_eq!(fs::read_dir(backups).unwrap().count(), 0);
     fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// Pickup sweeps every 30 minutes, so a folder git cannot clear must not gain a backup each time.
+#[test]
+fn archive_all_keeps_one_backup_of_leftovers_it_cannot_clear() {
+    use std::os::unix::fs::PermissionsExt;
+    for (name, folder, kind, error) in [
+        (
+            "scratch",
+            ".context/locked",
+            "-context",
+            "scratch not removed: ",
+        ),
+        ("patch", "locked", ".patch", "patch saved but not reset: "),
+    ] {
+        let f = setup(&format!("all-repeat-{name}"));
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        paseo_agents(&f, json!([quiet_agent(json!({}))]));
+        git(&f.wt, &f.global, &["reset", "-q", "--hard"]);
+        git(&f.wt, &f.global, &["clean", "-fdq"]);
+        let locked = f.wt.join(folder);
+        fs::create_dir_all(&locked).unwrap();
+        fs::write(locked.join("a.txt"), "one\n").unwrap();
+        std::os::unix::fs::symlink("a.txt", locked.join("link")).unwrap();
+        let mode = |bits| fs::set_permissions(&locked, fs::Permissions::from_mode(bits)).unwrap();
+        mode(0o555);
+        let root = fs::write(locked.join("probe"), "").is_ok();
+        let backups = f.home.join("backups/sample/042-dark-mode");
+        let sweep = |now: &str, named: &str, count: usize| {
+            let out = archive_all_at(&f, now);
+            let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let reason = got["kept"][0]["reason"].as_str().unwrap();
+            assert!(reason.starts_with(error), "{reason}");
+            let path = backups.join(format!("{named}{kind}"));
+            assert!(reason.contains(path.to_str().unwrap()), "{reason}");
+            assert!(path.exists());
+            assert_eq!(fs::read_dir(&backups).unwrap().count(), count, "{reason}");
+        };
+        if !root {
+            sweep("1795521600", "20261124T120000Z", 1);
+            sweep("1795523400", "20261124T120000Z", 1);
+            fs::write(locked.join("a.txt"), "two\n").unwrap();
+            sweep("1795525200", "20261124T130000Z", 2);
+            sweep("1795527000", "20261124T130000Z", 2);
+        }
+        mode(0o755);
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
 }

@@ -1626,6 +1626,63 @@ fn backup_stamp() -> String {
     format_stamp(unix_now()).replace(['-', ':'], "")
 }
 
+/// The backup to name for new, a fresh <stamp>.patch or <stamp>-context/. When the newest earlier
+/// one of its kind beside it holds the same, new is deleted and that one is returned.
+pub(crate) fn drop_repeat(new: PathBuf) -> PathBuf {
+    let name = new.file_name().unwrap_or_default().to_string_lossy();
+    let kind = name.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, 'T' | 'Z'));
+    let earlier = new.parent().and_then(|folder| {
+        fs::read_dir(folder)
+            .ok()?
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(kind) && n.len() == name.len() && n.as_str() < &*name)
+            .max()
+            .map(|n| folder.join(n))
+    });
+    match earlier {
+        Some(earlier) if same_content(&earlier, &new).unwrap_or(false) => {
+            let _ = if new.is_dir() {
+                fs::remove_dir_all(&new)
+            } else {
+                fs::remove_file(&new)
+            };
+            earlier
+        }
+        _ => new,
+    }
+}
+
+/// Whether a and b hold the same paths, link targets and bytes.
+fn same_content(a: &Path, b: &Path) -> io::Result<bool> {
+    let (kind_a, kind_b) = (fs::symlink_metadata(a)?, fs::symlink_metadata(b)?);
+    if kind_a.file_type() != kind_b.file_type() {
+        return Ok(false);
+    }
+    if kind_a.is_symlink() {
+        return Ok(fs::read_link(a)? == fs::read_link(b)?);
+    }
+    if kind_a.is_file() {
+        return Ok(kind_a.len() == kind_b.len() && fs::read(a)? == fs::read(b)?);
+    }
+    let names = |dir: &Path| -> io::Result<Vec<_>> {
+        let mut names = fs::read_dir(dir)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    };
+    let inside = names(a)?;
+    if inside != names(b)? {
+        return Ok(false);
+    }
+    for name in inside {
+        if !same_content(&a.join(&name), &b.join(&name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether git finds its worktree at cwd itself. A folder that lost its .git belongs to the
 /// repository above it.
 pub(crate) fn is_worktree_root(cwd: &Path) -> bool {

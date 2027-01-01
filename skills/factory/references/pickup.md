@@ -378,9 +378,11 @@ Each run, in order:
 - Sweeps this host's `factory-<id>` Paseo workspaces at most once every 30 minutes, as
   `factory archive-workspace --all` does. `<home>/workspace-sweep.json` holds the start of
   the last sweep. It prints `archived workspace <wks> of <id> <project>` or
-  `kept workspace <wks> of <id> <project>: <reason>` for each merged or closed job. A
-  failed sweep prints one warning and waits for the next one. `pickup --dry-run`,
-  `pickup --actions` and a halt skip it, and so does a host without Paseo.
+  `kept workspace <wks> of <id> <project>: <reason>` for each merged or closed job.
+  Either line ends with `leftovers saved: <where>` when the sweep saved uncommitted files,
+  and a kept workspace's folder may then be empty of them. A failed sweep prints one warning
+  and waits for the next one. `pickup --dry-run`, `pickup --actions` and a halt skip it, and
+  so does a host without Paseo.
 
 Pickup skips an idea held by a live claim, and any job whose `not_before` is still
 in the future. The board `needs` field is only for input from a human. A session

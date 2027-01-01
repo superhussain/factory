@@ -1455,6 +1455,19 @@ fn archive_once(
         }
         return Err(keep(format!("leftovers not saved: {why}")));
     }
+    // A folder git cannot clear comes back every sweep, so name its first backup again.
+    let (patch, scratch) = if error.is_some() {
+        let patch = patch.map(|entry| match entry.rsplit_once(" applies to ") {
+            Some((file, head)) => {
+                let file = worktree::drop_repeat(file.into());
+                format!("{} applies to {head}", file.display())
+            }
+            None => entry,
+        });
+        (patch, scratch.map(worktree::drop_repeat))
+    } else {
+        (patch, scratch)
+    };
     let scratch = scratch.map(|copy| format!("scratch copied to {}", copy.display()));
     let saved: Vec<String> = patch.into_iter().chain(scratch).collect();
     let saved = (!saved.is_empty()).then(|| saved.join(", "));
