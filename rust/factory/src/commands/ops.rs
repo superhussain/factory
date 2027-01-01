@@ -1421,7 +1421,9 @@ fn archive_once(
     let Some(space) = spaces.iter().find(|w| in_workspace(w, wks)) else {
         return Ok(None);
     };
-    let cwd = text(space, "cwd").ok_or_else(|| keep("paseo workspace ls failed".into()))?;
+    let cwd = text(space, "cwd")
+        .map(|c| normpath(&c))
+        .ok_or_else(|| keep("paseo workspace ls failed".into()))?;
     let here = norm_folder(&cwd);
     let shared = spaces
         .iter()
