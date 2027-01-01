@@ -8,29 +8,31 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::cli::Call;
+use crate::commands::activity::updated_at;
+use crate::commands::pickup::{awaits_permission, close_out_due};
 use crate::commands::pipeline::waiting_until;
 use crate::commands::sync::{sync_problems, sync_state};
 use crate::commands::{checks, claims, worktree};
 use crate::shared::board::{branch_owner, branch_patterns, dump_board, load_board, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PASEO_ID, TERMINAL};
-use crate::shared::exit::{exit, fail, Res, CONFLICT};
+use crate::shared::exit::{exit, fail, Exit, Res, CONFLICT};
 use crate::shared::fs::{
-    create_dir_private, io_fail, is_link, make_job_temp, normpath, resolve, temp_root,
+    create_dir_private, io_fail, is_link, make_job_temp, normpath, read_text, resolve, temp_root,
 };
 use crate::shared::home::{device_name, factory_home, holder};
 use crate::shared::http::{self, cas};
 use crate::shared::needs_host::{needs_host, HostWatch};
-use crate::shared::paseo::{paseo_session, paseo_workspace};
+use crate::shared::paseo::{paseo_ls, paseo_server, paseo_session, paseo_workspace};
 use crate::shared::proc::{
-    capture, git, git_guard, paseo_bin, paseo_run, paseo_run_with, touches_files, which,
+    capture, git, git_guard, paseo_bin, paseo_out, paseo_run, touches_files, which,
 };
 use crate::shared::project::{project_files, r2_target, read_paths, valid_job_target};
 use crate::shared::py::{os_error, splitlines};
 use crate::shared::pyjson::{dumps, loads, DEFAULT, INDENT2};
 use crate::shared::pyre::{Flags, Pattern};
 use crate::shared::pyval::{py_str, truthy};
-use crate::shared::time::now;
+use crate::shared::time::{now, unix_now};
 
 const USAGE_CLEAN: &str =
     "usage: clean <project-slug>/<job-id> node_modules | scratch <name> | temp";
@@ -412,6 +414,23 @@ fn workspace_project(cwd: &str, paths: &[(String, String)]) -> Option<String> {
         .map(|(slug, _)| slug)
 }
 
+/// A `factory-<id>` or `factory-<id>-<n>` folder's name without `factory-`, the job id in it and
+/// that job's board row.
+fn folder_job<'a>(jobs: &'a [Value], cwd: &str) -> Option<(String, String, Option<&'a Value>)> {
+    let normal = normpath(cwd);
+    let rest = basename(&normal).strip_prefix("factory-")?;
+    let row = |id: &str| {
+        jobs.iter()
+            .find(|j| j.get("id").and_then(Value::as_str) == Some(id))
+    };
+    if let Some(job) = row(rest) {
+        return Some((rest.to_string(), rest.to_string(), Some(job)));
+    }
+    let job_id = TRAILING_NUM.replace_all(rest, |_| String::new());
+    let job = row(&job_id);
+    Some((rest.to_string(), job_id, job))
+}
+
 /// (orphans, skipped): job branches on origin, open job PRs, job worktrees and factory-<id>
 /// Paseo workspaces that no open board job owns. Only reads.
 pub(crate) fn orphan_scan(home: &Path) -> Res<(Vec<Value>, Vec<String>)> {
@@ -613,21 +632,9 @@ fn scan(
             let Some(cwd) = space.get("cwd").and_then(Value::as_str) else {
                 continue;
             };
-            let normal = normpath(cwd);
-            let Some(rest) = basename(&normal).strip_prefix("factory-") else {
+            let Some((_, job_id, job)) = folder_job(jobs, cwd) else {
                 continue;
             };
-            let known = jobs
-                .iter()
-                .any(|j| j.get("id").and_then(Value::as_str) == Some(rest));
-            let job_id = if known {
-                rest.to_string()
-            } else {
-                TRAILING_NUM.replace_all(rest, |_| String::new())
-            };
-            let job = jobs
-                .iter()
-                .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id.as_str()));
             let project = job.and_then(|j| j.get("project"));
             let project = if truthy(project) {
                 project.cloned().unwrap()
@@ -835,6 +842,34 @@ fn in_use_reason(
     (!open.is_empty()).then(|| format!("workspace {wks} still has open jobs: {}", open.join(", ")))
 }
 
+/// path as Paseo folders are compared. os.path.normcase: Windows compares paths without case.
+pub(crate) fn norm_folder(path: &str) -> String {
+    let path = normpath(path);
+    if cfg!(windows) {
+        path.to_lowercase()
+    } else {
+        path
+    }
+}
+
+/// This host's open Paseo workspaces.
+fn workspaces() -> Res<Vec<Value>> {
+    let (code, out) = paseo_run(&["workspace", "ls", "--json"]);
+    match loads(&out) {
+        Ok(Value::Array(spaces)) if code == 0 => Ok(spaces),
+        _ => Err(fail(format!("paseo workspace ls failed: exit {code}"), 1)),
+    }
+}
+
+/// The id of a worktree workspace, when it is safe to pass as an argument.
+fn worktree_id(space: &Value) -> Option<&str> {
+    let id = space.get("workspaceId")?.as_str()?;
+    (space.get("isolation").and_then(Value::as_str) == Some("worktree")
+        && PASEO_ID.is_full(id)
+        && !id.starts_with('-'))
+    .then_some(id)
+}
+
 /// The persistent or poc label on Paseo's workspace record, as stored; Err when its labels value is
 /// not an array.
 fn protected_label(workspace: &Value) -> Result<Option<String>, String> {
@@ -850,8 +885,16 @@ fn protected_label(workspace: &Value) -> Result<Option<String>, String> {
         .map(String::from))
 }
 
-/// How long the detached child waits, so the session records exit 0 before its workspace goes.
+/// How long the detached child first waits, so the session records exit 0 before its workspace goes.
 const ARCHIVE_DELAY: Duration = Duration::from_secs(3);
+/// The longest sleep between two tries.
+const ARCHIVE_DELAY_MAX: Duration = Duration::from_secs(30);
+/// How long the detached child sleeps in all before it gives up.
+const ARCHIVE_WAIT: Duration = Duration::from_secs(30 * 60);
+/// How long one Paseo archive call may take. Deleting a worktree can be slow.
+const ARCHIVE_LIMIT: Duration = Duration::from_secs(120);
+/// How long an agent must be quiet before the sweep archives its workspace.
+const QUIET_MINUTES: i64 = 30;
 /// The archive log moves to `archive-workspace.log.1` once it reaches this size.
 const ARCHIVE_LOG_MAX: u64 = 1 << 20;
 
@@ -870,12 +913,14 @@ fn archive_log(home: &Path) -> io::Result<fs::File> {
 }
 
 /// Start `archive-finish` in its own session, with its output in the archive log.
-fn start_archive(home: &Path, bin: &str, wks: &str, agent: &str, job: &str) -> io::Result<()> {
+fn start_archive(home: &Path, wks: &str, agent: &str, job: &str) -> io::Result<()> {
     let log = archive_log(home)?;
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.arg("--home")
         .arg(home)
-        .args(["archive-finish", bin, wks, agent, job])
+        .args(["archive-finish", wks, agent, job])
+        // The worktree stays free to delete.
+        .current_dir(home)
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -887,11 +932,29 @@ fn start_archive(home: &Path, bin: &str, wks: &str, agent: &str, job: &str) -> i
 pub fn archive_workspace(call: &Call) -> Res<()> {
     let flags = &call.args[1..];
     let check = flags == ["--check"];
-    if !flags.is_empty() && !check {
+    let all = call.args[0] == "--all";
+    if !flags.is_empty() && (all || !check) {
         return Err(fail(
-            "usage: archive-workspace <project-slug>/<job-id> [--check]",
+            "usage: archive-workspace <project-slug>/<job-id> [--check] | --all",
             2,
         ));
+    }
+    if all {
+        let (mut archived, mut kept) = (Vec::new(), Vec::new());
+        for s in sweep_workspaces(&factory_home()?)? {
+            let job = s
+                .project
+                .map_or(s.job.clone(), |p| format!("{p}/{}", s.job));
+            match s.outcome {
+                Ok(saved) => archived.push(json!({"job": job, "workspace": s.wks, "saved": saved})),
+                Err(reason) => kept.push(json!({"job": job, "workspace": s.wks, "reason": reason})),
+            }
+        }
+        println!(
+            "{}",
+            dumps(&json!({"archived": archived, "kept": kept}), INDENT2)
+        );
+        return Ok(());
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     archive_run(&home, &slug, &job_id, check, &|line| println!("{line}"))
@@ -909,11 +972,8 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         ));
         return Ok(());
     }
-    let (Some(session), Some(bin)) = (session, paseo) else {
-        return Err(fail(
-            "archive-workspace: no Paseo session or paseo binary",
-            1,
-        ));
+    let Some(session) = session else {
+        return Err(fail("archive-workspace: no Paseo session", 1));
     };
     let agent = py_str(&session["agent"]);
     let server = py_str(&session["server"]);
@@ -967,25 +1027,12 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
     let Some(cwd) = cwd else {
         return Err(fail(format!("paseo inspect failed: exit {code}"), 1));
     };
-    let (code, out) = paseo_run(&["workspace", "ls", "--json"]);
-    let spaces = if code == 0 { loads(&out).ok() } else { None };
-    let Some(Value::Array(spaces)) = spaces else {
-        return Err(fail(format!("paseo workspace ls failed: exit {code}"), 1));
-    };
-    // os.path.normcase: Windows compares paths without case.
-    let norm = |p: &str| {
-        let p = normpath(p);
-        if cfg!(windows) {
-            p.to_lowercase()
-        } else {
-            p
-        }
-    };
-    let here = norm(&cwd);
+    let spaces = workspaces()?;
+    let here = norm_folder(&cwd);
     let space = spaces.iter().find(|w| {
         w.get("cwd")
             .and_then(Value::as_str)
-            .is_some_and(|c| norm(c) == here)
+            .is_some_and(|c| norm_folder(c) == here)
     });
     let Some(space) = space else {
         let reason = format!("no Paseo workspace at {cwd}");
@@ -996,9 +1043,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         return Ok(());
     };
     let wks = space.get("workspaceId");
-    let id = wks
-        .and_then(Value::as_str)
-        .filter(|w| PASEO_ID.is_full(w) && !w.starts_with('-'));
+    let id = worktree_id(space);
     let ours = basename(&here)
         .strip_prefix(&format!("factory-{job_id}"))
         .is_some_and(|rest| {
@@ -1007,10 +1052,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
                     .strip_prefix('-')
                     .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         });
-    let (Some(wks), true) = (
-        id,
-        space.get("isolation").and_then(Value::as_str) == Some("worktree"),
-    ) else {
+    let Some(wks) = id else {
         let reason = format!(
             "workspace {} is not this job's worktree workspace",
             py_str(wks)
@@ -1021,7 +1063,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         ));
         return Ok(());
     };
-    let Some(Value::Array(agents)) = crate::shared::paseo::paseo_ls(&[]) else {
+    let Some(Value::Array(agents)) = paseo_ls(&[]) else {
         return Err(fail("paseo ls failed", 1));
     };
     // The folder name already ties a merged or closed job to its own workspace.
@@ -1037,12 +1079,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
         ));
         return Ok(());
     }
-    let reason = match paseo_workspace(wks).and_then(|w| protected_label(&w)) {
-        Ok(None) => None,
-        Ok(Some(label)) => Some(format!("workspace {wks} is labeled {label}")),
-        Err(cause) => Some(format!("workspace {wks} labels unknown: {cause}")),
-    };
-    if let Some(reason) = reason {
+    if let Some(reason) = label_reason(wks) {
         say(&dumps(
             &json!({"archived": null, "reason": reason}),
             DEFAULT,
@@ -1095,7 +1132,7 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
     ));
     let _ = io::stdout().flush();
     let job = format!("{slug}/{job_id}");
-    if let Err(e) = start_archive(home, &bin, wks, &agent, &job) {
+    if let Err(e) = start_archive(home, wks, &agent, &job) {
         return Err(fail(
             format!(
                 "could not start the workspace archive: {}",
@@ -1104,18 +1141,9 @@ fn archive_run(home: &Path, slug: &str, job_id: &str, check: bool, say: &dyn Fn(
             1,
         ));
     }
-    // Pickup messages a linked agent only while its marker exists, and this workspace's are going away.
-    for j in jobs {
-        let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
-        if linked(j, wks, &server, &agent, &agents)
-            && (waiting && id == job_id || neighbor_parked(j, &hosts))
-        {
-            let theirs = py_str(&j["paseo"]["agent"]);
-            if let Some(marker) = claims::paseo_claim_path(home, id, &theirs) {
-                let _ = fs::remove_file(marker);
-            }
-        }
-    }
+    drop_markers(
+        home, jobs, job_id, wks, &server, &agent, &agents, &device, &hosts,
+    );
     Ok(())
 }
 
@@ -1139,46 +1167,412 @@ pub(crate) fn archive_parked(home: &Path, job: &Value) {
     }
 }
 
+const NO_SERVER: &str = "no Paseo server on this host";
 const USAGE_ARCHIVE_FINISH: &str =
-    "usage: archive-finish <paseo-bin> <workspace-id> <agent-id> <project-slug>/<job-id>";
+    "usage: archive-finish <workspace-id> <agent-id> <project-slug>/<job-id>";
 
-/// The detached half of archive-workspace: archive the workspace, then the agent if it is still live.
+/// The detached half of archive-workspace: archive the workspace once its agents are done, then the
+/// session's agent if Paseo has not.
 pub fn archive_finish(call: &Call) -> Res<()> {
-    let [bin, wks, agent, job] = &call.args[..] else {
+    let [wks, agent, job] = &call.args[..] else {
         return Err(fail(USAGE_ARCHIVE_FINISH, 2));
     };
-    if ![wks, agent]
-        .iter()
-        .all(|id| PASEO_ID.is_full(id) && !id.starts_with('-'))
-        || !job
-            .split_once('/')
-            .is_some_and(|(slug, job_id)| valid_job_target(slug, job_id))
-    {
+    let target = job
+        .split_once('/')
+        .filter(|(slug, job_id)| valid_job_target(slug, job_id));
+    let Some((slug, job_id)) = target.filter(|_| {
+        [wks, agent]
+            .iter()
+            .all(|id| PASEO_ID.is_full(id) && !id.starts_with('-'))
+    }) else {
         return Err(fail(USAGE_ARCHIVE_FINISH, 2));
-    }
-    finish(bin, wks, agent).map_err(|msg| fail(format!("{} {job} {msg}", now()), 1))
+    };
+    let home = factory_home()?;
+    let attempt = || {
+        let tried = archive_once(&home, slug, job_id, wks, Some(agent));
+        let saved = match &tried {
+            Ok(saved) => saved,
+            Err(hold) => &hold.saved,
+        };
+        if let Some(entry) = saved {
+            println!("{} {job} saved {entry}", now());
+        }
+        tried
+    };
+    retry_archive(wks, attempt, std::thread::sleep)
+        .and_then(|_| match paseo_archive(&["archive", agent]) {
+            Err(e) if !e.contains("already archived") && !e.contains("Agent not found") => Err(
+                format!("workspace {wks} archived, but agent {agent} was not: {e}"),
+            ),
+            _ => Ok(()),
+        })
+        .map_err(|msg| fail(format!("{} {job} {msg}", now()), 1))
 }
 
-fn finish(bin: &str, wks: &str, agent: &str) -> Result<(), String> {
-    std::thread::sleep(ARCHIVE_DELAY);
-    let (code, _) = paseo_run_with(bin, &["workspace", "archive", wks]);
-    if code != 0 {
-        return Err(format!("paseo workspace archive {wks} exit {code}"));
+/// Why one archive attempt kept the workspace, whether a later try can pass, and where it had
+/// already saved the leftovers.
+struct Hold {
+    reason: String,
+    retry: bool,
+    saved: Option<String>,
+}
+
+/// Run `paseo <args>`, or say how it failed in Paseo's own words.
+fn paseo_archive(args: &[&str]) -> Result<(), String> {
+    let bin = paseo_bin().ok_or("paseo is not on PATH")?;
+    let command = format!("paseo {}", args.join(" "));
+    let out = match paseo_out(&bin, args, ARCHIVE_LIMIT) {
+        Ok(out) if out.code == 0 => return Ok(()),
+        Ok(out) => out,
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+            let secs = ARCHIVE_LIMIT.as_secs();
+            return Err(format!("{command} timed out after {secs} s"));
+        }
+        Err(e) => return Err(format!("{command} failed: {}", os_error(&e, None))),
+    };
+    let text = [&out.stderr, &out.stdout]
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .map(|t| format!(": {}", t.chars().take(300).collect::<String>()));
+    Err(format!(
+        "{command} exit {}{}",
+        out.code,
+        text.unwrap_or_default()
+    ))
+}
+
+fn in_workspace(a: &Value, wks: &str) -> bool {
+    a.get("workspaceId").and_then(Value::as_str) == Some(wks)
+}
+
+/// Why an agent in workspace wks, or the session's own `agent`, is not done: it is working, or it
+/// waits for an answer.
+fn busy_reason(wks: &str, agent: Option<&str>, agents: &[Value]) -> Option<String> {
+    let ours: Vec<&Value> = agents
+        .iter()
+        .filter(|a| {
+            in_workspace(a, wks) || agent.is_some() && a.get("id").and_then(Value::as_str) == agent
+        })
+        .collect();
+    let working = ours.iter().find_map(|a| {
+        let status = py_str(a.get("status"));
+        (!matches!(status.as_str(), "idle" | "closed" | "error"))
+            .then(|| format!("agent {} is {status}", py_str(&a["id"])))
+    });
+    working.or_else(|| {
+        ours.iter().find_map(|a| {
+            let id = py_str(&a["id"]);
+            match awaits_permission(&id) {
+                Some(false) => None,
+                Some(true) => Some(format!("agent {id} waits for an answer")),
+                None => Some(format!("agent {id} permission state unknown")),
+            }
+        })
+    })
+}
+
+/// Why workspace wks's labels keep it, if they do.
+fn label_reason(wks: &str) -> Option<String> {
+    match paseo_workspace(wks).and_then(|w| protected_label(&w)) {
+        Ok(None) => None,
+        Ok(Some(label)) => Some(format!("workspace {wks} is labeled {label}")),
+        Err(cause) => Some(format!("workspace {wks} labels unknown: {cause}")),
     }
-    let (code, out) = paseo_run_with(bin, &["inspect", agent, "--json"]);
-    let archived = code == 0
-        && loads(&out)
-            .ok()
-            .is_some_and(|v| v.get("Archived") == Some(&Value::Bool(true)));
-    if !archived {
-        let (code, _) = paseo_run_with(bin, &["archive", agent, "--force"]);
-        if code != 0 {
-            return Err(format!(
-                "workspace {wks} archived, but agent archive failed: paseo archive {agent} exit {code}"
-            ));
+}
+
+/// Why a merged or closed job's workspace still has work, which the sweep cannot ask a session about.
+fn left_open_reason(home: &Path, job: &Value, wks: &str, agents: &[Value]) -> Option<String> {
+    let id = py_str(&job["id"]);
+    if truthy(job.get("needs")) {
+        return Some(format!("{id} needs a person"));
+    }
+    if close_out_due(job) {
+        return Some(format!("{id} still owes its close-out"));
+    }
+    let folder = home.join("jobs").join(py_str(&job["project"])).join(&id);
+    match read_text(&folder.join("decision.md")) {
+        Ok(text) => {
+            let owed = text
+                .lines()
+                .skip_while(|l| l.trim_end() != "## Rollout")
+                .skip(1)
+                .take_while(|l| !l.starts_with("## "))
+                .any(|l| {
+                    l.trim_start().starts_with('|')
+                        && l.contains("for a person")
+                        && !l.contains("declined")
+                });
+            if owed {
+                return Some(format!("{id} has a rollout step for a person"));
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => return Some("cannot read decision.md".into()),
+    }
+    let ours = || agents.iter().filter(|a| in_workspace(a, wks));
+    let waiting = ours().find_map(|a| {
+        let count = a
+            .get("waitingOn")
+            .and_then(Value::as_u64)
+            .or_else(|| a.get("backgroundWork")?.get("count")?.as_u64())
+            .unwrap_or(0);
+        let open = a.get("status").and_then(Value::as_str) != Some("closed");
+        (open && count > 0).then(|| {
+            let tasks = if count == 1 { "task" } else { "tasks" };
+            format!("agent {} waits on {count} {tasks}", py_str(&a["id"]))
+        })
+    });
+    waiting.or_else(|| {
+        ours().find_map(|a| {
+            let agent = py_str(&a["id"]);
+            let Some(at) = updated_at(Some(a)) else {
+                return Some(format!("agent {agent} last activity unknown"));
+            };
+            let minutes = (unix_now() - at).max(0) / 60;
+            (minutes < QUIET_MINUTES).then(|| {
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                format!("agent {agent} was active {minutes} {unit} ago")
+            })
+        })
+    })
+}
+
+/// Remove the claim markers of the jobs that waited in an archived workspace. Pickup messages a
+/// linked agent only while its marker exists.
+#[allow(clippy::too_many_arguments)]
+fn drop_markers(
+    home: &Path,
+    jobs: &[Value],
+    job_id: &str,
+    wks: &str,
+    server: &str,
+    agent: &str,
+    agents: &[Value],
+    device: &str,
+    hosts: &HostWatch,
+) {
+    for j in jobs {
+        let id = j.get("id").and_then(Value::as_str).unwrap_or_default();
+        if linked(j, wks, server, agent, agents)
+            && (id == job_id && parked(j, device) || neighbor_parked(j, hosts))
+        {
+            let theirs = py_str(&j["paseo"]["agent"]);
+            if let Some(marker) = claims::paseo_claim_path(home, id, &theirs) {
+                let _ = fs::remove_file(marker);
+            }
         }
     }
-    Ok(())
+}
+
+/// Check every guard against Paseo and the board as they are now, save and clear the leftovers, and
+/// archive workspace wks without --force. `agent` is the session's own, or None for the sweep.
+/// Returns where the leftovers were saved.
+fn archive_once(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wks: &str,
+    agent: Option<&str>,
+) -> Result<Option<String>, Hold> {
+    let hold = |retry: bool, reason: String| Hold {
+        reason,
+        retry,
+        saved: None,
+    };
+    let wait = |reason: String| hold(true, reason);
+    let keep = |reason: String| hold(false, reason);
+    let Some(Value::Array(agents)) = paseo_ls(&[]) else {
+        return Err(wait("paseo ls failed".into()));
+    };
+    if let Some(reason) = busy_reason(wks, agent, &agents) {
+        return Err(wait(reason));
+    }
+    let unread = |e: Exit| wait(format!("board unreadable: {}", e.stderr.trim_end()));
+    let board = read_board(home).map_err(unread)?;
+    let jobs = board_jobs(&board).map_err(unread)?;
+    let text = |j: &Value, key: &str| j.get(key).and_then(Value::as_str).map(String::from);
+    let found = jobs
+        .iter()
+        .find(|j| {
+            text(j, "id").as_deref() == Some(job_id) && text(j, "project").as_deref() == Some(slug)
+        })
+        .ok_or_else(|| keep(format!("no job {job_id} on the board")))?;
+    let device = device_name(home);
+    let done = text(found, "stage").is_some_and(|s| TERMINAL.contains(&s.as_str()));
+    if !done && !(agent.is_some() && parked(found, &device)) {
+        return Err(keep(format!(
+            "{job_id} is at {}",
+            py_str(found.get("stage"))
+        )));
+    }
+    let server = paseo_server().ok_or_else(|| keep(NO_SERVER.into()))?;
+    let hosts = HostWatch::new(home, &device, http::api);
+    let own = agent.unwrap_or_default();
+    if let Some(reason) = in_use_reason(jobs, job_id, wks, &server, own, &agents, &hosts) {
+        return Err(keep(reason));
+    }
+    if agent.is_none() {
+        if let Some(reason) = left_open_reason(home, found, wks, &agents) {
+            return Err(keep(reason));
+        }
+    }
+    let spaces = workspaces().map_err(|_| keep("paseo workspace ls failed".into()))?;
+    let Some(space) = spaces.iter().find(|w| in_workspace(w, wks)) else {
+        return Ok(None);
+    };
+    let cwd = text(space, "cwd")
+        .map(|c| normpath(&c))
+        .ok_or_else(|| keep("paseo workspace ls failed".into()))?;
+    let here = norm_folder(&cwd);
+    let shared = spaces
+        .iter()
+        .find(|w| !in_workspace(w, wks) && text(w, "cwd").is_some_and(|c| norm_folder(&c) == here));
+    if let Some(other) = shared {
+        let other = py_str(other.get("workspaceId"));
+        return Err(keep(format!("shares its folder with {other}")));
+    }
+    if let Some(reason) = label_reason(wks) {
+        return Err(keep(reason));
+    }
+    let wt = Path::new(&cwd);
+    if !worktree::is_worktree_root(wt) {
+        return Err(keep("not the root of its own worktree".into()));
+    }
+    if let Some(reason) = keep_reason(&workspace_leftovers(&cwd)) {
+        return Err(keep(reason));
+    }
+    let scratch = worktree::save_context(home, slug, job_id, wt)
+        .map_err(|e| keep(format!("leftovers not saved: {e}")))?;
+    let (patch, error) = worktree::save_and_reset(home, slug, job_id, wt);
+    if let Some(why) = error
+        .as_deref()
+        .and_then(|e| e.strip_prefix("changes not saved: "))
+    {
+        // Nothing was cleared, and every later sweep would add another copy.
+        if let Some(copy) = scratch {
+            let _ = fs::remove_dir_all(copy);
+        }
+        return Err(keep(format!("leftovers not saved: {why}")));
+    }
+    // A folder git cannot clear comes back every sweep, so name its first backup again.
+    let (patch, scratch) = if error.is_some() {
+        let patch = patch.map(|entry| match entry.rsplit_once(" applies to ") {
+            Some((file, head)) => {
+                let file = worktree::drop_repeat(file.into());
+                format!("{} applies to {head}", file.display())
+            }
+            None => entry,
+        });
+        (patch, scratch.map(worktree::drop_repeat))
+    } else {
+        (patch, scratch)
+    };
+    let scratch = scratch.map(|copy| format!("scratch copied to {}", copy.display()));
+    let saved: Vec<String> = patch.into_iter().chain(scratch).collect();
+    let saved = (!saved.is_empty()).then(|| saved.join(", "));
+    if let Some(reason) = error {
+        return Err(Hold {
+            saved,
+            ..keep(reason)
+        });
+    }
+    if let Err(reason) = paseo_archive(&["workspace", "archive", wks]) {
+        return Err(Hold {
+            retry: reason.contains("still running"),
+            reason,
+            saved,
+        });
+    }
+    drop_markers(
+        home, jobs, job_id, wks, &server, own, &agents, &device, &hosts,
+    );
+    Ok(saved)
+}
+
+/// What the sweep did with one `factory-<id>` workspace: where it saved the leftovers, or why it kept it.
+pub(crate) struct Swept {
+    pub project: Option<String>,
+    pub job: String,
+    pub wks: String,
+    /// Whether the job is merged or closed.
+    pub finished: bool,
+    pub outcome: Result<Option<String>, String>,
+}
+
+/// Archive this host's `factory-<id>` and `factory-<id>-<n>` workspaces whose job is merged or
+/// closed, one guarded attempt each.
+pub(crate) fn sweep_workspaces(home: &Path) -> Res<Vec<Swept>> {
+    if paseo_bin().is_none() {
+        return Err(fail("paseo is not on PATH", 1));
+    }
+    if paseo_server().is_none() {
+        return Err(fail(NO_SERVER, 1));
+    }
+    let spaces = workspaces()?;
+    let board = read_board(home)?;
+    let jobs = board_jobs(&board)?;
+    let mut swept = Vec::new();
+    for space in &spaces {
+        let cwd = space.get("cwd").and_then(Value::as_str);
+        let Some((folder, job_id, row)) = cwd.and_then(|cwd| folder_job(jobs, cwd)) else {
+            continue;
+        };
+        let text = |key| row.and_then(|j| j.get(key)?.as_str());
+        let project = text("project").map(String::from);
+        let slug = project.as_deref().unwrap_or_default();
+        let finished = text("stage").is_some_and(|s| TERMINAL.contains(&s));
+        let outcome = match (row, worktree_id(space)) {
+            (None, _) => Err("no job on the board".into()),
+            (_, None) => Err("not a worktree workspace".into()),
+            _ if !valid_job_target(slug, &job_id) => Err("not a valid job target".into()),
+            (Some(row), _) if !finished => {
+                Err(format!("{job_id} is at {}", py_str(row.get("stage"))))
+            }
+            (_, Some(wks)) => {
+                archive_once(home, slug, &job_id, wks, None).map_err(|hold| match hold.saved {
+                    Some(entry) => format!("{}; leftovers saved: {entry}", hold.reason),
+                    None => hold.reason,
+                })
+            }
+        };
+        swept.push(Swept {
+            job: if row.is_some() { job_id } else { folder },
+            project,
+            wks: py_str(space.get("workspaceId")),
+            finished,
+            outcome,
+        });
+    }
+    Ok(swept)
+}
+
+/// Run `attempt` after growing sleeps until it archives the workspace, hits a reason that waiting
+/// cannot change, or ARCHIVE_WAIT of sleep has passed.
+fn retry_archive(
+    wks: &str,
+    mut attempt: impl FnMut() -> Result<Option<String>, Hold>,
+    mut sleep: impl FnMut(Duration),
+) -> Result<Option<String>, String> {
+    let (mut delay, mut slept) = (ARCHIVE_DELAY, Duration::ZERO);
+    loop {
+        sleep(delay);
+        slept += delay;
+        let Hold { reason, retry, .. } = match attempt() {
+            Ok(saved) => return Ok(saved),
+            Err(hold) => hold,
+        };
+        if !retry {
+            return Err(format!("workspace {wks} kept: {reason}"));
+        }
+        if slept >= ARCHIVE_WAIT {
+            let minutes = ARCHIVE_WAIT.as_secs() / 60;
+            return Err(format!(
+                "workspace {wks} kept after {minutes} minutes: {reason}"
+            ));
+        }
+        delay = (delay * 2).min(ARCHIVE_DELAY_MAX);
+    }
 }
 
 #[cfg(test)]
@@ -1552,6 +1946,83 @@ mod tests {
             assert_eq!(label(bad), Err("labels is not an array".into()));
         }
         assert_eq!(protected_label(&json!({})), Ok(None));
+    }
+
+    #[test]
+    fn archive_retry() {
+        let hold = |reason: &str, retry: bool| Hold {
+            reason: reason.into(),
+            retry,
+            saved: None,
+        };
+        let run = |replies: Vec<Result<Option<String>, Hold>>, last: fn() -> Hold| {
+            let mut replies = replies.into_iter();
+            let mut naps: Vec<u64> = Vec::new();
+            let result = retry_archive(
+                "wks_0a1b",
+                || replies.next().unwrap_or_else(|| Err(last())),
+                |nap| naps.push(nap.as_secs()),
+            );
+            (result, naps)
+        };
+        let busy = || Hold {
+            reason: "agent agent-1 is running".into(),
+            retry: true,
+            saved: None,
+        };
+        let replies = vec![
+            Err(hold("agent agent-1 is running", true)),
+            Ok(Some("entry".into())),
+        ];
+        assert_eq!(run(replies, busy), (Ok(Some("entry".into())), vec![3, 6]));
+        assert_eq!(
+            run(vec![Err(hold("1 unpushed commit", false))], busy),
+            (
+                Err("workspace wks_0a1b kept: 1 unpushed commit".into()),
+                vec![3]
+            )
+        );
+        let (result, naps) = run(Vec::new(), busy);
+        assert_eq!(
+            result,
+            Err("workspace wks_0a1b kept after 30 minutes: agent agent-1 is running".into())
+        );
+        assert_eq!(naps[..6], [3, 6, 12, 24, 30, 30]);
+        let slept: u64 = naps.iter().sum();
+        assert!((1800..1830).contains(&slept), "{slept}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archive_retry_waits_for_an_unreadable_board() {
+        let _lock = crate::shared::test_env_lock();
+        let home = temp_dir("archive-board-unread");
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        crate::shared::build::tests::script(&bin.join("paseo"), "echo '[]'\n");
+        let path = std::env::var_os("PATH");
+        let mut dirs = vec![bin];
+        dirs.extend(std::env::split_paths(path.as_deref().unwrap_or_default()));
+        std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+        let tried = archive_once(
+            &home,
+            "sample",
+            "042-dark-mode",
+            "wks_0a1b",
+            Some("agent-1"),
+        );
+        match path {
+            Some(v) => std::env::set_var("PATH", v),
+            None => std::env::remove_var("PATH"),
+        }
+        let hold = tried.err().unwrap();
+        assert!(hold.retry, "{}", hold.reason);
+        assert!(
+            hold.reason.starts_with("board unreadable: "),
+            "{}",
+            hold.reason
+        );
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

@@ -869,7 +869,7 @@
           {
             "argv": ["inspect", "agent-1", "--json"],
             "code": 0,
-            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true}",
+            "stdout": "{\"Cwd\": \"/work/sweep-nov\", \"Archived\": true, \"PendingPermissions\": []}",
             "stderr": ""
           },
           {
@@ -881,7 +881,7 @@
           {
             "argv": ["ls", "-g", "--background", "--json"],
             "code": 0,
-            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-2\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}, {\"id\": \"agent-9\", \"status\": \"running\", \"workspaceId\": \"wks_9z\"}]",
             "stderr": ""
           },
           {
@@ -889,9 +889,44 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": ["inspect", "agent-2", "--json"],
+            "code": 0,
+            "stdout": "{\"PendingPermissions\": []}",
+            "stderr": ""
+          },
+          {
+            "argv": ["archive", "agent-1"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/sweep-nov", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -953,10 +988,25 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ]
       },
-      "settle_paseo_calls": 6,
+      "settle_paseo_calls": 11,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -2042,7 +2092,7 @@
           {
             "argv": ["inspect", "agent-1", "--json"],
             "code": 0,
-            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true}",
+            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true, \"PendingPermissions\": []}",
             "stderr": ""
           },
           {
@@ -2054,7 +2104,7 @@
           {
             "argv": ["ls", "-g", "--background", "--json"],
             "code": 0,
-            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -2062,9 +2112,38 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": ["archive", "agent-1"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -2141,10 +2220,25 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ]
       },
-      "settle_paseo_calls": 6,
+      "settle_paseo_calls": 10,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -2168,6 +2262,184 @@
                 "id": "045-closed",
                 "project": "sample",
                 "stage": "closed"
+              }
+            ]
+          }
+        ]
+      },
+      "exit": 0
+    },
+    {
+      "id": "ops/archive-all",
+      "argv": ["--home", "{home}", "archive-workspace", "--all"],
+      "home": "ops-paseo",
+      "paseo_daemon": { "workspace": {} },
+      "stubs": {
+        "paseo": [
+          {
+            "argv": ["status", "--json"],
+            "code": 0,
+            "stdout": "{\"listen\": \"{paseo}\"}",
+            "stderr": ""
+          },
+          {
+            "argv": ["inspect", "agent-1", "--json"],
+            "code": 0,
+            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true, \"PendingPermissions\": []}",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "ls", "--json"],
+            "code": 0,
+            "stdout": "[{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"/work/factory-042-dark-mode\", \"isolation\": \"worktree\"}, {\"workspaceId\": \"wks_9z\", \"cwd\": \"/work/factory-043-other\", \"isolation\": \"worktree\"}, {\"workspaceId\": \"wks_7c\", \"cwd\": \"/work/sweep-nov\", \"isolation\": \"worktree\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["ls", "-g", "--background", "--json"],
+            "code": 0,
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\", \"updatedAt\": \"2026-11-20T00:00:00.000Z\"}]",
+            "stderr": ""
+          },
+          {
+            "argv": ["workspace", "archive", "wks_0a1b"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "config",
+              "-z",
+              "--name-only",
+              "--get-regexp",
+              "^filter\\."
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 1
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-s",
+              "-z"
+            ],
+            "stdout": "",
+            "stderr": "",
+            "code": 0
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "status",
+              "--porcelain"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "branch", "--show-current"],
+            "code": 0,
+            "stdout": "factory/042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "reflog",
+              "show",
+              "--format=%H %gs",
+              "refs/heads/factory/042-dark-mode"
+            ],
+            "code": 0,
+            "stdout": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa commit: local\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb branch: Created from HEAD\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "log",
+              "--format=%h %s",
+              "HEAD",
+              "--not",
+              "--remotes",
+              "--exclude=factory/042-dark-mode",
+              "--branches",
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ]
+      },
+      "routes": {
+        "GET /api/board": [
+          200,
+          {
+            "updated": "2026-11-01T00:00:00Z",
+            "jobs": [
+              {
+                "id": "042-dark-mode",
+                "project": "sample",
+                "stage": "merged"
+              },
+              {
+                "id": "043-other",
+                "project": "sample",
+                "stage": "build"
               }
             ]
           }
@@ -3073,7 +3345,7 @@
           {
             "argv": ["inspect", "agent-1", "--json"],
             "code": 0,
-            "stdout": "{\"Cwd\": \"/work/factory-045-closed-2\", \"Archived\": true}",
+            "stdout": "{\"Cwd\": \"/work/factory-045-closed-2\", \"Archived\": true, \"PendingPermissions\": []}",
             "stderr": ""
           },
           {
@@ -3085,7 +3357,7 @@
           {
             "argv": ["ls", "-g", "--background", "--json"],
             "code": 0,
-            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3093,9 +3365,38 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": ["archive", "agent-1"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-045-closed-2", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-045-closed-2\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -3172,10 +3473,25 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ]
       },
-      "settle_paseo_calls": 6,
+      "settle_paseo_calls": 10,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3454,7 +3770,7 @@
           {
             "argv": ["inspect", "agent-1", "--json"],
             "code": 0,
-            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true}",
+            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true, \"PendingPermissions\": []}",
             "stderr": ""
           },
           {
@@ -3466,7 +3782,7 @@
           {
             "argv": ["ls", "-g", "--background", "--json"],
             "code": 0,
-            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3474,9 +3790,38 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": ["archive", "agent-1"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -3538,10 +3883,25 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ]
       },
-      "settle_paseo_calls": 6,
+      "settle_paseo_calls": 10,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },
@@ -3723,7 +4083,7 @@
           {
             "argv": ["inspect", "agent-1", "--json"],
             "code": 0,
-            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true}",
+            "stdout": "{\"Cwd\": \"/work/factory-042-dark-mode\", \"Archived\": true, \"PendingPermissions\": []}",
             "stderr": ""
           },
           {
@@ -3735,7 +4095,7 @@
           {
             "argv": ["ls", "-g", "--background", "--json"],
             "code": 0,
-            "stdout": "[{\"id\": \"agent-1\", \"status\": \"running\", \"workspaceId\": \"wks_0a1b\"}]",
+            "stdout": "[{\"id\": \"agent-1\", \"status\": \"idle\", \"workspaceId\": \"wks_0a1b\"}]",
             "stderr": ""
           },
           {
@@ -3743,9 +4103,38 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": ["archive", "agent-1"],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -3820,10 +4209,25 @@
             "code": 0,
             "stdout": "",
             "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "clean",
+              "-fdq",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
           }
         ]
       },
-      "settle_paseo_calls": 6,
+      "settle_paseo_calls": 10,
       "env": {
         "PASEO_AGENT_ID": "agent-1"
       },

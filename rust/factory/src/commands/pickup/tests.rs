@@ -389,6 +389,7 @@ impl Fx {
                 checkout_problem: Some(Rc::new(|_, _, _| Ok(None))),
                 orphan_pickup_scan: Some(Rc::new(|_| {})),
                 outcomes_pickup_record: Some(Rc::new(|_| {})),
+                workspace_sweep_pass: Some(Rc::new(|_| {})),
                 job_workspace: Some(Rc::new(|_, _| None)),
                 pr_states: Some(Rc::new(|_, numbers, _| {
                     Ok(numbers
@@ -6392,6 +6393,100 @@ mod outcomes_pickup_hook_test {
             "the step before the record ran"
         );
         assert!(!fx.home.join(OUTCOMES_RECORD_FILE).exists());
+    }
+}
+
+#[cfg(unix)]
+mod workspace_sweep_test {
+    use super::*;
+
+    /// Pickup with the real sweep pass, a paseo on PATH and a server id. The claim pass does nothing,
+    /// and the fake sweep counts its runs.
+    fn sweep_fx(answer: fn() -> Res<Vec<ops::Swept>>) -> (Fx, Rc<RefCell<usize>>) {
+        let fx = Fx::new();
+        let bin = fx.root.join("bin");
+        fs::create_dir(&bin).unwrap();
+        crate::shared::build::tests::script(&bin.join("paseo"), "exit 1\n");
+        std::env::set_var("PATH", &bin);
+        let runs = Rc::new(RefCell::new(0));
+        let seen = runs.clone();
+        fx.set_fakes(|f| {
+            f.workspace_sweep_pass = None;
+            f.pickup_pass = Some(Rc::new(|_, _| Ok(())));
+            f.paseo_server = Some(Rc::new(|| Some("srv_1".into())));
+            f.sweep_workspaces = Some(Rc::new(move |_| {
+                *seen.borrow_mut() += 1;
+                answer()
+            }));
+        });
+        (fx, runs)
+    }
+
+    fn swept(job: &str, finished: bool, outcome: Result<Option<&str>, &str>) -> ops::Swept {
+        ops::Swept {
+            project: Some("sample".into()),
+            job: job.into(),
+            wks: "wks_0a1b".into(),
+            finished,
+            outcome: outcome
+                .map(|saved| saved.map(String::from))
+                .map_err(String::from),
+        }
+    }
+
+    fn three() -> Res<Vec<ops::Swept>> {
+        Ok(vec![
+            swept("042-dark-mode", true, Ok(None)),
+            swept("044-more", true, Ok(Some("/tmp/a.patch applies to abc"))),
+            swept("045-late", true, Err("agent agent-1 is running")),
+            swept("043-other", false, Err("043-other is at build")),
+        ])
+    }
+
+    const LINES: &str = "archived workspace wks_0a1b of 042-dark-mode sample\n\
+        archived workspace wks_0a1b of 044-more sample, leftovers saved: /tmp/a.patch applies to abc\n\
+        kept workspace wks_0a1b of 045-late sample: agent agent-1 is running\n";
+
+    #[test]
+    fn test_pickup_sweeps_once_every_30_minutes() {
+        let (fx, runs) = sweep_fx(three);
+        assert_eq!(fx.pickup(&[]), out_err(0, LINES, ""));
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!(*runs.borrow(), 1);
+        save_sweep(&fx.home, WORKSPACE_SWEEP_FILE, &stamp(-31)).unwrap();
+        assert_eq!(fx.pickup(&[]), out_err(0, LINES, ""));
+        assert_eq!(*runs.borrow(), 2);
+    }
+
+    #[test]
+    fn test_a_failed_sweep_warns_and_pickup_goes_on() {
+        let (fx, runs) = sweep_fx(|| Err(fail("paseo workspace ls failed: exit 1", 1)));
+        let passes = Rc::new(RefCell::new(0));
+        let seen = passes.clone();
+        fx.set_fakes(|f| {
+            f.pickup_pass = Some(Rc::new(move |_, _| {
+                *seen.borrow_mut() += 1;
+                Ok(())
+            }))
+        });
+        let warning = "paseo workspace ls failed: exit 1\n\
+            workspace sweep stopped (exit 1); it runs again in 30 minutes\n";
+        assert_eq!(fx.pickup(&[]), out_err(0, "", warning));
+        assert_eq!(fx.pickup(&[]), out_err(0, "", ""));
+        assert_eq!((*runs.borrow(), *passes.borrow()), (1, 2));
+    }
+
+    #[test]
+    fn test_no_sweep_on_a_dry_run_or_without_paseo() {
+        let (fx, runs) = sweep_fx(three);
+        fx.pickup(&["--dry-run"]);
+        fx.set_fakes(|f| f.paseo_server = Some(Rc::new(|| None)));
+        fx.pickup(&[]);
+        fx.set_fakes(|f| f.paseo_server = Some(Rc::new(|| Some("srv_1".into()))));
+        fs::remove_file(fx.root.join("bin/paseo")).unwrap();
+        fx.pickup(&[]);
+        assert_eq!(*runs.borrow(), 0);
+        assert!(!fx.home.join(WORKSPACE_SWEEP_FILE).exists());
     }
 }
 
@@ -14520,6 +14615,7 @@ mod actions_test {
             f.tracer_build_pass = Some(Rc::new(|_, _| panic!("tracer build ran")));
             f.orphan_pickup_scan = Some(Rc::new(|_| panic!("orphan scan ran")));
             f.outcomes_pickup_record = Some(Rc::new(|_| panic!("outcomes record ran")));
+            f.workspace_sweep_pass = Some(Rc::new(|_| panic!("workspace sweep ran")));
             f.retro_push = Some(Rc::new(|| panic!("retro push ran")));
             f.audit_push = Some(Rc::new(|_| panic!("audit push ran")));
             f.retro_catchup_due = Some(Rc::new(|_, _| panic!("retro catch-up ran")));

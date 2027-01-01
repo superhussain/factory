@@ -891,7 +891,7 @@ pub(super) fn release_pickup_claim(
 }
 
 /// True when a person's merge left a close-out that no session has taken yet.
-pub(super) fn close_out_due(j: &Value) -> bool {
+pub(crate) fn close_out_due(j: &Value) -> bool {
     let Some(mark) = j.get("github").and_then(|g| g.get("close_out")) else {
         return false;
     };

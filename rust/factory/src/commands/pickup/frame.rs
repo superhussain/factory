@@ -227,6 +227,7 @@ pub(super) fn run_passes(
         audit_pickup_push(io, home, data.as_ref())?;
         orphan_pickup_scan(io, home)?;
         outcomes_pickup_record(io, home)?;
+        workspace_sweep_pass(io, home, started)?;
         if let Err(e) = refresh_job_settings(home, &skill_roots()) {
             let _ = io.err.write_all(e.stderr.as_bytes());
             errln!(
@@ -249,8 +250,19 @@ pub(super) fn run_passes(
     )
 }
 
+const TRIAGE_SWEEP_FILE: &str = "backlog-triage-sweep.json";
+
 pub(super) fn triage_sweep_due(home: &Path, stamp: &str) -> bool {
-    let Some(data) = read_json(&home.join("backlog-triage-sweep.json")) else {
+    sweep_due(home, TRIAGE_SWEEP_FILE, stamp)
+}
+
+pub(super) fn save_triage_sweep(home: &Path, stamp: &str) -> Res<()> {
+    save_sweep(home, TRIAGE_SWEEP_FILE, stamp)
+}
+
+/// Whether the sweep that keeps its last start in <home>/file may run at stamp.
+pub(super) fn sweep_due(home: &Path, file: &str, stamp: &str) -> bool {
+    let Some(data) = read_json(&home.join(file)) else {
         return true;
     };
     if !data.is_object() || !eq_int(data.get("version"), 1) {
@@ -262,12 +274,12 @@ pub(super) fn triage_sweep_due(home: &Path, stamp: &str) -> bool {
     ) else {
         return true;
     };
-    !(0..TRIAGE_SWEEP_MINUTES * 60).contains(&(at - last))
+    !(0..SWEEP_MINUTES * 60).contains(&(at - last))
 }
 
-pub(super) fn save_triage_sweep(home: &Path, stamp: &str) -> Res<()> {
+pub(super) fn save_sweep(home: &Path, file: &str, stamp: &str) -> Res<()> {
     write_file(
-        &home.join("backlog-triage-sweep.json"),
+        &home.join(file),
         &(dumps(&json!({"version": 1, "at": stamp}), INDENT2) + "\n"),
     )
 }

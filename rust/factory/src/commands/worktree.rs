@@ -12,13 +12,13 @@ use serde_json::{json, Value};
 use crate::cli::Call;
 use crate::commands::dev_port::release_port;
 use crate::commands::disk;
-use crate::commands::ops::clean_temp;
+use crate::commands::ops::{clean_temp, norm_folder};
 use crate::shared::board::{job_branch, on_job_branch, own_branch, read_board, NOT_REMOVED};
 use crate::shared::board_client;
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{PROJECT_SLUG, TERMINAL};
 use crate::shared::exit::{exit, fail, Res};
-use crate::shared::fs::{contained, is_link, resolve, temp_root};
+use crate::shared::fs::{contained, create_dir_private, is_link, resolve, temp_root};
 use crate::shared::home::{device_name, factory_home};
 use crate::shared::proc::{
     capture, capture_input, git, git_guard, git_ok, origin_git, touches_files, which,
@@ -1602,21 +1602,8 @@ pub(crate) fn cleanup_temp(
     }
 }
 
-/// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
-pub(crate) fn save_patch(
-    home: &Path,
-    slug: &str,
-    job_id: &str,
-    wt: &Path,
-) -> Result<Option<String>, String> {
-    let wt_text = wt.to_string_lossy();
-    let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
-    let status = git_in(&["status", "--porcelain"])?;
-    if status.lines().all(crate::commands::ops::is_context_scratch) {
-        return Ok(None);
-    }
-    let head =
-        git_in(&["rev-parse", "--verify", "HEAD"]).map_err(|_| "no HEAD commit".to_string())?;
+/// <home>/backups/<slug>/<id>/, made private, or why it cannot be used.
+fn backup_folder(home: &Path, slug: &str, job_id: &str) -> Result<PathBuf, String> {
     let backups = home.join("backups");
     let folder = backups.join(slug).join(job_id);
     if let Some(link) = [backups.clone(), backups.join(slug), folder.clone()]
@@ -1632,7 +1619,166 @@ pub(crate) fn save_patch(
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))
             .map_err(|e| os_error(&e, Some(&folder)))?;
     }
-    let file = folder.join(format_stamp(unix_now()).replace(['-', ':'], "") + ".patch");
+    Ok(folder)
+}
+
+fn backup_stamp() -> String {
+    format_stamp(unix_now()).replace(['-', ':'], "")
+}
+
+/// The backup to name for new, a fresh <stamp>.patch or <stamp>-context/. When the newest earlier
+/// one of its kind beside it holds the same, new is deleted and that one is returned.
+pub(crate) fn drop_repeat(new: PathBuf) -> PathBuf {
+    let name = new.file_name().unwrap_or_default().to_string_lossy();
+    let kind = name.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, 'T' | 'Z'));
+    let earlier = new.parent().and_then(|folder| {
+        fs::read_dir(folder)
+            .ok()?
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(kind) && n.len() == name.len() && n.as_str() < &*name)
+            .max()
+            .map(|n| folder.join(n))
+    });
+    match earlier {
+        Some(earlier) if same_content(&earlier, &new).unwrap_or(false) => {
+            let _ = if new.is_dir() {
+                fs::remove_dir_all(&new)
+            } else {
+                fs::remove_file(&new)
+            };
+            earlier
+        }
+        _ => new,
+    }
+}
+
+/// Whether a and b hold the same paths, link targets and bytes.
+fn same_content(a: &Path, b: &Path) -> io::Result<bool> {
+    let (kind_a, kind_b) = (fs::symlink_metadata(a)?, fs::symlink_metadata(b)?);
+    if kind_a.file_type() != kind_b.file_type() {
+        return Ok(false);
+    }
+    if kind_a.is_symlink() {
+        return Ok(fs::read_link(a)? == fs::read_link(b)?);
+    }
+    if kind_a.is_file() {
+        return Ok(kind_a.len() == kind_b.len() && fs::read(a)? == fs::read(b)?);
+    }
+    let names = |dir: &Path| -> io::Result<Vec<_>> {
+        let mut names = fs::read_dir(dir)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    };
+    let inside = names(a)?;
+    if inside != names(b)? {
+        return Ok(false);
+    }
+    for name in inside {
+        if !same_content(&a.join(&name), &b.join(&name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether git finds its worktree at cwd itself. A folder that lost its .git belongs to the
+/// repository above it.
+pub(crate) fn is_worktree_root(cwd: &Path) -> bool {
+    let found = git_out(
+        &cwd.to_string_lossy(),
+        &["rev-parse", "--show-toplevel"],
+        Some(git_timeout()),
+    );
+    found.is_ok_and(|top| {
+        let real = |p: &Path| resolve(p).ok().map(|p| norm_folder(&p.to_string_lossy()));
+        let top = real(Path::new(strip(&top)));
+        top.is_some() && top == real(cwd)
+    })
+}
+
+/// Copy the untracked .context/ files `git clean` would delete to a new private
+/// <home>/backups/<slug>/<id>/<stamp>-context/, and return that folder; None without such files.
+/// A link is copied as a link.
+pub(crate) fn save_context(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let listed = git_out(
+        &wt.to_string_lossy(),
+        &[
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+            ".context",
+        ],
+        Some(git_timeout()),
+    )?;
+    // A trailing slash is a nested repository, which `git clean -fd` keeps.
+    let files: Vec<&str> = listed
+        .split('\0')
+        .filter(|p| !p.is_empty() && !p.ends_with('/'))
+        .collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let copy = backup_folder(home, slug, job_id)?.join(backup_stamp() + "-context");
+    create_dir_private(&copy).map_err(|e| os_error(&e, Some(&copy)))?;
+    for file in files {
+        let from = wt.join(file);
+        let to = copy.join(file.strip_prefix(".context/").unwrap_or(file));
+        if let Err(e) = copy_private(&from, &to) {
+            let _ = fs::remove_dir_all(&copy);
+            return Err(os_error(&e, Some(&from)));
+        }
+    }
+    Ok(Some(copy))
+}
+
+/// Copy one file, or one link as a link, to a new private file, making its folders.
+fn copy_private(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(folder) = to.parent() {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.recursive(true).create(folder)?;
+    }
+    if is_link(from)? {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+        #[cfg(not(unix))]
+        return Err(io::Error::other("is a symlink or junction"));
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    io::copy(&mut fs::File::open(from)?, &mut options.open(to)?)?;
+    Ok(())
+}
+
+/// After saving a dirty worktree's tracked changes and untracked files as a checked patch under <home>/backups/<slug>/<id>/, its saved entry; None when the worktree is clean.
+pub(crate) fn save_patch(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> Result<Option<String>, String> {
+    let wt_text = wt.to_string_lossy();
+    let git_in = |args: &[&str]| git_out(&wt_text, args, Some(git_timeout()));
+    let status = git_in(&["status", "--porcelain"])?;
+    if status.lines().all(crate::commands::ops::is_context_scratch) {
+        return Ok(None);
+    }
+    let head =
+        git_in(&["rev-parse", "--verify", "HEAD"]).map_err(|_| "no HEAD commit".to_string())?;
+    let folder = backup_folder(home, slug, job_id)?;
+    let file = folder.join(backup_stamp() + ".patch");
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -1689,6 +1835,32 @@ pub(crate) fn save_patch(
     Ok(Some(format!("{} applies to {head}", file.display())))
 }
 
+/// `save_patch`, then reset the worktree and remove its untracked files, or only its untracked
+/// .context/ when nothing needed saving. Returns the saved entry and why the worktree is not clean.
+pub(crate) fn save_and_reset(
+    home: &Path,
+    slug: &str,
+    job_id: &str,
+    wt: &Path,
+) -> (Option<String>, Option<String>) {
+    let wt_text = wt.to_string_lossy();
+    let run = |args: &[&str]| first_error(&wt_text, args, Some(git_timeout()));
+    match save_patch(home, slug, job_id, wt) {
+        Ok(None) => {
+            let error = run(&["clean", "-fdq", "--", ".context"]);
+            (None, error.map(|e| format!("scratch not removed: {e}")))
+        }
+        Ok(Some(entry)) => {
+            let error = run(&["reset", "-q", "--hard", "HEAD"]).or_else(|| run(&["clean", "-fdq"]));
+            (
+                Some(entry),
+                error.map(|e| format!("patch saved but not reset: {e}")),
+            )
+        }
+        Err(e) => (None, Some(format!("changes not saved: {e}"))),
+    }
+}
+
 /// (removed, saved, left, skipped) after cleanup of every merged or closed board job whose worktree or board branch this host still holds, with one skipped entry per project with no checkout. A job whose board branch is a base branch or an unsafe name keeps everything and is listed in left.
 fn cleanup_all_jobs(
     home: &Path,
@@ -1742,29 +1914,9 @@ fn cleanup_all_jobs(
         let alive = if wt.exists() { stop_pids(&wt) } else { None };
         let mut not_reset = None;
         if alive.as_ref().is_some_and(Vec::is_empty) {
-            match save_patch(home, &project, &job_id, &wt) {
-                Ok(None) => {
-                    let wt_text = wt.to_string_lossy();
-                    not_reset = first_error(
-                        &wt_text,
-                        &["clean", "-fdq", "--", ".context"],
-                        Some(git_timeout()),
-                    )
-                    .map(|reason| format!("scratch not removed: {reason}"));
-                }
-                Ok(Some(entry)) => {
-                    saved.push(entry);
-                    let wt_text = wt.to_string_lossy();
-                    not_reset = first_error(
-                        &wt_text,
-                        &["reset", "-q", "--hard", "HEAD"],
-                        Some(git_timeout()),
-                    )
-                    .or_else(|| first_error(&wt_text, &["clean", "-fdq"], Some(git_timeout())))
-                    .map(|reason| format!("patch saved but not reset: {reason}"));
-                }
-                Err(reason) => not_reset = Some(format!("changes not saved: {reason}")),
-            }
+            let (entry, error) = save_and_reset(home, &project, &job_id, &wt);
+            saved.extend(entry);
+            not_reset = error;
         }
         let (mut job_removed, mut job_left) = match not_reset {
             Some(error) => (

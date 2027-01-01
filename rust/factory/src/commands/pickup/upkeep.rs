@@ -544,6 +544,57 @@ pub(super) fn outcomes_pickup_record(io: &mut Io, home: &Path) -> Res<()> {
     Ok(())
 }
 
+fn sweep_workspaces(home: &Path) -> Res<Vec<ops::Swept>> {
+    #[cfg(test)]
+    if let Some(f) = fake!(sweep_workspaces) {
+        return f(home);
+    }
+    ops::sweep_workspaces(home)
+}
+
+/// Archive finished jobs' Paseo workspaces at most once every SWEEP_MINUTES. Best effort: a failed
+/// sweep costs one warning, and the next one tries again.
+pub(super) fn workspace_sweep_pass(io: &mut Io, home: &Path, started: &str) -> Res<()> {
+    #[cfg(test)]
+    if let Some(f) = fake!(workspace_sweep_pass) {
+        f(home);
+        return Ok(());
+    }
+    if paseo_bin().is_none()
+        || host_paseo_server().is_none()
+        || !sweep_due(home, WORKSPACE_SWEEP_FILE, started)
+    {
+        return Ok(());
+    }
+    save_sweep(home, WORKSPACE_SWEEP_FILE, started)?;
+    let swept = match sweep_workspaces(home) {
+        Ok(swept) => swept,
+        Err(e) => {
+            let _ = io.err.write_all(e.stderr.as_bytes());
+            errln!(
+                io,
+                "workspace sweep stopped (exit {}); it runs again in {SWEEP_MINUTES} minutes",
+                e.code
+            );
+            return Ok(());
+        }
+    };
+    for s in swept.iter().filter(|s| s.finished) {
+        let of = format!(
+            "workspace {} of {} {}",
+            s.wks,
+            s.job,
+            s.project.as_deref().unwrap_or_default()
+        );
+        match &s.outcome {
+            Ok(None) => outln!(io, "archived {of}"),
+            Ok(Some(entry)) => outln!(io, "archived {of}, leftovers saved: {entry}"),
+            Err(reason) => outln!(io, "kept {of}: {reason}"),
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn retro_pushed_today(home: &Path) -> bool {
     let (utc, offset) = local_now();
     ran_today(&home.join(RETRO_PUSH_FILE), &local_date(utc, offset))

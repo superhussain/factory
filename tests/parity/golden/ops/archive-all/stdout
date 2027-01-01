@@ -1,0 +1,16 @@
+{
+  "archived": [
+    {
+      "job": "sample/042-dark-mode",
+      "workspace": "wks_0a1b",
+      "saved": null
+    }
+  ],
+  "kept": [
+    {
+      "job": "sample/043-other",
+      "workspace": "wks_9z",
+      "reason": "043-other is at build"
+    }
+  ]
+}

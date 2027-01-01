@@ -229,10 +229,12 @@ feature.
     one with `keep` set, or one whose save failed, and prints the reason instead.
     An output with a `reason` is patched as `{"note": "<reason>"}`.
     A session that will start another job after this one skips both archive-workspace
-    calls and asks about held items once, at its end. `archive-workspace` prints its JSON and exits 0. A detached child archives the workspace about 3 seconds
-    later, then this session's agent if it is still running, and writes any failure, with a UTC
-    timestamp and the job, to `<home>/logs/archive-workspace.log`, which moves to
-    `archive-workspace.log.1` at 1 MiB.
+    calls and asks about held items once, at its end. `archive-workspace` prints its JSON and exits 0.
+    A detached child archives the workspace once this session's turn ends, waiting up to 30
+    minutes, then this session's agent if Paseo has not. Pickup's sweep, the same as
+    `factory archive-workspace --all`, retries a merged or closed job's workspace later. The
+    child writes any failure, with a UTC timestamp and the job, to
+    `<home>/logs/archive-workspace.log`, which moves to `archive-workspace.log.1` at 1 MiB.
     A stderr line is patched as
     `{"note": "workspace archive failed: <stderr line>"}`.
 
