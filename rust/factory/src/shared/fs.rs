@@ -338,7 +338,7 @@ pub fn temp_root() -> Res<PathBuf> {
 fn refused(path: &Path) -> Exit {
     fail(
         format!(
-            "{} is a link or a file; remove it, then run prompt again",
+            "{} is a link or a file; remove it, then run the command again",
             path.display()
         ),
         6,
@@ -422,7 +422,7 @@ fn create_and_secure(path: &Path, uid: Option<u32>) -> Res<()> {
         if uid.is_some_and(|uid| st.uid() != uid) {
             return Err(fail(
                 format!(
-                    "{} belongs to another account; remove it, then run prompt again",
+                    "{} belongs to another account; ask its owner or an administrator to remove it, then run the command again",
                     path.display()
                 ),
                 6,
@@ -557,7 +557,7 @@ mod tests {
         std::os::unix::fs::symlink(&real, &path).unwrap();
         let e = make_job_temp("prompt-test", &job).unwrap_err();
         let want = format!(
-            "{} is a link or a file; remove it, then run prompt again\n",
+            "{} is a link or a file; remove it, then run the command again\n",
             path.display()
         );
         assert_eq!((e.code, e.stderr), (6, want));
@@ -610,7 +610,7 @@ mod tests {
         let uid = unsafe { getuid() };
         let e = create_and_secure(&path, Some(uid + 1)).unwrap_err();
         let want = format!(
-            "{} belongs to another account; remove it, then run prompt again\n",
+            "{} belongs to another account; ask its owner or an administrator to remove it, then run the command again\n",
             path.display()
         );
         assert_eq!((e.code, e.stderr), (6, want));
