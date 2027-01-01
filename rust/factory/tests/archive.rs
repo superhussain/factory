@@ -257,6 +257,11 @@ fn result_line(out: &std::process::Output) -> Value {
         .unwrap_or_else(|| panic!("{stdout}"))
 }
 
+/// A `paseo workspace ls` row for a worktree workspace.
+fn space(id: &str, cwd: &Path) -> Value {
+    json!({"workspaceId": id, "cwd": cwd, "isolation": "worktree"})
+}
+
 /// A fake paseo that logs every call to `calls`. `archive` is the shell body run for `workspace archive`.
 fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool, agent_code: i32) {
     use std::os::unix::fs::PermissionsExt;
@@ -268,6 +273,9 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
     let agents = bin.join("agents.json");
     fs::write(&agents, "[]").unwrap();
     let agents = agents.to_str().unwrap();
+    let spaces = bin.join("spaces.json");
+    fs::write(&spaces, json!([space("wks_0a1b", wt)]).to_string()).unwrap();
+    let spaces = spaces.to_str().unwrap();
     fs::write(
         &paseo,
         format!(
@@ -275,7 +283,7 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
              \"status --json\") cat {status} ;;\n\
              \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}, \"PendingPermissions\": []}}' ;;\n\
              \"ls -g\") cat {agents} ;;\n\
-             \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
+             \"workspace ls\") cat {spaces} ;;\n\
              \"workspace archive\") {archive} ;;\n\
              \"archive \"*) exit {agent_code} ;;\n\
              *) exit 1 ;;\nesac\n"
@@ -1064,5 +1072,424 @@ fn archive_workspace_parked_check() {
     let line = result_line(&check(&f));
     assert_eq!(line["would_archive"], "wks_0a1b", "{line}");
     assert_eq!(line["archived"], Value::Null, "{line}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// 2026-11-24T12:00:00Z, the time of every sweep below.
+const SWEEP_NOW: &str = "1795521600";
+
+/// `archive-workspace --all` outside a Paseo session.
+fn archive_all(f: &Fixture) -> std::process::Output {
+    factory(f, "")
+        .args(["archive-workspace", "--all"])
+        .env("FACTORY_PARITY_NOW", SWEEP_NOW)
+        .output()
+        .unwrap()
+}
+
+/// agent-1, idle in wks_0a1b since 2026-11-20, with `patch` on top.
+fn quiet_agent(patch: Value) -> Value {
+    let mut agent = json!({"id": "agent-1", "status": "idle", "workspaceId": "wks_0a1b",
+        "waitingOn": 0, "updatedAt": "2026-11-20T00:00:00.000Z"});
+    for (key, value) in patch.as_object().unwrap() {
+        agent[key] = value.clone();
+    }
+    agent
+}
+
+fn write_spaces(f: &Fixture, spaces: Value) {
+    fs::write(f.bin.join("spaces.json"), spaces.to_string()).unwrap();
+}
+
+#[test]
+fn archive_all_archives_finished_jobs() {
+    for stage in ["merged", "closed"] {
+        let other = json!({"id": "043-other", "project": "sample", "stage": "build"});
+        let mut board = build_board(&[other]);
+        board["jobs"][0]["stage"] = json!(stage);
+        let f = setup_board(&format!("all-{stage}"), &board.to_string());
+        let head = git(&f.wt, &f.global, &["rev-parse", "HEAD"]);
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, &refuse_dirty(&f.wt), true, 0);
+        let closed = json!({"id": "agent-2", "status": "closed", "waitingOn": 1});
+        paseo_agents(&f, json!([quiet_agent(json!({})), quiet_agent(closed)]));
+        write_spaces(
+            &f,
+            json!([
+                space("wks_0a1b", &f.wt),
+                space("wks_9z", &f.tmp.join("factory-043-other-2"))
+            ]),
+        );
+        let out = archive_all(&f);
+        println!("{}", String::from_utf8_lossy(&out.stdout));
+        assert!(out.status.success(), "{out:?}");
+        let patch = f
+            .home
+            .join("backups/sample/042-dark-mode/20261124T120000Z.patch");
+        let want = format!(
+            r#"{{
+  "archived": [
+    {{
+      "job": "sample/042-dark-mode",
+      "workspace": "wks_0a1b",
+      "saved": "{} applies to {head}"
+    }}
+  ],
+  "kept": [
+    {{
+      "job": "sample/043-other",
+      "workspace": "wks_9z",
+      "reason": "043-other is at build"
+    }}
+  ]
+}}
+"#,
+            patch.display()
+        );
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
+        assert!(fs::read_to_string(&patch).unwrap().contains("notes.txt"));
+        let seen = fs::read_to_string(&calls).unwrap();
+        assert_eq!(seen.matches("workspace archive").count(), 1, "{seen}");
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn archive_all_skips_other_workspaces() {
+    let f = setup("all-skips");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    write_spaces(
+        &f,
+        json!([
+            space("wks_7c", &f.tmp.join("sweep-nov")),
+            space("wks_8d", &f.tmp.join("042-dark-mode"))
+        ]),
+    );
+    let out = archive_all(&f);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        json!({"archived": [], "kept": []})
+    );
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(!seen.contains("workspace archive"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// Replaces `from` in the fake paseo script.
+fn patch_paseo(f: &Fixture, from: &str, to: &str) {
+    let paseo = f.bin.join("paseo");
+    let script = fs::read_to_string(&paseo).unwrap();
+    assert!(script.contains(from), "{script}");
+    fs::write(&paseo, script.replace(from, to)).unwrap();
+}
+
+fn decision(f: &Fixture, text: &[u8]) {
+    let folder = f.home.join("jobs/sample/042-dark-mode");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("decision.md"), text).unwrap();
+}
+
+/// What one kept workspace starts from: a patch for the 042-dark-mode row, one for agent-1, and
+/// any other change to the fixture.
+type Kept = (&'static str, Value, Value, fn(&Fixture), &'static str);
+
+#[test]
+fn archive_all_keeps() {
+    let none = || json!({});
+    let same: fn(&Fixture) = |_| {};
+    let rows: Vec<Kept> = vec![
+        (
+            "ls-fails",
+            none(),
+            none(),
+            |f| fs::write(f.bin.join("agents.json"), "not json").unwrap(),
+            "paseo ls failed",
+        ),
+        (
+            "running",
+            none(),
+            json!({"status": "running"}),
+            same,
+            "agent agent-1 is running",
+        ),
+        (
+            "asks",
+            none(),
+            none(),
+            |f| patch_paseo(f, "\"PendingPermissions\": []", "\"PendingPermissions\": [{}]"),
+            "agent agent-1 waits for an answer",
+        ),
+        (
+            "asks-unknown",
+            none(),
+            none(),
+            |f| patch_paseo(f, "\"PendingPermissions\": []", "\"Other\": []"),
+            "agent agent-1 permission state unknown",
+        ),
+        (
+            "stage",
+            json!({"stage": "build"}),
+            none(),
+            same,
+            "042-dark-mode is at build",
+        ),
+        (
+            "parked",
+            json!({"stage": "build", "needs_host": "host-b"}),
+            none(),
+            same,
+            "042-dark-mode is at build",
+        ),
+        (
+            "in-use",
+            none(),
+            none(),
+            same,
+            "workspace wks_0a1b still has open jobs: 043-other",
+        ),
+        (
+            "needs",
+            json!({"needs": "pick a color"}),
+            none(),
+            same,
+            "042-dark-mode needs a person",
+        ),
+        (
+            "close-out",
+            json!({"github": {"close_out": {"due": "2026-11-24T00:00:00Z"}}}),
+            none(),
+            same,
+            "042-dark-mode still owes its close-out",
+        ),
+        (
+            "rollout",
+            none(),
+            none(),
+            |f| {
+                decision(
+                    f,
+                    b"APPROVE\n\n## Rollout\n\n| Host | Step | Result |\n| --- | --- | --- |\n| host-a | one | for a person, declined |\n| host-b | two | for a person |\n",
+                )
+            },
+            "042-dark-mode has a rollout step for a person",
+        ),
+        (
+            "decision",
+            none(),
+            none(),
+            |f| decision(f, b"\xff"),
+            "cannot read decision.md",
+        ),
+        (
+            "waits-on",
+            none(),
+            json!({"waitingOn": 1}),
+            same,
+            "agent agent-1 waits on 1 task",
+        ),
+        (
+            "background",
+            none(),
+            json!({"waitingOn": null, "backgroundWork": {"count": 2}}),
+            same,
+            "agent agent-1 waits on 2 tasks",
+        ),
+        (
+            "active",
+            none(),
+            json!({"updatedAt": "2026-11-24T11:55:30.000Z"}),
+            same,
+            "agent agent-1 was active 4 minutes ago",
+        ),
+        (
+            "activity-unknown",
+            none(),
+            json!({"updatedAt": "soon"}),
+            same,
+            "agent agent-1 last activity unknown",
+        ),
+        (
+            "spaces-fail",
+            none(),
+            none(),
+            |f| {
+                let calls = f.tmp.join("paseo-calls");
+                let second = format!(
+                    "\"workspace ls\") [ \"$(grep -c 'workspace ls' {})\" -gt 1 ] && exit 1; cat",
+                    calls.display()
+                );
+                patch_paseo(f, "\"workspace ls\") cat", &second);
+            },
+            "paseo workspace ls failed",
+        ),
+        (
+            "shared",
+            none(),
+            none(),
+            |f| {
+                let mut local = space("wks_9z", &f.wt);
+                local["isolation"] = json!("local");
+                write_spaces(f, json!([space("wks_0a1b", &f.wt), local]));
+            },
+            "shares its folder with wks_9z",
+        ),
+        (
+            "label",
+            none(),
+            none(),
+            |f| serve_paseo(&f.bin, true, json!({"workspace": {"labels": ["poc"]}})),
+            "workspace wks_0a1b is labeled poc",
+        ),
+        (
+            "labels-unread",
+            none(),
+            none(),
+            |f| fs::write(f.bin.join("status.json"), "not json").unwrap(),
+            "workspace wks_0a1b labels unknown: paseo status failed",
+        ),
+        (
+            "unpushed",
+            none(),
+            none(),
+            |f| {
+                git(&f.wt, &f.global, &["commit", "-q", "-am", "b"]);
+            },
+            "1 unpushed commit",
+        ),
+        (
+            "git-fails",
+            none(),
+            none(),
+            |f| {
+                git(&f.wt, &f.global, &["config", "filter.a=b.clean", "x"]);
+            },
+            "git status failed: filter driver 'a=b' cannot be switched off",
+        ),
+        (
+            "not-saved",
+            none(),
+            none(),
+            |f| std::os::unix::fs::symlink(&f.tmp, f.home.join("backups")).unwrap(),
+            "leftovers not saved: {home}/backups is a symlink or junction",
+        ),
+        (
+            "refused",
+            none(),
+            none(),
+            |f| {
+                let blocked = format!("\"workspace archive\") echo '{BLOCKED}' >&2; exit 1 ;;");
+                patch_paseo(f, "\"workspace archive\") : ;;", &blocked);
+            },
+            "paseo workspace archive wks_0a1b exit 1: Archive blocked: 1 agent is still running and will be stopped.",
+        ),
+        (
+            "no-job",
+            json!({"id": "041-gone"}),
+            none(),
+            same,
+            "no job on the board",
+        ),
+        (
+            "not-worktree",
+            none(),
+            none(),
+            |f| {
+                let mut local = space("wks_0a1b", &f.wt);
+                local["isolation"] = json!("local");
+                write_spaces(f, json!([local]));
+            },
+            "not a worktree workspace",
+        ),
+        (
+            "bad-target",
+            json!({"project": "../x"}),
+            none(),
+            same,
+            "not a valid job target",
+        ),
+    ];
+    for (name, row, agent, change, reason) in rows {
+        let other = json!({"id": "043-other", "project": "sample", "stage": "build",
+            "paseo": {"server": "srv_1", "agent": "agent-1"}});
+        let more = if name == "in-use" {
+            vec![other]
+        } else {
+            vec![]
+        };
+        let mut board = build_board(&more);
+        board["jobs"][0]["stage"] = json!("merged");
+        for (key, value) in row.as_object().unwrap() {
+            board["jobs"][0][key] = value.clone();
+        }
+        let f = setup_board(&format!("keeps-{name}"), &board.to_string());
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+        paseo_agents(&f, json!([quiet_agent(agent)]));
+        change(&f);
+        let out = archive_all(&f);
+        assert!(out.status.success(), "{name}: {out:?}");
+        let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["archived"], json!([]), "{name}");
+        let reason = reason.replace("{home}", f.home.to_str().unwrap());
+        assert_eq!(got["kept"][0]["workspace"], "wks_0a1b", "{name}");
+        assert_eq!(got["kept"][0]["reason"], reason, "{name}");
+        let job = match name {
+            "no-job" => "042-dark-mode",
+            "bad-target" => "../x/042-dark-mode",
+            _ => "sample/042-dark-mode",
+        };
+        assert_eq!(got["kept"][0]["job"], job, "{name}");
+        let seen = fs::read_to_string(&calls).unwrap();
+        assert_eq!(
+            seen.contains("workspace archive"),
+            name == "refused",
+            "{name}: {seen}"
+        );
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+#[test]
+fn archive_all_keeps_a_worktree_it_cannot_reset() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = setup("all-not-reset");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    paseo_agents(&f, json!([quiet_agent(json!({}))]));
+    let mode = |bits| fs::set_permissions(&f.wt, fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o555);
+    let root = fs::write(f.wt.join("probe"), "").is_ok();
+    let out = archive_all(&f);
+    mode(0o755);
+    if !root {
+        let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let reason = got["kept"][0]["reason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("patch saved but not reset: "),
+            "{reason}"
+        );
+        let seen = fs::read_to_string(&calls).unwrap();
+        assert!(!seen.contains("workspace archive"), "{seen}");
+    }
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_all_takes_no_other_argument() {
+    let f = setup("all-usage");
+    for args in [["--all", "--check"], ["sample/042-dark-mode", "--all"]] {
+        let out = factory(&f, "")
+            .arg("archive-workspace")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "usage: archive-workspace <project-slug>/<job-id> [--check] | --all\n"
+        );
+    }
     fs::remove_dir_all(&f.tmp).unwrap();
 }

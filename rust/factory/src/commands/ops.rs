@@ -932,11 +932,29 @@ fn start_archive(home: &Path, wks: &str, agent: &str, job: &str) -> io::Result<(
 pub fn archive_workspace(call: &Call) -> Res<()> {
     let flags = &call.args[1..];
     let check = flags == ["--check"];
-    if !flags.is_empty() && !check {
+    let all = call.args[0] == "--all";
+    if !flags.is_empty() && (all || !check) {
         return Err(fail(
-            "usage: archive-workspace <project-slug>/<job-id> [--check]",
+            "usage: archive-workspace <project-slug>/<job-id> [--check] | --all",
             2,
         ));
+    }
+    if all {
+        let (mut archived, mut kept) = (Vec::new(), Vec::new());
+        for s in sweep_workspaces(&factory_home()?)? {
+            let job = s
+                .project
+                .map_or(s.job.clone(), |p| format!("{p}/{}", s.job));
+            match s.outcome {
+                Ok(saved) => archived.push(json!({"job": job, "workspace": s.wks, "saved": saved})),
+                Err(reason) => kept.push(json!({"job": job, "workspace": s.wks, "reason": reason})),
+            }
+        }
+        println!(
+            "{}",
+            dumps(&json!({"archived": archived, "kept": kept}), INDENT2)
+        );
+        return Ok(());
     }
     let (home, slug, job_id) = r2_target(&call.args[0], true)?;
     archive_run(&home, &slug, &job_id, check, &|line| println!("{line}"))
@@ -1437,6 +1455,60 @@ fn archive_once(
         home, jobs, job_id, wks, &server, own, &agents, &device, &hosts,
     );
     Ok(saved)
+}
+
+/// What the sweep did with one `factory-<id>` workspace: the patch it saved, or why it kept it.
+pub(crate) struct Swept {
+    pub project: Option<String>,
+    pub job: String,
+    pub wks: String,
+    /// Whether the job is merged or closed.
+    pub finished: bool,
+    pub outcome: Result<Option<String>, String>,
+}
+
+/// Archive this host's `factory-<id>` and `factory-<id>-<n>` workspaces whose job is merged or
+/// closed, one guarded attempt each.
+pub(crate) fn sweep_workspaces(home: &Path) -> Res<Vec<Swept>> {
+    if paseo_bin().is_none() {
+        return Err(fail("paseo is not on PATH", 1));
+    }
+    if paseo_server().is_none() {
+        return Err(fail(NO_SERVER, 1));
+    }
+    let spaces = workspaces()?;
+    let board = read_board(home)?;
+    let jobs = board_jobs(&board)?;
+    let mut swept = Vec::new();
+    for space in &spaces {
+        let cwd = space.get("cwd").and_then(Value::as_str);
+        let Some((folder, job_id, row)) = cwd.and_then(|cwd| folder_job(jobs, cwd)) else {
+            continue;
+        };
+        let text = |key| row.and_then(|j| j.get(key)?.as_str());
+        let project = text("project").map(String::from);
+        let slug = project.as_deref().unwrap_or_default();
+        let finished = text("stage").is_some_and(|s| TERMINAL.contains(&s));
+        let outcome = match (row, worktree_id(space)) {
+            (None, _) => Err("no job on the board".into()),
+            (_, None) => Err("not a worktree workspace".into()),
+            _ if !valid_job_target(slug, &job_id) => Err("not a valid job target".into()),
+            (Some(row), _) if !finished => {
+                Err(format!("{job_id} is at {}", py_str(row.get("stage"))))
+            }
+            (_, Some(wks)) => {
+                archive_once(home, slug, &job_id, wks, None).map_err(|hold| hold.reason)
+            }
+        };
+        swept.push(Swept {
+            job: if row.is_some() { job_id } else { folder },
+            project,
+            wks: py_str(space.get("workspaceId")),
+            finished,
+            outcome,
+        });
+    }
+    Ok(swept)
 }
 
 /// Run `attempt` after growing sleeps until it archives the workspace, hits a reason that waiting
