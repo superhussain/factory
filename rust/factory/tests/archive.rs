@@ -14,7 +14,7 @@ const BOARD: &str = r#"{"updated":"2026-11-01T00:00:00Z","jobs":[{"id":"042-dark
 const HOSTS: &str =
     r#"[{"id":"host-b","state":"active","status":{"scheduler":"cron"},"offline":true}]"#;
 /// The last calls of archive-finish. Nothing writes to the fixture folder after them.
-const FINISHED: &str = "workspace archive wks_0a1b\ninspect agent-1 --json\n";
+const FINISHED: &str = "workspace archive wks_0a1b\narchive agent-1\n";
 /// What Paseo prints when a running agent keeps a workspace from being archived.
 const BLOCKED: &str = "Archive blocked: 1 agent is still running and will be stopped.";
 const NEEDS_HOST: &str = r#"{"needs_host":"host-b"}"#;
@@ -59,7 +59,8 @@ fn setup_board(name: &str, board: &str) -> Fixture {
     fs::create_dir_all(&tmp).unwrap();
     let tmp = fs::canonicalize(&tmp).unwrap();
     let global = tmp.join("gitconfig");
-    fs::write(&global, "").unwrap();
+    // The user's own ignore file may list .context/.
+    fs::write(&global, "[core]\n\texcludesFile = /dev/null\n").unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -394,11 +395,11 @@ fn archive_finish_cmd(f: &Fixture, job: &str) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
     cmd.arg("--home")
         .arg(&f.home)
-        .args(["archive-finish"])
-        .arg(f.bin.join("paseo"))
-        .args(["wks_0a1b", "agent-1", job])
+        .args(["archive-finish", "wks_0a1b", "agent-1", job])
         .env("PATH", &f.path)
         .env("PASEO_HOME", &f.paseo_home)
+        .env("GIT_CONFIG_GLOBAL", &f.global)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("FACTORY_PARITY_NOW", "0")
         .stdin(std::process::Stdio::null());
     cmd
@@ -612,7 +613,7 @@ fn archive_finish_archives_agent_left() {
     let out = archive_finish(&f, "sample/042-dark-mode");
     assert!(out.status.success(), "{out:?}");
     let seen = fs::read_to_string(&calls).unwrap();
-    assert!(seen.contains("archive agent-1 --force"), "{seen}");
+    assert!(seen.ends_with(FINISHED), "{seen}");
     fs::remove_dir_all(&f.tmp).unwrap();
 }
 
@@ -626,7 +627,7 @@ fn archive_finish_reports_agent_archive_failure() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(
         err,
-        "1970-01-01T00:00:00Z sample/042-dark-mode workspace wks_0a1b archived, but agent archive failed: paseo archive agent-1 exit 3\n"
+        "1970-01-01T00:00:00Z sample/042-dark-mode workspace wks_0a1b archived, but agent agent-1 was not: paseo archive agent-1 exit 3\n"
     );
     fs::remove_dir_all(&f.tmp).unwrap();
 }
@@ -635,16 +636,91 @@ fn archive_finish_reports_agent_archive_failure() {
 fn archive_finish_reports_workspace_archive_failure() {
     let f = setup("workspace-fails");
     let calls = f.tmp.join("paseo-calls");
-    fake_paseo(&f.bin, &f.wt, &calls, "exit 4", false, 0);
+    fake_paseo(
+        &f.bin,
+        &f.wt,
+        &calls,
+        "echo 'disk  is busy'; exit 4",
+        false,
+        0,
+    );
     let out = archive_finish(&f, "sample/042-dark-mode");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(
         err,
-        "1970-01-01T00:00:00Z sample/042-dark-mode paseo workspace archive wks_0a1b exit 4\n"
+        "1970-01-01T00:00:00Z sample/042-dark-mode workspace wks_0a1b kept: paseo workspace archive wks_0a1b exit 4: disk is busy\n"
     );
     let seen = fs::read_to_string(&calls).unwrap();
-    assert!(!seen.contains("inspect"), "{seen}");
+    assert!(!seen.contains("archive agent-1"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_accepts_an_archived_agent() {
+    for (name, text) in [
+        ("agent-archived", "Agent agent-1 is already archived"),
+        ("agent-gone", "Agent not found: agent-1"),
+    ] {
+        let f = setup(name);
+        git(&f.wt, &f.global, &["reset", "-q", "--hard"]);
+        git(&f.wt, &f.global, &["clean", "-fdq"]);
+        let calls = f.tmp.join("paseo-calls");
+        fake_paseo(&f.bin, &f.wt, &calls, ":", true, 3);
+        let paseo = f.bin.join("paseo");
+        let script = fs::read_to_string(&paseo).unwrap();
+        fs::write(
+            &paseo,
+            script.replace("exit 3 ;;", &format!("echo '{text}' >&2; exit 1 ;;")),
+        )
+        .unwrap();
+        let out = archive_finish(&f, "sample/042-dark-mode");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!((&out.stdout[..], &out.stderr[..]), (&b""[..], &b""[..]));
+        let seen = fs::read_to_string(&calls).unwrap();
+        assert!(seen.ends_with(FINISHED), "{seen}");
+        fs::remove_dir_all(&f.tmp).unwrap();
+    }
+}
+
+/// A fake `workspace archive` that refuses a worktree with uncommitted files, as Paseo does.
+fn refuse_dirty(wt: &Path) -> String {
+    format!(
+        "if [ -n \"$(git -C {} status --porcelain --untracked-files=all)\" ]; then echo 'Archive blocked: uncommitted changes' >&2; exit 1; fi",
+        wt.display()
+    )
+}
+
+#[test]
+fn archive_finish_clears_saved_leftovers() {
+    let f = setup("clears");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, &refuse_dirty(&f.wt), true, 0);
+    let out = archive_finish(&f, "sample/042-dark-mode");
+    assert!(out.status.success(), "{out:?}");
+    let head = git(&f.wt, &f.global, &["rev-parse", "HEAD"]);
+    let patch = f
+        .home
+        .join("backups/sample/042-dark-mode/19700101T000000Z.patch");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!(
+            "1970-01-01T00:00:00Z sample/042-dark-mode saved {} applies to {head}\n",
+            patch.display()
+        )
+    );
+    git(&f.wt, &f.global, &["apply", patch.to_str().unwrap()]);
+    assert_eq!(
+        fs::read_to_string(f.wt.join("notes.txt")).unwrap(),
+        "notes\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.wt.join("a.txt")).unwrap(),
+        "a changed\n"
+    );
+    assert!(!f.wt.join(".context").exists());
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(seen.ends_with(FINISHED), "{seen}");
     fs::remove_dir_all(&f.tmp).unwrap();
 }
 

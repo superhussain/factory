@@ -113,7 +113,7 @@ const EXTRA: &[(&str, Handler, usize, usize)] = &[
     ("bootstrap", bootstrap::bootstrap, 0, usize::MAX),
     ("keep-remote", sync::keep_remote, 2, 2),
     ("job-settings", pickup::job_settings_cmd, 0, 0),
-    ("archive-finish", ops::archive_finish, 4, 4),
+    ("archive-finish", ops::archive_finish, 3, 3),
     ("poll-nudge", poll_nudge::poll_nudge, 0, 0),
     ("wait-guard", wait_guard::wait_guard, 0, 0),
 ];

@@ -108,7 +108,7 @@ pub(super) fn status_of(statuses: &[(Value, Value)], agent: &str) -> Option<Stri
 
 /// True when paseo inspect lists pending permission requests for agent, False when it lists
 /// none, None when the answer is anything else.
-pub(super) fn awaits_permission(agent: &str) -> Option<bool> {
+pub(crate) fn awaits_permission(agent: &str) -> Option<bool> {
     #[cfg(test)]
     if let Some(f) = fake!(awaits_permission) {
         return f(agent);

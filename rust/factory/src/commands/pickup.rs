@@ -355,10 +355,11 @@ mod upkeep;
 mod usage;
 mod zone;
 
+pub(crate) use self::{
+    babysit::awaits_permission, frame::*, helpers::*, launch::RETRO_PROMPT_FILE, setup::*,
+    skills::*, stalls::*,
+};
 use self::{
     babysit::*, close::*, deliver::*, launch::*, notices::*, nudge::*, pass::*, passes::*, sync::*,
     upkeep::*, usage::*, zone::*,
-};
-pub(crate) use self::{
-    frame::*, helpers::*, launch::RETRO_PROMPT_FILE, setup::*, skills::*, stalls::*,
 };
