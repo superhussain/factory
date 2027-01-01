@@ -2,5 +2,10 @@
 {"argv": ["workspace", "ls", "--json"]}
 {"argv": ["ls", "-g", "--background", "--json"]}
 {"argv": ["status", "--json"]}
-{"argv": ["workspace", "archive", "wks_0a1b"]}
+{"argv": ["ls", "-g", "--background", "--json"]}
 {"argv": ["inspect", "agent-1", "--json"]}
+{"argv": ["inspect", "agent-2", "--json"]}
+{"argv": ["workspace", "ls", "--json"]}
+{"argv": ["status", "--json"]}
+{"argv": ["workspace", "archive", "wks_0a1b"]}
+{"argv": ["archive", "agent-1"]}

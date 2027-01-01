@@ -194,14 +194,15 @@ usage:
   factory scratch <project-slug>/<job-id>
                                             make a new empty scratch-<n> folder in the job's temp folder
                                             and print its path; cleanup removes it with the job
-  factory archive-workspace <project-slug>/<job-id> [--check]
+  factory archive-workspace <project-slug>/<job-id> [--check] | --all
                                             archive this session's Paseo worktree workspace and agent once
                                             the job is merged, closed or parked; board runs it when this
                                             session parks its own job; first save uncommitted leftovers
                                             as a patch under <home>/backups/<slug>/<id>/, and keep the
                                             workspace on unpushed commits, a failed git call or a failed
                                             save; print leftovers as JSON
-                                            (--check: print only)
+                                            (--check: print only); --all sweeps this host's
+                                            factory-<id> workspaces of merged and closed jobs
   factory orphans                           list factory branches, open PRs, worktrees and Paseo workspaces
                                             that no open board job owns, with a reason each, as JSON;
                                             never removes anything
