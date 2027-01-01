@@ -905,6 +905,29 @@
         ],
         "git": [
           {
+            "argv": ["-C", "/work/sweep-nov", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/sweep-nov\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/sweep-nov",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
             "argv": [
               "-C",
               "/work/sweep-nov",
@@ -2099,6 +2122,29 @@
         ],
         "git": [
           {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
             "argv": [
               "-C",
               "/work/factory-042-dark-mode",
@@ -2262,6 +2308,29 @@
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",
@@ -3306,6 +3375,29 @@
         ],
         "git": [
           {
+            "argv": ["-C", "/work/factory-045-closed-2", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-045-closed-2\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-045-closed-2",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
             "argv": [
               "-C",
               "/work/factory-045-closed-2",
@@ -3708,6 +3800,29 @@
         ],
         "git": [
           {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          {
             "argv": [
               "-C",
               "/work/factory-042-dark-mode",
@@ -3997,6 +4112,29 @@
           }
         ],
         "git": [
+          {
+            "argv": ["-C", "/work/factory-042-dark-mode", "rev-parse", "--show-toplevel"],
+            "code": 0,
+            "stdout": "/work/factory-042-dark-mode\n",
+            "stderr": ""
+          },
+          {
+            "argv": [
+              "-C",
+              "/work/factory-042-dark-mode",
+              "-c",
+              "core.fsmonitor=",
+              "ls-files",
+              "-z",
+              "--others",
+              "--exclude-standard",
+              "--",
+              ".context"
+            ],
+            "code": 0,
+            "stdout": "",
+            "stderr": ""
+          },
           {
             "argv": [
               "-C",

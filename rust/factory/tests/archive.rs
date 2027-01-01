@@ -713,8 +713,9 @@ fn archive_finish_clears_saved_leftovers() {
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
         format!(
-            "1970-01-01T00:00:00Z sample/042-dark-mode saved {} applies to {head}\n",
-            patch.display()
+            "1970-01-01T00:00:00Z sample/042-dark-mode saved {} applies to {head}, scratch copied to {}\n",
+            patch.display(),
+            patch.with_file_name("19700101T000000Z-context").display()
         )
     );
     git(&f.wt, &f.global, &["apply", patch.to_str().unwrap()]);
@@ -1121,7 +1122,6 @@ fn archive_all_archives_finished_jobs() {
             ]),
         );
         let out = archive_all(&f);
-        println!("{}", String::from_utf8_lossy(&out.stdout));
         assert!(out.status.success(), "{out:?}");
         let patch = f
             .home
@@ -1132,7 +1132,7 @@ fn archive_all_archives_finished_jobs() {
     {{
       "job": "sample/042-dark-mode",
       "workspace": "wks_0a1b",
-      "saved": "{} applies to {head}"
+      "saved": "{} applies to {head}, scratch copied to {}"
     }}
   ],
   "kept": [
@@ -1144,7 +1144,8 @@ fn archive_all_archives_finished_jobs() {
   ]
 }}
 "#,
-            patch.display()
+            patch.display(),
+            patch.with_file_name("20261124T120000Z-context").display()
         );
         assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
         assert!(fs::read_to_string(&patch).unwrap().contains("notes.txt"));
@@ -1382,7 +1383,7 @@ fn archive_all_keeps() {
                 let blocked = format!("\"workspace archive\") echo '{BLOCKED}' >&2; exit 1 ;;");
                 patch_paseo(f, "\"workspace archive\") : ;;", &blocked);
             },
-            "paseo workspace archive wks_0a1b exit 1: Archive blocked: 1 agent is still running and will be stopped.",
+            "paseo workspace archive wks_0a1b exit 1: Archive blocked: 1 agent is still running and will be stopped.; leftovers saved: {home}/backups/sample/042-dark-mode/20261124T120000Z.patch applies to {head}, scratch copied to {home}/backups/sample/042-dark-mode/20261124T120000Z-context",
         ),
         (
             "no-job",
@@ -1432,7 +1433,10 @@ fn archive_all_keeps() {
         assert!(out.status.success(), "{name}: {out:?}");
         let got: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(got["archived"], json!([]), "{name}");
-        let reason = reason.replace("{home}", f.home.to_str().unwrap());
+        let head = git(&f.wt, &f.global, &["rev-parse", "HEAD"]);
+        let reason = reason
+            .replace("{home}", f.home.to_str().unwrap())
+            .replace("{head}", &head);
         assert_eq!(got["kept"][0]["workspace"], "wks_0a1b", "{name}");
         assert_eq!(got["kept"][0]["reason"], reason, "{name}");
         let job = match name {
@@ -1470,6 +1474,10 @@ fn archive_all_keeps_a_worktree_it_cannot_reset() {
             reason.starts_with("patch saved but not reset: "),
             "{reason}"
         );
+        assert!(
+            reason.contains("; leftovers saved: ") && reason.contains(".patch applies to "),
+            "{reason}"
+        );
         let seen = fs::read_to_string(&calls).unwrap();
         assert!(!seen.contains("workspace archive"), "{seen}");
     }
@@ -1491,5 +1499,113 @@ fn archive_all_takes_no_other_argument() {
             "usage: archive-workspace <project-slug>/<job-id> [--check] | --all\n"
         );
     }
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// Paseo can refuse after the folder was cleared, so its untracked .context/ must survive somewhere.
+#[test]
+fn archive_all_keeps_a_copy_of_the_scratch() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = setup("all-scratch");
+    let calls = f.tmp.join("paseo-calls");
+    let refuse = format!("echo '{BLOCKED}' >&2; exit 1");
+    fake_paseo(&f.bin, &f.wt, &calls, &refuse, true, 0);
+    paseo_agents(&f, json!([quiet_agent(json!({}))]));
+    git(&f.wt, &f.global, &["reset", "-q", "--hard"]);
+    fs::remove_file(f.wt.join("notes.txt")).unwrap();
+    let secret = f.tmp.join("outside.txt");
+    fs::write(&secret, "outside\n").unwrap();
+    fs::create_dir(f.wt.join(".context/logs")).unwrap();
+    fs::write(f.wt.join(".context/logs/a b.txt"), "log\n").unwrap();
+    std::os::unix::fs::symlink(&secret, f.wt.join(".context/link")).unwrap();
+    let out = archive_all(&f);
+    let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let copy = f
+        .home
+        .join("backups/sample/042-dark-mode/20261124T120000Z-context");
+    assert_eq!(
+        got["kept"][0]["reason"],
+        format!(
+            "paseo workspace archive wks_0a1b exit 1: {BLOCKED}; leftovers saved: scratch copied to {}",
+            copy.display()
+        )
+    );
+    assert!(!f.wt.join(".context").exists());
+    let text = |path: &str| fs::read_to_string(copy.join(path)).unwrap();
+    assert_eq!(text("scratch.md"), "scratch\n");
+    assert_eq!(text("logs/a b.txt"), "log\n");
+    assert_eq!(fs::read_link(copy.join("link")).unwrap(), secret);
+    let mode = |path: &str| fs::metadata(copy.join(path)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(
+        (mode("."), mode("logs"), mode("scratch.md")),
+        (0o700, 0o700, 0o600)
+    );
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// A workspace folder that lost its .git file belongs, for git, to the repository above it.
+#[test]
+fn archive_all_keeps_a_folder_that_is_not_its_own_worktree() {
+    let mut f = setup("all-parent");
+    let parent = f.tmp.join("parent");
+    let run = |dir: &Path, args: &[&str]| git(dir, &f.global, args);
+    let remote = f.tmp.join("parent.git");
+    run(&f.tmp, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+    run(
+        &f.tmp,
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            parent.to_str().unwrap(),
+        ],
+    );
+    fs::write(parent.join("a.txt"), "a\n").unwrap();
+    run(&parent, &["add", "a.txt"]);
+    run(&parent, &["commit", "-q", "-m", "a"]);
+    run(&parent, &["push", "-q", "-u", "origin", "HEAD"]);
+    fs::write(parent.join("a.txt"), "parent work in progress\n").unwrap();
+    let wt = parent.join("factory-042-dark-mode");
+    fs::rename(&f.wt, &wt).unwrap();
+    fs::remove_dir_all(wt.join(".git")).unwrap();
+    f.wt = wt;
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    paseo_agents(&f, json!([quiet_agent(json!({}))]));
+    let before = git(&parent, &f.global, &["status", "--porcelain"]);
+    let out = archive_all(&f);
+    let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        fs::read_to_string(parent.join("a.txt")).unwrap(),
+        "parent work in progress\n",
+        "{got}"
+    );
+    assert_eq!(
+        git(&parent, &f.global, &["status", "--porcelain"]),
+        before,
+        "nothing was staged"
+    );
+    assert!(f.wt.join("notes.txt").exists());
+    assert_eq!(got["kept"][0]["reason"], "not the root of its own worktree");
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert!(!seen.contains("workspace archive"), "{seen}");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+/// A failed patch clears nothing, so each later sweep would leave one more copy of .context/.
+#[test]
+fn archive_all_keeps_no_scratch_copy_when_the_patch_fails() {
+    let f = setup("all-patch-fails");
+    let calls = f.tmp.join("paseo-calls");
+    fake_paseo(&f.bin, &f.wt, &calls, ":", true, 0);
+    paseo_agents(&f, json!([quiet_agent(json!({}))]));
+    fs::write(f.wt.join(".git/index.lock"), "").unwrap();
+    let out = archive_all(&f);
+    let got: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let reason = got["kept"][0]["reason"].as_str().unwrap();
+    assert!(reason.starts_with("leftovers not saved: "), "{reason}");
+    assert!(f.wt.join(".context/scratch.md").exists());
+    let backups = f.home.join("backups/sample/042-dark-mode");
+    assert_eq!(fs::read_dir(backups).unwrap().count(), 0);
     fs::remove_dir_all(&f.tmp).unwrap();
 }

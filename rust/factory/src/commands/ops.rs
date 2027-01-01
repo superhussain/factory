@@ -843,7 +843,7 @@ fn in_use_reason(
 }
 
 /// path as Paseo folders are compared. os.path.normcase: Windows compares paths without case.
-fn norm_folder(path: &str) -> String {
+pub(crate) fn norm_folder(path: &str) -> String {
     let path = normpath(path);
     if cfg!(windows) {
         path.to_lowercase()
@@ -1209,8 +1209,8 @@ pub fn archive_finish(call: &Call) -> Res<()> {
         .map_err(|msg| fail(format!("{} {job} {msg}", now()), 1))
 }
 
-/// Why one archive attempt kept the workspace, whether a later try can pass, and the patch it had
-/// already saved.
+/// Why one archive attempt kept the workspace, whether a later try can pass, and where it had
+/// already saved the leftovers.
 struct Hold {
     reason: String,
     retry: bool,
@@ -1367,7 +1367,7 @@ fn drop_markers(
 
 /// Check every guard against Paseo and the board as they are now, save and clear the leftovers, and
 /// archive workspace wks without --force. `agent` is the session's own, or None for the sweep.
-/// Returns the saved patch.
+/// Returns where the leftovers were saved.
 fn archive_once(
     home: &Path,
     slug: &str,
@@ -1432,15 +1432,33 @@ fn archive_once(
         let other = py_str(other.get("workspaceId"));
         return Err(keep(format!("shares its folder with {other}")));
     }
-    if let Some(reason) = label_reason(wks).or_else(|| keep_reason(&workspace_leftovers(&cwd))) {
+    if let Some(reason) = label_reason(wks) {
         return Err(keep(reason));
     }
-    let (saved, error) = worktree::save_and_reset(home, slug, job_id, Path::new(&cwd));
-    if let Some(error) = error {
-        let reason = match error.strip_prefix("changes not saved: ") {
-            Some(why) => format!("leftovers not saved: {why}"),
-            None => error,
-        };
+    let wt = Path::new(&cwd);
+    if !worktree::is_worktree_root(wt) {
+        return Err(keep("not the root of its own worktree".into()));
+    }
+    if let Some(reason) = keep_reason(&workspace_leftovers(&cwd)) {
+        return Err(keep(reason));
+    }
+    let scratch = worktree::save_context(home, slug, job_id, wt)
+        .map_err(|e| keep(format!("leftovers not saved: {e}")))?;
+    let (patch, error) = worktree::save_and_reset(home, slug, job_id, wt);
+    if let Some(why) = error
+        .as_deref()
+        .and_then(|e| e.strip_prefix("changes not saved: "))
+    {
+        // Nothing was cleared, and every later sweep would add another copy.
+        if let Some(copy) = scratch {
+            let _ = fs::remove_dir_all(copy);
+        }
+        return Err(keep(format!("leftovers not saved: {why}")));
+    }
+    let scratch = scratch.map(|copy| format!("scratch copied to {}", copy.display()));
+    let saved: Vec<String> = patch.into_iter().chain(scratch).collect();
+    let saved = (!saved.is_empty()).then(|| saved.join(", "));
+    if let Some(reason) = error {
         return Err(Hold {
             saved,
             ..keep(reason)
@@ -1459,7 +1477,7 @@ fn archive_once(
     Ok(saved)
 }
 
-/// What the sweep did with one `factory-<id>` workspace: the patch it saved, or why it kept it.
+/// What the sweep did with one `factory-<id>` workspace: where it saved the leftovers, or why it kept it.
 pub(crate) struct Swept {
     pub project: Option<String>,
     pub job: String,
@@ -1499,7 +1517,10 @@ pub(crate) fn sweep_workspaces(home: &Path) -> Res<Vec<Swept>> {
                 Err(format!("{job_id} is at {}", py_str(row.get("stage"))))
             }
             (_, Some(wks)) => {
-                archive_once(home, slug, &job_id, wks, None).map_err(|hold| hold.reason)
+                archive_once(home, slug, &job_id, wks, None).map_err(|hold| match hold.saved {
+                    Some(entry) => format!("{}; leftovers saved: {entry}", hold.reason),
+                    None => hold.reason,
+                })
             }
         };
         swept.push(Swept {
