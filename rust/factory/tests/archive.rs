@@ -15,6 +15,8 @@ const HOSTS: &str =
     r#"[{"id":"host-b","state":"active","status":{"scheduler":"cron"},"offline":true}]"#;
 /// The last calls of archive-finish. Nothing writes to the fixture folder after them.
 const FINISHED: &str = "workspace archive wks_0a1b\ninspect agent-1 --json\n";
+/// What Paseo prints when a running agent keeps a workspace from being archived.
+const BLOCKED: &str = "Archive blocked: 1 agent is still running and will be stopped.";
 const NEEDS_HOST: &str = r#"{"needs_host":"host-b"}"#;
 const NOT_BEFORE: &str = r#"{"not_before":"2999-01-01T00:00:00Z"}"#;
 
@@ -262,13 +264,16 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
     let calls = calls.to_str().unwrap();
     let status = bin.join("status.json");
     let status = status.to_str().unwrap();
+    let agents = bin.join("agents.json");
+    fs::write(&agents, "[]").unwrap();
+    let agents = agents.to_str().unwrap();
     fs::write(
         &paseo,
         format!(
             "#!/bin/sh\n[ \"$1\" = --home ] && shift 2\necho \"$*\" >> {calls}\ncase \"$1 $2\" in\n\
              \"status --json\") cat {status} ;;\n\
-             \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}}}' ;;\n\
-             \"ls -g\") echo '[]' ;;\n\
+             \"inspect \"*) echo '{{\"Cwd\": \"{wt_text}\", \"Archived\": {archived}, \"PendingPermissions\": []}}' ;;\n\
+             \"ls -g\") cat {agents} ;;\n\
              \"workspace ls\") echo '[{{\"workspaceId\": \"wks_0a1b\", \"cwd\": \"{wt_text}\", \"isolation\": \"worktree\"}}]' ;;\n\
              \"workspace archive\") {archive} ;;\n\
              \"archive \"*) exit {agent_code} ;;\n\
@@ -281,9 +286,7 @@ fn fake_paseo(bin: &Path, wt: &Path, calls: &Path, archive: &str, archived: bool
 
 /// Makes the fake paseo list `agents`.
 fn paseo_agents(f: &Fixture, agents: Value) {
-    let paseo = f.bin.join("paseo");
-    let script = fs::read_to_string(&paseo).unwrap();
-    fs::write(&paseo, script.replace("'[]'", &format!("'{agents}'"))).unwrap();
+    fs::write(f.bin.join("agents.json"), agents.to_string()).unwrap();
 }
 
 fn wait_for(calls: &Path, needle: &str) {
@@ -384,17 +387,21 @@ fn claim_marker(f: &Fixture) -> PathBuf {
 }
 
 fn archive_finish(f: &Fixture, job: &str) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_factory"))
-        .arg("--home")
+    archive_finish_cmd(f, job).output().unwrap()
+}
+
+fn archive_finish_cmd(f: &Fixture, job: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
+    cmd.arg("--home")
         .arg(&f.home)
         .args(["archive-finish"])
         .arg(f.bin.join("paseo"))
         .args(["wks_0a1b", "agent-1", job])
+        .env("PATH", &f.path)
         .env("PASEO_HOME", &f.paseo_home)
         .env("FACTORY_PARITY_NOW", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap()
+        .stdin(std::process::Stdio::null());
+    cmd
 }
 
 #[test]
@@ -557,6 +564,43 @@ fn archive_workspace_exits_zero_when_archive_kills_session() {
         .unwrap_or_else(|| panic!("{stdout}"));
     assert_eq!(line["archived"], "wks_0a1b", "{stdout}");
     wait_for(&calls, "workspace archive wks_0a1b");
+    fs::remove_dir_all(&f.tmp).unwrap();
+}
+
+#[test]
+fn archive_finish_waits_for_the_running_agent() {
+    let f = setup("waits");
+    let calls = f.tmp.join("paseo-calls");
+    let blocked = format!(
+        "if grep -q running {}; then echo '{BLOCKED}' >&2; exit 1; fi",
+        f.bin.join("agents.json").display()
+    );
+    fake_paseo(&f.bin, &f.wt, &calls, &blocked, true, 0);
+    let agent =
+        |status: &str| json!([{"id": "agent-1", "status": status, "workspaceId": "wks_0a1b"}]);
+    paseo_agents(&f, agent("running"));
+    let child = archive_finish_cmd(&f, "sample/042-dark-mode")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..50 {
+        if fs::read_to_string(&calls).is_ok_and(|t| t.contains("ls -g")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let before = fs::read_to_string(&calls).unwrap_or_default();
+    paseo_agents(&f, agent("idle"));
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(!before.contains("workspace archive"), "{before}");
+    let seen = fs::read_to_string(&calls).unwrap();
+    assert_eq!(
+        seen.matches("workspace archive wks_0a1b\n").count(),
+        1,
+        "{seen}"
+    );
     fs::remove_dir_all(&f.tmp).unwrap();
 }
 
