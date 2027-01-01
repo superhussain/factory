@@ -61,7 +61,8 @@ const USAGE_PICKUP: &str =
     "usage: pickup [--dry-run] [--triage-now] [--limit N] [--max-inflight N]";
 const USAGE_PICKUP_SETUP: &str = "usage: pickup setup [--install]";
 const USAGE_DAEMON_SETUP: &str = "usage: daemon setup [--install | --uninstall]";
-const TRIAGE_SWEEP_MINUTES: i64 = 30;
+/// How long the backlog triage sweep and the workspace sweep each wait for their next run.
+const SWEEP_MINUTES: i64 = 30;
 const FETCH_TIMEOUT_SECONDS: u64 = 60;
 const SCHEDULERS: &[&str] = &["launchd", "systemd", "cron", "schtasks", "none"];
 const PICKUP_SCHEDULER: &str = if cfg!(target_os = "macos") {
@@ -73,6 +74,7 @@ const PICKUP_SCHEDULER: &str = if cfg!(target_os = "macos") {
 };
 const ORPHAN_SCAN_FILE: &str = "orphan-scan.json";
 const OUTCOMES_RECORD_FILE: &str = "outcomes-record.json";
+const WORKSPACE_SWEEP_FILE: &str = "workspace-sweep.json";
 const RETRO_PUSH_FILE: &str = "retro-push.json";
 const AUDIT_PUSH_FILE: &str = "audit-push.json";
 const ORPHAN_KINDS: &[&str] = &["branch", "pr", "worktree", "workspace"];
@@ -133,6 +135,8 @@ struct Fakes {
     orphan_pickup_scan: Hook,
     orphan_scan: Option<Rc<dyn Fn(&Path) -> Res<(Vec<Orphan>, Vec<String>)>>>,
     outcomes_pickup_record: Hook,
+    workspace_sweep_pass: Hook,
+    sweep_workspaces: Option<Rc<dyn Fn(&Path) -> Res<Vec<ops::Swept>>>>,
     pick_route: Option<Rc<dyn Fn(&Path) -> Res<Option<Route>>>>,
     launch_idea: Option<Launch>,
     retro_catchup_due: Option<Rc<dyn Fn(&Path, &Local) -> bool>>,
