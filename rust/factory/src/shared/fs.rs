@@ -338,7 +338,7 @@ pub fn temp_root() -> Res<PathBuf> {
 fn refused(path: &Path) -> Exit {
     fail(
         format!(
-            "{} is a link or a file; remove it, then run prompt again",
+            "{} is a link or a file; remove it, then run the command again",
             path.display()
         ),
         6,
@@ -422,7 +422,7 @@ fn create_and_secure(path: &Path, uid: Option<u32>) -> Res<()> {
         if uid.is_some_and(|uid| st.uid() != uid) {
             return Err(fail(
                 format!(
-                    "{} belongs to another account; remove it, then run prompt again",
+                    "{} belongs to another account; remove it, then run the command again",
                     path.display()
                 ),
                 6,
