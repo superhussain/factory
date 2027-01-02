@@ -344,10 +344,21 @@ fn timeout_arg(v: Option<&String>, max: u64, min: u64) -> Option<u64> {
     v.parse::<u64>().ok().filter(|n| (min..=max).contains(n))
 }
 
-/// How long a wait runs for the --timeout asked: 1 to 539 runs as WAIT_TIMEOUT, anything else as given.
+/// How long a wait, or a watch on job files or an agent, runs for the --timeout asked: 1 to 539
+/// runs as WAIT_TIMEOUT, anything else as given.
 fn raised(asked: u64) -> u64 {
     if (1..WAIT_TIMEOUT).contains(&asked) {
         WAIT_TIMEOUT
+    } else {
+        asked
+    }
+}
+
+/// How long a watch runs for the --timeout asked. A watch on job files or an agent runs at least
+/// WAIT_TIMEOUT when floor is set. A watch on --pr alone runs as asked.
+fn watch_limit(asked: u64, floor: bool, artifacts: &[&str], agent: Option<&str>) -> u64 {
+    if floor && (!artifacts.is_empty() || agent.is_some()) {
+        raised(asked)
     } else {
         asked
     }
@@ -873,7 +884,8 @@ pub fn wait_cmd(call: &Call) -> Res<()> {
 
 /// Run hold once when a session tag is set, then return one JSON line and the `status:` line when
 /// every artifact has a valid first line, --timeout passes, or a file keeps an invalid non-empty
-/// first line for two reads. A timeout puts the `activity:` line first.
+/// first line for two reads. A timeout puts the `activity:` line first. With floor set, watch_limit
+/// raises a short --timeout, and say gets one line about it.
 #[allow(clippy::too_many_arguments)]
 fn watch_run(
     home: &Path,
@@ -885,6 +897,8 @@ fn watch_run(
     io: &Io,
     rows: &AgentRows,
     tool: &AgentTool,
+    floor: bool,
+    say: &dyn Fn(&str),
 ) -> Res<String> {
     let (mut artifacts, mut timeout, mut watch_pr) = (Vec::new(), None, false);
     let (mut agent, mut server): (Option<&str>, Option<&str>) = (None, None);
@@ -997,7 +1011,10 @@ fn watch_run(
         None
     };
     let start = (io.now)();
-    let deadline = start + timeout.unwrap_or(WATCH_MAX_TIMEOUT) as f64;
+    let asked = timeout.unwrap_or(WATCH_MAX_TIMEOUT);
+    let timeout = watch_limit(asked, floor, &artifacts, agent);
+    let deadline = start + timeout as f64;
+    let mut said = false;
     let mut bad_before: BTreeMap<String, String> = BTreeMap::new();
     let (mut reading, mut read_at, mut held_at) = (Value::Null, start, start);
     let (mut agent_status, mut agent_at, mut agent_stopped) = (Value::Null, start, false);
@@ -1052,6 +1069,10 @@ fn watch_run(
             "timeout"
         } else {
             bad_before = bad;
+            if timeout > asked && !said {
+                said = true;
+                say(&format!("factory: this watch runs up to {WAIT_TIMEOUT} s instead of {asked} s, because short waits only add turns. It still ends early when there is a result. Give the Bash tool a timeout of 600000 ms."));
+            }
             let now = (io.now)();
             if session && now - held_at >= WATCH_HOLD_SECONDS {
                 (io.hold)(target)?;
@@ -1117,6 +1138,8 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
         now: &now,
         sleep: &sleep,
     };
+    // The parity harness pins the clock and needs short watches to time out.
+    let floor = std::env::var_os("FACTORY_PARITY_NOW").is_none();
     print!(
         "{}",
         watch_run(
@@ -1129,6 +1152,8 @@ pub fn watch_cmd(call: &Call) -> Res<()> {
             &io,
             &agent_rows,
             &paseo_tool,
+            floor,
+            &|line| eprintln!("{line}"),
         )?
     );
     Ok(())
@@ -1871,7 +1896,7 @@ mod tests {
             sleep: &|s| clock.set(clock.get() + s),
         };
         fs::write(folder.join("build.md"), UNTESTED).unwrap();
-        let json = "{\"event\": \"timeout\", \"files\": {\"build.md\": \"\"}, \"pr\": null, \"elapsed\": 60";
+        let json = "{\"event\": \"timeout\", \"files\": {\"build.md\": \"\"}, \"pr\": null, \"elapsed\": 540";
         let status = "status: timeout sample/042-sample-export build.md=pending";
         assert_eq!(
             watch(&home, &["build.md", "--timeout", "60"], &io).unwrap(),
@@ -1920,6 +1945,99 @@ mod tests {
     }
 
     #[test]
+    fn watch_limit_raises_only_agent_waits() {
+        let file = &["build.md"][..];
+        for (asked, floor, files, agent, runs) in [
+            (1, true, file, None, 540),
+            (539, true, file, None, 540),
+            (540, true, file, None, 540),
+            (7080, true, file, None, 7080),
+            (25, true, &[][..], Some("a1b2c3"), 540),
+            (25, true, &[][..], None, 25),
+            (25, false, file, Some("a1b2c3"), 25),
+        ] {
+            assert_eq!(watch_limit(asked, floor, files, agent), runs, "{asked}");
+        }
+    }
+
+    #[test]
+    fn watch_short_timeout_runs_540() {
+        let (home, folder) = home("watch-short", "042-sample-export");
+        let run = |args: &[&str], floor: bool, lands: f64, idle: f64| {
+            let clock = Cell::new(0.0);
+            let said = RefCell::new(Vec::new());
+            let sleep = |s: f64| {
+                clock.set(clock.get() + s);
+                if clock.get() == lands {
+                    fs::write(folder.join("decision.md"), "APPROVE\n").unwrap();
+                }
+            };
+            let io = Io {
+                hold: &no_hold,
+                now: &|| clock.get(),
+                sleep: &sleep,
+            };
+            let rows = |_: Option<&str>, _: &str| {
+                let status = if clock.get() >= idle {
+                    "idle"
+                } else {
+                    "running"
+                };
+                Ok(Some(json!([{"id": "a1b2c3", "status": status}])))
+            };
+            let out = watch_run(
+                &home,
+                "sample",
+                "042-sample-export",
+                "sample/042-sample-export",
+                &strings(args),
+                true,
+                &io,
+                &rows,
+                &|_| None,
+                floor,
+                &|line| said.borrow_mut().push(line.to_string()),
+            )
+            .unwrap();
+            let status = out.lines().last().unwrap().to_string();
+            (status, clock.get(), said.into_inner())
+        };
+        let never = f64::INFINITY;
+        let line = |t: &str| {
+            format!("factory: this watch runs up to 540 s instead of {t} s, because short waits only add turns. It still ends early when there is a result. Give the Bash tool a timeout of 600000 ms.")
+        };
+        let pending = "status: timeout sample/042-sample-export decision.md=pending";
+        for t in ["1", "25", "55", "539"] {
+            let (status, end, said) = run(&["decision.md", "--timeout", t], true, never, never);
+            assert_eq!((status.as_str(), end), (pending, 540.0), "{t}");
+            assert_eq!(said, [line(t)]);
+        }
+        for (args, floor, end) in [
+            (&["decision.md", "--timeout", "540"][..], true, 540.0),
+            (&["decision.md"], true, 7080.0),
+            (&["decision.md", "--timeout", "25"], false, 25.0),
+        ] {
+            let out = run(args, floor, never, never);
+            assert_eq!(out, (pending.to_string(), end, vec![]), "{args:?}");
+        }
+        let agent = ["--agent", "a1b2c3", "--timeout", "25"];
+        let (status, end, said) = run(&agent, true, never, 100.0);
+        assert!(status.starts_with("status: agent "), "{status}");
+        assert!((100.0..540.0).contains(&end), "{end}");
+        assert_eq!(said, [line("25")]);
+        assert_eq!(run(&agent, true, never, 0.0).2, Vec::<String>::new());
+
+        let args = ["decision.md", "--timeout", "25"];
+        let done = "status: files sample/042-sample-export decision.md=APPROVE".to_string();
+        assert_eq!(
+            run(&args, true, 100.0, never),
+            (done.clone(), 100.0, vec![line("25")])
+        );
+        assert_eq!(run(&args, true, never, never), (done, 0.0, vec![]));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn output_option_usage() {
         let (home, _) = home("output-usage", "042-sample-export");
         let io = Io {
@@ -1963,6 +2081,8 @@ mod tests {
             io,
             &|_, _| Ok(None),
             &|_| None,
+            true,
+            &|_| {},
         )
     }
 
@@ -1982,6 +2102,8 @@ mod tests {
             io,
             &|_, _| Ok(paseo()),
             &|id| Some(format!("tool-{id}")),
+            true,
+            &|_| {},
         )
     }
 
@@ -2383,6 +2505,8 @@ mod tests {
             &io,
             &|_, _| Ok(None),
             &|_| None,
+            true,
+            &|_| {},
         )
         .unwrap()
         .starts_with("{\"event\": \"timeout\""));
