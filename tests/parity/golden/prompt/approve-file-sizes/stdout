@@ -7,6 +7,8 @@ Visuals reference: {skill}/references/visuals.md
 Walkthrough template: {skill}/references/walkthrough.html
 Runtime: {runtime}
 Temp folder: {home}/tmp/factory-sample-001-sample-job
+Existing files: before you Write to one of these names, use the Read tool on it or pick a new name. Reading it with cat does not count.
+- Job folder: build.md, spec.md
 Your file: {home}/jobs/sample/001-sample-job/decision.md
 Spec: {home}/jobs/sample/001-sample-job/spec.md (38 bytes)
 Build notes: {home}/jobs/sample/001-sample-job/build.md (56 bytes)
