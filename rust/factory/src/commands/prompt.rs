@@ -10,7 +10,7 @@ use crate::commands::build_scaffold::{run_section_line, scaffold};
 use crate::commands::decision_archive::archive_decision;
 use crate::commands::dev_port::{claim_port, port_range};
 use crate::commands::diff_parts::reading_lines;
-use crate::commands::read_list::{build_reading_list, spec_reading_list};
+use crate::commands::read_list::{build_reading_list, existing_names, spec_reading_list};
 use crate::shared::board::{job_base, job_branch, lead_of, on_job_branch, read_board};
 use crate::shared::conf::{fm_get, frontmatter};
 use crate::shared::consts::{
@@ -670,6 +670,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
         format!("Runtime: {}", runtime.display()),
         format!("Temp folder: {}", temp.display()),
     ];
+    let after_temp = lines.len();
     let project = [project_file.clone(), documents];
     let round_folder = options
         .round
@@ -748,7 +749,7 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
             lines.extend(["".into(), block]);
         }
     } else if review {
-        let round_folder = round_folder.unwrap_or_default();
+        let round_folder = round_folder.clone().unwrap_or_default();
         lines.push(format!("Round folder: {}", round_folder.display()));
         lines.push(format!(
             "Your file: {}",
@@ -766,6 +767,12 @@ pub fn prompt_cmd(call: &Call) -> Res<()> {
             ));
         }
     }
+    let mut folders = vec![("Job folder", folder.as_path())];
+    if let Some(round) = &round_folder {
+        folders.push(("Round folder", round.as_path()));
+    }
+    folders.push(("Temp folder", temp.as_path()));
+    lines.splice(after_temp..after_temp, existing_names(&folders));
     if (review || role == "approve")
         && (tree_branch != format!("factory/{tree_id}") || base != project_base)
     {
