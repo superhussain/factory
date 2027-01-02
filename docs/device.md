@@ -210,7 +210,10 @@ an automatic takeover or reset of review/approval counters.
 scratch folder, inside the job's own worktree, never through a link, and prints
 `{"removed": [...], "left": [...]}` as JSON.
 `temp` removes the job's `factory-<slug>-<job-id>` folder under the system temp root, the
-`Temp folder:` that every role prompt names. `prompt` creates it with mode 0700 and
+`Temp folder:` that every role prompt names. Under that line, `prompt` lists the names already in the
+job folder, the `--round` folder and the temp folder, up to 100 each. It leaves out names that
+start with `.` and watch locks, and only counts names with characters other than ASCII letters,
+digits, `.`, `_` and `-`. `prompt` creates the temp folder with mode 0700 and
 stops when a link, a file or another account holds the name. It checks the name again with
 `lstat` after creating it and changes the mode through a handle that does not follow links.
 `scratch` prints a new empty `scratch-<n>` folder inside that temp folder, with mode 0700.
