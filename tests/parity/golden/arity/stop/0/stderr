@@ -111,7 +111,8 @@ usage:
                                             wait, --agent's Paseo agent, on this host or on connected
                                             host --server, goes idle, errors or closes with no
                                             background work left, or leaves paseo ls, or S seconds pass
-                                            (default 7080, max 7080); build.md counts once its latest
+                                            (default 7080, max 7080; 1 to 539 runs as 540, except with
+                                            --pr alone); build.md counts once its latest
                                             run section is filled in and no ledger row is untested
                                             without a reason; a timeout first prints an "activity:"
                                             line for --agent or for the subagent whose output file is
