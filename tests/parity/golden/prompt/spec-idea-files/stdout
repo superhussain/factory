@@ -7,7 +7,7 @@ Visuals reference: {skill}/references/visuals.md
 Walkthrough template: {skill}/references/walkthrough.html
 Runtime: {runtime}
 Temp folder: {home}/tmp/factory-sample-004-with-files
-Existing files: before you Write to one of these names, use the Read tool on it or pick a new name. Reading it with cat does not count.
+Existing files: before you Write to one of these names, use the Read tool on it. Reading it with cat does not count. For a scratch file, you can pick a new name instead.
 - Job folder: idea-file-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.csv
 Idea file 2: {home}/jobs/sample/004-with-files/idea-file-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.csv
 Reading list: run each command below on its own. Each prints at most 24000 bytes. A longer tool result can come back as a 2 KB preview, so keep your own source reads under 24000 bytes too.

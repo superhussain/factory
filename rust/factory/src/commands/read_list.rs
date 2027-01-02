@@ -163,7 +163,7 @@ pub fn existing_names(folders: &[(&str, &Path)]) -> Vec<String> {
         }
     }
     if !lines.is_empty() {
-        lines.insert(0, "Existing files: before you Write to one of these names, use the Read tool on it or pick a new name. Reading it with cat does not count.".into());
+        lines.insert(0, "Existing files: before you Write to one of these names, use the Read tool on it. Reading it with cat does not count. For a scratch file, you can pick a new name instead.".into());
     }
     lines
 }
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(
             existing_names(&[("Job folder", &job), ("Temp folder", &temp)]),
             [
-                "Existing files: before you Write to one of these names, use the Read tool on it or pick a new name. Reading it with cat does not count.",
+                "Existing files: before you Write to one of these names, use the Read tool on it. Reading it with cat does not count. For a scratch file, you can pick a new name instead.",
                 "- Job folder: Build_1.md, round-1/, round-2/, spec.md",
                 "- Temp folder: probe.py",
             ]
