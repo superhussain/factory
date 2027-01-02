@@ -344,8 +344,8 @@ fn timeout_arg(v: Option<&String>, max: u64, min: u64) -> Option<u64> {
     v.parse::<u64>().ok().filter(|n| (min..=max).contains(n))
 }
 
-/// How long a wait, or a watch on an agent, runs for the --timeout asked: 1 to 539 runs as
-/// WAIT_TIMEOUT, anything else as given.
+/// How long a wait, or a watch on job files or an agent, runs for the --timeout asked: 1 to 539
+/// runs as WAIT_TIMEOUT, anything else as given.
 fn raised(asked: u64) -> u64 {
     if (1..WAIT_TIMEOUT).contains(&asked) {
         WAIT_TIMEOUT
