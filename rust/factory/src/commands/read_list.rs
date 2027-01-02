@@ -126,6 +126,48 @@ fn files_in(folder: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// The most names one folder's line lists.
+const NAMES_MAX: usize = 100;
+
+/// The names already in each labelled folder, so an agent Reads a file or picks a free name before
+/// it writes. Names that could carry prompt text are only counted.
+pub fn existing_names(folders: &[(&str, &Path)]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (label, folder) in folders {
+        let (mut total, mut plain) = (0, Vec::new());
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || (name.starts_with("watch-") && name.ends_with(".lock")) {
+                continue;
+            }
+            total += 1;
+            if name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                plain.push((name, entry.file_type().is_ok_and(|t| t.is_dir())));
+            }
+        }
+        plain.sort();
+        plain.truncate(NAMES_MAX);
+        let hidden = total - plain.len();
+        let mut items: Vec<String> = plain
+            .into_iter()
+            .map(|(name, is_dir)| if is_dir { name + "/" } else { name })
+            .collect();
+        if hidden > 0 {
+            items.push(format!("{hidden} not shown (run ls to see them)"));
+        }
+        if !items.is_empty() {
+            lines.push(format!("- {label}: {}", items.join(", ")));
+        }
+    }
+    if !lines.is_empty() {
+        lines.insert(0, "Existing files: before you Write to one of these names, use the Read tool on it. Reading it with cat does not count. For a scratch file, you can pick a new name instead.".into());
+    }
+    lines
+}
+
 /// The N of a rework-N.md path.
 fn rework_number(path: &Path) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
@@ -393,5 +435,74 @@ mod tests {
             names(&list(Some(&round))[1..]),
             [&base[..], &reviews, &last].concat()
         );
+    }
+
+    #[test]
+    fn existing_names_sorts_and_marks_folders() {
+        let dir = temp_dir("existing-names-sorts");
+        let job = dir.join("job");
+        for name in [
+            "spec.md",
+            "round-2/review-ui.md",
+            "round-1/review-ui.md",
+            "Build_1.md",
+            ".sync.json",
+            "watch-spec.md-0123456789ab.lock",
+        ] {
+            write(&job, name, "x");
+        }
+        let temp = dir.join("a-temp");
+        write(&temp, "probe.py", "x");
+        assert_eq!(
+            existing_names(&[("Job folder", &job), ("Temp folder", &temp)]),
+            [
+                "Existing files: before you Write to one of these names, use the Read tool on it. Reading it with cat does not count. For a scratch file, you can pick a new name instead.",
+                "- Job folder: Build_1.md, round-1/, round-2/, spec.md",
+                "- Temp folder: probe.py",
+            ]
+        );
+    }
+
+    #[test]
+    fn existing_names_counts_what_it_hides() {
+        let dir = temp_dir("existing-names-hides");
+        let many = dir.join("many");
+        for n in 0..101 {
+            write(&many, &format!("f{n:03}.md"), "x");
+        }
+        let listed: Vec<String> = (0..100).map(|n| format!("f{n:03}.md")).collect();
+        assert_eq!(
+            existing_names(&[("Job folder", &many)])[1..],
+            [format!(
+                "- Job folder: {}, 1 not shown (run ls to see them)",
+                listed.join(", ")
+            )]
+        );
+
+        let only_count = ["- Job folder: 1 not shown (run ls to see them)"];
+        let space = dir.join("space");
+        write(&space, "a b.md", "x");
+        assert_eq!(existing_names(&[("Job folder", &space)])[1..], only_count);
+        #[cfg(unix)]
+        {
+            let line_break = dir.join("line-break");
+            write(&line_break, "a\nb.md", "x");
+            assert_eq!(
+                existing_names(&[("Job folder", &line_break)])[1..],
+                only_count
+            );
+        }
+    }
+
+    #[test]
+    fn existing_names_skips_empty_folders() {
+        let dir = temp_dir("existing-names-empty");
+        let empty = dir.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let none = existing_names(&[
+            ("Job folder", &dir.join("missing")),
+            ("Temp folder", &empty),
+        ]);
+        assert!(none.is_empty(), "{none:?}");
     }
 }
